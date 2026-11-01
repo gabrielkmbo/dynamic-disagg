@@ -1,0 +1,236 @@
+"""
+Serving experiment driver.
+
+    # colocated baseline: 4 independent replicas, each doing both phases
+    torchrun --nproc_per_node=4 -m scripts.run_experiment \
+        --colocated 0,1,2,3 --trace chat --rate 4.0
+
+    # disaggregated: 2 prefill GPUs feeding 2 decode GPUs
+    torchrun --nproc_per_node=4 -m scripts.run_experiment \
+        --prefill 0,1 --decode 2,3 --trace chat --rate 4.0
+
+Both configurations replay the same trace with the same Poisson seed, so the
+two systems see an identical arrival pattern and the comparison is apples to
+apples.
+
+Roles are derived from the flags, not hardcoded, so any split works as long as
+len(prefill) + len(decode) == nproc_per_node, e.g. --prefill 0 --decode 1,2,3.
+
+Output: results/<name>.jsonl, one line per request plus a header with the run
+config and summary. The metrics are defined in the handout, Appendix B.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import threading
+from typing import Any, Dict, List
+
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
+import torch
+
+from constants import MAX_DECODE_SLOTS, RESULTS_DIR, TRACES
+
+
+def parse_ranks(s: str) -> List[int]:
+    return [int(x) for x in s.split(",") if x.strip() != ""]
+
+
+def load_trace(name: str) -> List[Dict[str, Any]]:
+    path = name if os.path.exists(name) else os.path.join("traces", f"{name}.jsonl")
+    if not os.path.exists(path):
+        sys.exit(f"trace not found: {path}")
+    out = []
+    with open(path) as fh:
+        for line in fh:
+            line = line.strip()
+            if line and not line.startswith("//"):
+                out.append(json.loads(line))
+    return out
+
+
+def load_slos(args) -> Dict[str, float]:
+    """The trace's SLOs from constants.TRACES, unless both are overridden.
+
+    SLOs are multiples of one trace's own zero-load latency, so they only mean
+    something for that trace. A trace outside constants.TRACES must pass both
+    --ttft-slo and --tpot-slo; there is deliberately no fallback.
+    """
+    if args.ttft_slo is not None and args.tpot_slo is not None:
+        return {"ttft_slo_s": args.ttft_slo, "tpot_slo_s": args.tpot_slo}
+    name = os.path.splitext(os.path.basename(args.trace))[0]
+    if name not in TRACES:
+        sys.exit(f"no SLOs for trace '{name}' (known: {', '.join(TRACES)}). "
+                 f"Pass both --ttft-slo and --tpot-slo.")
+    return {"ttft_slo_s": TRACES[name]["ttft_slo_s"],
+            "tpot_slo_s": TRACES[name]["tpot_slo_s"]}
+
+
+def load_max_slots(args) -> int:
+    """--max-slots if given, else the trace's cap from constants.TRACES.
+
+    A trace outside TRACES falls back to MAX_DECODE_SLOTS.
+    """
+    if args.max_slots is not None:
+        return args.max_slots
+    name = os.path.splitext(os.path.basename(args.trace))[0]
+    return TRACES.get(name, {}).get("max_decode_slots", MAX_DECODE_SLOTS)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--prefill", type=str, default="",
+                    help="comma-separated ranks that run prefill only")
+    ap.add_argument("--decode", type=str, default="",
+                    help="comma-separated ranks that run decode only")
+    ap.add_argument("--colocated", type=str, default="",
+                    help="comma-separated ranks that run both phases")
+    ap.add_argument("--trace", type=str, default="chat")
+    ap.add_argument("--rate", type=float, required=True,
+                    help="Poisson arrival rate, requests per second")
+    ap.add_argument("--n-requests", type=int, default=300)
+    ap.add_argument("--max-slots", type=int, default=None,
+                    help="decode slots per GPU (default: the trace's "
+                         "max_decode_slots in constants.TRACES)")
+    ap.add_argument("--ttft-slo", type=float, default=None)
+    ap.add_argument("--tpot-slo", type=float, default=None)
+    ap.add_argument("--name", type=str, default=None)
+    ap.add_argument("--seed", type=int, default=1234)
+    args = ap.parse_args()
+
+    rank = int(os.environ.get("RANK", -1))
+    world = int(os.environ.get("WORLD_SIZE", -1))
+    local_rank = int(os.environ.get("LOCAL_RANK", rank))
+    if rank < 0:
+        sys.exit("Launch with torchrun, e.g.\n"
+                 "  torchrun --nproc_per_node=4 -m scripts.run_experiment "
+                 "--prefill 0,1 --decode 2,3 --trace chat --rate 4.0")
+
+    colocated = bool(args.colocated)
+    if colocated:
+        if args.prefill or args.decode:
+            sys.exit("--colocated is mutually exclusive with "
+                     "--prefill/--decode")
+        coloc_ranks = parse_ranks(args.colocated)
+        prefill_ranks, decode_ranks = coloc_ranks, coloc_ranks
+        role = "mixed" if rank in coloc_ranks else None
+    else:
+        prefill_ranks = parse_ranks(args.prefill)
+        decode_ranks = parse_ranks(args.decode)
+        if not prefill_ranks or not decode_ranks:
+            sys.exit("disaggregated mode needs both --prefill and --decode")
+        if set(prefill_ranks) & set(decode_ranks):
+            sys.exit("a rank cannot be both prefill and decode")
+        role = ("prefill" if rank in prefill_ranks
+                else "decode" if rank in decode_ranks else None)
+
+    if role is None:
+        sys.exit(f"rank {rank} has no assigned role; check your flags "
+                 f"(world_size={world})")
+
+    # One NCCL channel (one thread block) per send/recv. A prefill worker posts
+    # its send as soon as HANDOFF is out, and when every decode slot is full
+    # that send waits for a receive while its kernel stays resident on the
+    # prefill GPU. With NCCL's default channel count over NVLink, those
+    # waiting kernels took enough SMs to make chat prefills run ~2x slower
+    # (68 -> 133 ms) whenever decode was saturated. Must be set before any
+    # NCCL communicator is created; an explicit value in the environment wins.
+    os.environ.setdefault("NCCL_MAX_P2P_NCHANNELS", "1")
+
+    # Data plane. Every rank joins, whatever its role 
+    import transfer
+    transfer.init_transfer_group(rank, world)
+
+    device = torch.device(f"cuda:{local_rank}")
+    trace = load_trace(args.trace)[: args.n_requests]
+    slos = load_slos(args)
+    # Every rank resolves this the same way, so all engines get one cap.
+    args.max_slots = load_max_slots(args)
+
+    tag = args.name or (
+        f"{'coloc' if colocated else f'{len(prefill_ranks)}p{len(decode_ranks)}d'}"
+        f"_{args.trace}_r{args.rate:g}"
+    )
+    out_path = os.path.join(RESULTS_DIR, f"{tag}.jsonl")
+
+    if rank == 0:
+        print("=" * 70)
+        print(f"RUN  {tag}")
+        print("=" * 70)
+        print(f"  topology     : "
+              f"{'colocated x' + str(len(prefill_ranks)) if colocated else f'{len(prefill_ranks)}P + {len(decode_ranks)}D'}")
+        print(f"  trace        : {args.trace}  ({len(trace)} requests)")
+        print(f"  rate         : {args.rate} req/s "
+              f"({args.rate/world:.2f} per GPU)")
+        print(f"  TTFT SLO     : {slos['ttft_slo_s']*1e3:.0f} ms")
+        print(f"  TPOT SLO     : {slos['tpot_slo_s']*1e3:.0f} ms")
+        print(f"  decode slots : {args.max_slots} per GPU")
+        print(f"  NCCL P2P     : {os.environ['NCCL_MAX_P2P_NCHANNELS']} channel(s) per send/recv")
+        print(f"  allocator    : {os.environ['PYTORCH_CUDA_ALLOC_CONF']}")
+        print()
+
+        config = {
+            "tag": tag,
+            "colocated": colocated,
+            "prefill_ranks": prefill_ranks,
+            "decode_ranks": decode_ranks,
+            "world_size": world,
+            "trace": args.trace,
+            "rate": args.rate,
+            "n_requests": len(trace),
+            # Recorded because it changes the result and must match across the
+            # arms of a comparison -- a run file that does not say which cap it
+            # used cannot be checked against another one later.
+            "max_slots": args.max_slots,
+            "nccl_max_p2p_nchannels": os.environ.get("NCCL_MAX_P2P_NCHANNELS"),
+            "pytorch_cuda_alloc_conf": os.environ.get("PYTORCH_CUDA_ALLOC_CONF"),
+            **slos,
+        }
+
+        from system.controller import Controller
+        controller = Controller(
+            trace=trace, rate=args.rate,
+            prefill_ranks=prefill_ranks, decode_ranks=decode_ranks,
+            colocated=colocated, config=config, seed=args.seed,
+        )
+
+        def _serve():
+            from system.worker import run_worker
+            run_worker(rank, role, device, args.max_slots)
+
+        worker_thread = threading.Thread(target=_serve, daemon=True)
+        worker_thread.start()
+
+        summary = controller.run(
+            out_path, slos["ttft_slo_s"], slos["tpot_slo_s"]
+        )
+        worker_thread.join(timeout=10.0)
+
+        print()
+        print("-" * 70)
+        print(f"  completed        : {summary.get('n_completed', 0)}")
+        print(f"  SLO attainment   : {summary.get('attainment_pct', 0):.1f}%")
+        print(f"  TTFT p50 / p90   : {summary.get('ttft_p50', 0)*1e3:.0f} / "
+              f"{summary.get('ttft_p90', 0)*1e3:.0f} ms")
+        print(f"  TPOT p50 / p90   : {summary.get('tpot_p50', 0)*1e3:.1f} / "
+              f"{summary.get('tpot_p90', 0)*1e3:.1f} ms")
+        print(f"  throughput       : {summary.get('throughput_tok_s', 0):.0f} tok/s")
+        if not colocated:
+            print(f"  mean transfer    : "
+                  f"{summary.get('mean_transfer_s', 0)*1e3:.1f} ms")
+        print(f"  written to       : {out_path}")
+    else:
+        from system.worker import run_worker
+        run_worker(rank, role, device, args.max_slots)
+
+    import torch.distributed as dist
+    if dist.is_initialized():
+        dist.destroy_process_group()
+
+
+if __name__ == "__main__":
+    main()

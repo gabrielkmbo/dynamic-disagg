@@ -1,0 +1,20 @@
+# CS 349E Assignment 2
+#
+# transformers is PINNED. The DynamicCache API -- key_cache, value_cache,
+# to_legacy_cache, from_legacy_cache -- has moved across releases, and that is
+# exactly the data structure you are packing. A silent upgrade will break your
+# pack_kv() in confusing ways.
+#
+# torch is pinned to the build the SLOs in constants.py were measured with:
+# 2.13.0 for CUDA 13.0, from PyTorch's own package index (below). A different
+# torch can pick different GPU kernels and shift the latencies the SLOs are
+# derived from.
+
+--extra-index-url https://download.pytorch.org/whl/cu130
+
+torch==2.13.0+cu130
+transformers==4.51.3
+accelerate>=0.30.0
+safetensors>=0.4.0
+matplotlib>=3.7.0
+numpy>=1.24.0
