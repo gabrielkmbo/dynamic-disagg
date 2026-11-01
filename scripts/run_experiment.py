@@ -23,8 +23,10 @@ config and summary. The metrics are defined in the handout, Appendix B.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+from pathlib import Path
 import sys
 import threading
 from typing import Any, Dict, List
@@ -100,11 +102,19 @@ def main() -> None:
     ap.add_argument("--tpot-slo", type=float, default=None)
     ap.add_argument("--name", type=str, default=None)
     ap.add_argument("--seed", type=int, default=1234)
-    ap.add_argument("--engine", choices=['hf', 'static', 'fused', 'graph'], default='hf')
+    ap.add_argument("--engine", choices=['hf', 'static', 'fused', 'graph', 'gqa'], default='hf')
+    ap.add_argument('--chunk-size', type=int, default=0, help='colocated prefill chunk; 0 means whole prompt')
+    ap.add_argument('--prefill-batch', type=int, default=1, help='maximum already-queued equal-length prefills')
     ap.add_argument('--rates', type=float, nargs='+', help='reuse workers across a rate sweep')
     args = ap.parse_args()
     if bool(args.rate) == bool(args.rates):
         ap.error('provide exactly one of --rate or --rates')
+    if any(r <= 0 for r in (args.rates or [args.rate])) or args.n_requests < 1:
+        ap.error('rates and request count must be positive')
+    if args.chunk_size < 0 or not 1 <= args.prefill_batch <= 16:
+        ap.error('chunk size must be nonnegative; prefill batch must be in [1, 16]')
+    if args.chunk_size and args.prefill_batch > 1:
+        ap.error('choose chunking or prefill batching for this experiment')
 
     rank = int(os.environ.get("RANK", -1))
     world = int(os.environ.get("WORLD_SIZE", -1))
@@ -150,19 +160,52 @@ def main() -> None:
     transfer.init_transfer_group(rank, world)
 
     device = torch.device(f"cuda:{local_rank}")
-    trace = load_trace(args.trace)[: args.n_requests]
+    source_trace = load_trace(args.trace)
+    if not source_trace:
+        ap.error('trace is empty')
+    trace = [source_trace[i % len(source_trace)] for i in range(args.n_requests)]
     os.environ['DISAGG_ENGINE'] = args.engine
+    os.environ['DISAGG_CHUNK_SIZE'] = str(args.chunk_size)
+    os.environ['DISAGG_PREFILL_BATCH'] = str(args.prefill_batch)
     max_seq = max(r['prompt_len'] + r['output_len'] for r in trace)
     os.environ['DISAGG_MAX_SEQ'] = str((max_seq + 255) // 256 * 256)
     slos = load_slos(args)
     # Every rank resolves this the same way, so all engines get one cap.
     args.max_slots = load_max_slots(args)
 
-    from system.engine import Engine, Mode
+    from system.engine import Engine, Mode, make_prompt
     from system.worker import _warmup
     mode = {'prefill': Mode.PREFILL_ONLY, 'decode': Mode.DECODE_ONLY, 'mixed': Mode.MIXED}[role]
     engine = Engine(mode, device, args.max_slots)
     _warmup(engine, mode)
+    if role != 'decode':
+        prompt = make_prompt(trace[0]['prompt_len'], seed=0)
+        if args.chunk_size:
+            cache = None
+            for start in range(0, len(prompt), args.chunk_size):
+                end = min(len(prompt), start + args.chunk_size)
+                _, cache = engine.prefill(prompt[start:end], cache, final=end == len(prompt))
+            del cache
+        else:
+            for count in sorted({1, args.prefill_batch}):
+                engine.prefill_batch([prompt] * count)
+        torch.cuda.synchronize()
+    if not colocated:
+        # Initialize each NCCL peer connection before timing requests.
+        probe = torch.zeros(1, dtype=torch.bfloat16, device=device)
+        for src in prefill_ranks:
+            for dst in decode_ranks:
+                if rank == src:
+                    torch.distributed.send(probe, dst)
+                elif rank == dst:
+                    torch.distributed.recv(probe, src)
+                torch.distributed.barrier()
+        del probe
+    root = Path(__file__).resolve().parents[1]
+    sources = sorted([*root.glob('system/*.py'), root/'transfer.py',
+                      root/'constants.py', Path(__file__).resolve()])
+    source_hash = hashlib.sha256(b''.join(
+        str(p.relative_to(root)).encode() + b'\0' + p.read_bytes() for p in sources)).hexdigest()
     for rate in args.rates or [args.rate]:
         args.rate = rate
         tag = (f'{args.name}_r{args.rate:g}' if args.name and args.rates else args.name) or (
@@ -189,6 +232,9 @@ def main() -> None:
 
             config = {
                 "tag": tag,
+                "source_sha256": source_hash,
+                "model_revision": engine.model.config._commit_hash,
+                "full_shape_warmup": True,
                 "colocated": colocated,
                 "prefill_ranks": prefill_ranks,
                 "decode_ranks": decode_ranks,
@@ -196,7 +242,10 @@ def main() -> None:
                 "trace": args.trace,
                 "rate": args.rate,
                 "n_requests": len(trace),
+                "trace_repeated": len(trace) > len(source_trace),
                 "engine": args.engine,
+                "chunk_size": args.chunk_size,
+                "prefill_batch": args.prefill_batch,
                 "seed": args.seed,
                 "max_seq_len": int(os.environ['DISAGG_MAX_SEQ']),
                 # Recorded because it changes the result and must match across the

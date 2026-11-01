@@ -1,0 +1,146 @@
+[
+  {
+    "kernel": "grouped",
+    "tile": 64,
+    "warps": 4,
+    "shared_bytes": 20480,
+    "resources": "\nResource usage:\n Common:\n  GLOBAL:11 CONSTANT[4]:8\n Function grouped:\n  REG:72 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0\n",
+    "mma_instructions": 32,
+    "async_copy_instructions": 0
+  },
+  {
+    "kernel": "grouped",
+    "tile": 64,
+    "warps": 8,
+    "shared_bytes": 20480,
+    "resources": "\nResource usage:\n Common:\n  GLOBAL:11 CONSTANT[4]:8\n Function grouped:\n  REG:44 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0\n",
+    "mma_instructions": 16,
+    "async_copy_instructions": 0
+  },
+  {
+    "kernel": "grouped",
+    "tile": 128,
+    "warps": 4,
+    "shared_bytes": 36864,
+    "resources": "\nResource usage:\n Common:\n  GLOBAL:11 CONSTANT[4]:8\n Function grouped:\n  REG:128 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0\n",
+    "mma_instructions": 64,
+    "async_copy_instructions": 0
+  },
+  {
+    "kernel": "grouped",
+    "tile": 128,
+    "warps": 8,
+    "shared_bytes": 36864,
+    "resources": "\nResource usage:\n Common:\n  GLOBAL:11 CONSTANT[4]:8\n Function grouped:\n  REG:73 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0\n",
+    "mma_instructions": 32,
+    "async_copy_instructions": 0
+  },
+  {
+    "kernel": "grouped",
+    "tile": 256,
+    "warps": 4,
+    "shared_bytes": 73728,
+    "resources": "\nResource usage:\n Common:\n  GLOBAL:11 CONSTANT[4]:8\n Function grouped:\n  REG:228 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0\n",
+    "mma_instructions": 128,
+    "async_copy_instructions": 0
+  },
+  {
+    "kernel": "grouped",
+    "tile": 256,
+    "warps": 8,
+    "shared_bytes": 73728,
+    "resources": "\nResource usage:\n Common:\n  GLOBAL:11 CONSTANT[4]:8\n Function grouped:\n  REG:127 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0\n",
+    "mma_instructions": 64,
+    "async_copy_instructions": 0
+  },
+  {
+    "kernel": "grouped",
+    "tile": 512,
+    "warps": 4,
+    "shared_bytes": 147456,
+    "resources": "\nResource usage:\n Common:\n  GLOBAL:11 CONSTANT[4]:8\n Function grouped:\n  REG:255 STACK:792 SHARED:0 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0\n",
+    "mma_instructions": 256,
+    "async_copy_instructions": 0
+  },
+  {
+    "kernel": "grouped",
+    "tile": 512,
+    "warps": 8,
+    "shared_bytes": 147456,
+    "resources": "\nResource usage:\n Common:\n  GLOBAL:11 CONSTANT[4]:8\n Function grouped:\n  REG:228 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0\n",
+    "mma_instructions": 128,
+    "async_copy_instructions": 0
+  },
+  {
+    "kernel": "pipelined",
+    "tile": 64,
+    "warps": 4,
+    "shared_bytes": 20480,
+    "resources": "\nResource usage:\n Common:\n  GLOBAL:11 CONSTANT[4]:8\n Function pipelined:\n  REG:72 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0\n",
+    "mma_instructions": 32,
+    "async_copy_instructions": 0
+  },
+  {
+    "kernel": "pipelined",
+    "tile": 64,
+    "warps": 8,
+    "shared_bytes": 20480,
+    "resources": "\nResource usage:\n Common:\n  GLOBAL:11 CONSTANT[4]:8\n Function pipelined:\n  REG:48 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0\n",
+    "mma_instructions": 16,
+    "async_copy_instructions": 0
+  },
+  {
+    "kernel": "pipelined",
+    "tile": 128,
+    "warps": 4,
+    "shared_bytes": 38912,
+    "resources": "\nResource usage:\n Common:\n  GLOBAL:11 CONSTANT[4]:8\n Function pipelined:\n  REG:96 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0\n",
+    "mma_instructions": 32,
+    "async_copy_instructions": 38
+  },
+  {
+    "kernel": "pipelined",
+    "tile": 128,
+    "warps": 8,
+    "shared_bytes": 38912,
+    "resources": "\nResource usage:\n Common:\n  GLOBAL:11 CONSTANT[4]:8\n Function pipelined:\n  REG:64 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0\n",
+    "mma_instructions": 16,
+    "async_copy_instructions": 22
+  },
+  {
+    "kernel": "pipelined",
+    "tile": 256,
+    "warps": 4,
+    "shared_bytes": 38912,
+    "resources": "\nResource usage:\n Common:\n  GLOBAL:11 CONSTANT[4]:8\n Function pipelined:\n  REG:118 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0\n",
+    "mma_instructions": 32,
+    "async_copy_instructions": 38
+  },
+  {
+    "kernel": "pipelined",
+    "tile": 256,
+    "warps": 8,
+    "shared_bytes": 38912,
+    "resources": "\nResource usage:\n Common:\n  GLOBAL:11 CONSTANT[4]:8\n Function pipelined:\n  REG:75 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0\n",
+    "mma_instructions": 16,
+    "async_copy_instructions": 22
+  },
+  {
+    "kernel": "pipelined",
+    "tile": 512,
+    "warps": 4,
+    "shared_bytes": 38912,
+    "resources": "\nResource usage:\n Common:\n  GLOBAL:11 CONSTANT[4]:8\n Function pipelined:\n  REG:80 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0\n",
+    "mma_instructions": 32,
+    "async_copy_instructions": 38
+  },
+  {
+    "kernel": "pipelined",
+    "tile": 512,
+    "warps": 8,
+    "shared_bytes": 38912,
+    "resources": "\nResource usage:\n Common:\n  GLOBAL:11 CONSTANT[4]:8\n Function pipelined:\n  REG:64 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:424 TEXTURE:0 SURFACE:0 SAMPLER:0\n",
+    "mma_instructions": 16,
+    "async_copy_instructions": 22
+  }
+]

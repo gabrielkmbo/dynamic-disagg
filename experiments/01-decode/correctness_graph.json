@@ -8,7 +8,9 @@
       "prefill_top1": true,
       "decode_top1": "8/8",
       "decode_relative_l2_max": 0.01783854328095913,
-      "decode_kl_max": 0.0013009605463594198
+      "decode_kl_max": 0.0013009605463594198,
+      "chunked_cache_relative_l2_max": 0.0,
+      "batched_cache_relative_l2_max": 0.020527059212327003
     },
     {
       "length": 722,
@@ -16,7 +18,9 @@
       "prefill_top1": true,
       "decode_top1": "8/8",
       "decode_relative_l2_max": 0.03211234509944916,
-      "decode_kl_max": 0.00210478063672781
+      "decode_kl_max": 0.00210478063672781,
+      "chunked_cache_relative_l2_max": 0.02048301137983799,
+      "batched_cache_relative_l2_max": 0.0
     },
     {
       "length": 1651,
@@ -24,7 +28,9 @@
       "prefill_top1": true,
       "decode_top1": "8/8",
       "decode_relative_l2_max": 0.01744535006582737,
-      "decode_kl_max": 0.00033554714173078537
+      "decode_kl_max": 0.00033554714173078537,
+      "chunked_cache_relative_l2_max": 0.018893081694841385,
+      "batched_cache_relative_l2_max": 0.0
     },
     {
       "length": 4000,
@@ -32,7 +38,9 @@
       "prefill_top1": true,
       "decode_top1": "8/8",
       "decode_relative_l2_max": 0.022321917116642,
-      "decode_kl_max": 0.001939165755175054
+      "decode_kl_max": 0.001939165755175054,
+      "chunked_cache_relative_l2_max": 0.018286727368831635,
+      "batched_cache_relative_l2_max": 0.0
     }
   ]
 }

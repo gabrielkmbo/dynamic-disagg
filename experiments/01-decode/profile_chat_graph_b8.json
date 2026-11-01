@@ -1,0 +1,82 @@
+[
+  {
+    "name": "ampere_bf16_s16816gemm_bf16_128x64_ldg8_f2f_stages_64x3_tn",
+    "count_per_step": 36.0,
+    "gpu_us_per_step": 5384.1745
+  },
+  {
+    "name": "ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x6_tn",
+    "count_per_step": 72.0,
+    "gpu_us_per_step": 4032.618000000002
+  },
+  {
+    "name": "ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x5_tn",
+    "count_per_step": 37.0,
+    "gpu_us_per_step": 2313.004999999997
+  },
+  {
+    "name": "_attention",
+    "count_per_step": 36.0,
+    "gpu_us_per_step": 1927.7690000000043
+  },
+  {
+    "name": "_norm",
+    "count_per_step": 145.0,
+    "gpu_us_per_step": 348.657500000003
+  },
+  {
+    "name": "void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1} const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1} const&)::{lambda(int)#1})",
+    "count_per_step": 108.0,
+    "gpu_us_per_step": 333.31450000000405
+  },
+  {
+    "name": "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::BFloat16>, std::array<char*, 3ul> >(int, at::native::CUDAFunctor_add<c10::BFloat16>, std::array<char*, 3ul>)",
+    "count_per_step": 72.0,
+    "gpu_us_per_step": 162.03299999999786
+  },
+  {
+    "name": "_merge",
+    "count_per_step": 36.0,
+    "gpu_us_per_step": 126.75550000000453
+  },
+  {
+    "name": "_rope_store",
+    "count_per_step": 36.0,
+    "gpu_us_per_step": 105.42599999999129
+  },
+  {
+    "name": "_silu",
+    "count_per_step": 36.0,
+    "gpu_us_per_step": 86.81749999999852
+  },
+  {
+    "name": "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<c10::BFloat16, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4> >(at::native::ReduceOp<c10::BFloat16, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4>)",
+    "count_per_step": 1.0,
+    "gpu_us_per_step": 15.376500000000306
+  },
+  {
+    "name": "void at::native::(anonymous namespace)::indexSelectSmallIndex<c10::BFloat16, long, unsigned int, 2, 2, -2>(at::cuda::detail::TensorInfo<c10::BFloat16, unsigned int>, at::cuda::detail::TensorInfo<c10::BFloat16 const, unsigned int>, at::cuda::detail::TensorInfo<long const, unsigned int>, int, int, unsigned int, long)",
+    "count_per_step": 1.0,
+    "gpu_us_per_step": 8.544499999999516
+  },
+  {
+    "name": "Memcpy DtoD (Device -> Device)",
+    "count_per_step": 3.0,
+    "gpu_us_per_step": 5.680000000001655
+  },
+  {
+    "name": "Memcpy DtoH (Device -> Pageable)",
+    "count_per_step": 1.0,
+    "gpu_us_per_step": 2.2560000000012224
+  },
+  {
+    "name": "Memset (Device)",
+    "count_per_step": 1.0,
+    "gpu_us_per_step": 1.0559999999986758
+  },
+  {
+    "name": "Memcpy HtoD (Pageable -> Device)",
+    "count_per_step": 1.0,
+    "gpu_us_per_step": 1.0400000000006457
+  }
+]

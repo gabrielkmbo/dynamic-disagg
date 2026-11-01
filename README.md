@@ -1,27 +1,47 @@
 # dynamic-disagg
 
-Experiments in prefill/decode disaggregation on four A100-SXM4 40 GB GPUs.
+Prefill/decode disaggregation experiments on four A100-SXM4 40 GB GPUs.
 
-The initial foundation is the completed CS349E assignment 2 serving system,
-from `gabrielkmbo/cs349e-assignment2` commit `dadb391`. The controller,
-Poisson workloads, Qwen3-8B BF16 model, SLOs, and asynchronous NCCL KV transfer
-are retained so implementation optimizations can be measured independently.
+Built from the completed CS349E assignment 2 system at
+`gabrielkmbo/cs349e-assignment2` commit `dadb391`. The Poisson workloads,
+Qwen3-8B BF16 weights, output lengths, slot limits, and SLOs stay fixed.
+Every layout uses four full model replicas: colocated, 1P/3D, 2P/2D, or 3P/1D.
 
-Code lives in `system/`, transport in `transfer.py`, runnable entry points in
-`scripts/`, and experiment notes/results in `experiments/01-decode/`.
+The first experiment adds stable KV slots, grouped decode attention, fused
+operations, CUDA graphs, and prefill scheduling options. Code is in `system/`,
+NCCL transport in `transfer.py`, and entry points in `scripts/`.
+[Experiment notes](experiments/01-decode/README.md) explain the design and sources;
+[measurements](experiments/01-decode/results.md) contain the results and graphs.
 
-## Reproduce the original baseline
+## Run
 
-Create a virtual environment with `requirements.txt`, then run:
+Install `requirements.txt` in a virtual environment. The model must be available
+through Hugging Face or its local cache.
 
 ```bash
-NCCL_NET=Socket torchrun --nproc_per_node=4 -m scripts.run_experiment \
-  --colocated 0,1,2,3 --trace chat --rate 6 --n-requests 300
-NCCL_NET=Socket torchrun --nproc_per_node=4 -m scripts.run_experiment \
-  --prefill 0,1 --decode 2,3 --trace chat --rate 6 --n-requests 300
+# Original assignment engine, four colocated replicas.
+OMP_NUM_THREADS=1 NCCL_NET=Socket torchrun --nproc_per_node=4 \
+  -m scripts.run_experiment --colocated 0,1,2,3 --engine hf \
+  --trace chat --rate 6 --n-requests 300
+
+# Optimized 2P/2D; reuse loaded workers across arrival rates.
+OMP_NUM_THREADS=1 NCCL_NET=Socket torchrun --nproc_per_node=4 \
+  -m scripts.run_experiment --prefill 0,1 --decode 2,3 --engine gqa \
+  --trace chat --rates 8 16 24 --name gqa_chat_2p2d
+
+# All four layouts and all three workloads, then rebuild figures.
+python -m scripts.sweep --engine gqa
+python -m scripts.plot
 ```
 
-All layouts use four full model replicas: colocated, 1P/3D, 2P/2D, 3P/1D.
-The three traces are chat (722/185 input/output tokens), summarize (1651/90),
-and extract (4000/25). Default SLOs stay fixed at the assignment values.
-Goodput is the offered request rate supported at 90% joint TTFT/TPOT attainment.
+The traces are chat (722/185 input/output tokens), summarize (1651/90), and
+extract (4000/25). Goodput is the offered arrival rate at 90% joint TTFT and
+mean-TPOT attainment. Longer runs repeat the trace's shape metadata and retain
+new seeded prompts and Poisson arrivals. Raw runs stay in the ignored
+`results/` directory; compact measurements and figures are saved with the code.
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python -m scripts.check_engine --engine gqa
+CUDA_VISIBLE_DEVICES=0 python -m scripts.bench_decode --trace chat
+NCCL_NET=Socket torchrun --nproc_per_node=2 -m autograder.autograde
+```

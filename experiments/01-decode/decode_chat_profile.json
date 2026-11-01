@@ -1,0 +1,38 @@
+[
+  {
+    "engine": "hf",
+    "trace": "chat",
+    "batch": 8,
+    "cache_capacity": 1024,
+    "p50_ms": 51.553576020523906,
+    "p90_ms": 56.6934070084244,
+    "peak_gib": 16.274353504180908
+  },
+  {
+    "engine": "static",
+    "trace": "chat",
+    "batch": 8,
+    "cache_capacity": 1024,
+    "p50_ms": 52.941561909392476,
+    "p90_ms": 53.49289812147617,
+    "peak_gib": 16.49397373199463
+  },
+  {
+    "engine": "fused",
+    "trace": "chat",
+    "batch": 8,
+    "cache_capacity": 1024,
+    "p50_ms": 33.45958795398474,
+    "p90_ms": 34.12512200884521,
+    "peak_gib": 16.49397373199463
+  },
+  {
+    "engine": "graph",
+    "trace": "chat",
+    "batch": 8,
+    "cache_capacity": 1024,
+    "p50_ms": 15.228985110297799,
+    "p90_ms": 15.284840948879719,
+    "peak_gib": 16.50711154937744
+  }
+]

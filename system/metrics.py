@@ -1,8 +1,6 @@
 """
 Per-request metric collection and SLO attainment.
 
-PROVIDED -- do not modify.
-
 Everything the figures consume comes from here. The per-token timestamp
 array is recorded in full (not just its mean) because the interference figure
 needs the individual inter-token gaps.

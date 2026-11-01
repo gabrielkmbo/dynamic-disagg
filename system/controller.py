@@ -1,8 +1,6 @@
 """
 Controller: request admission, dispatch, handoff relay, and metric collection.
 
-PROVIDED -- do not modify.
-
 Runs on rank 0 in a thread of its own, alongside that rank's worker. It:
 
   1. replays a trace as a Poisson arrival process at a target rate,

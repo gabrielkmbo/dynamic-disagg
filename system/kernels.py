@@ -43,13 +43,26 @@ def silu_mul(x):
 
 
 @tr.jit
-def _rope_store(Q, K, V, COS, SIN, POS, SLOTS, QC, KC, VC,
-                S: tl.constexpr, D: tl.constexpr, HQ: tl.constexpr,
-                HK: tl.constexpr):
+def _rope_store(
+    Q,
+    K,
+    V,
+    COS,
+    SIN,
+    POS,
+    SLOTS,
+    QC,
+    KC,
+    VC,
+    S: tl.constexpr,
+    D: tl.constexpr,
+    HQ: tl.constexpr,
+    HK: tl.constexpr,
+):
     b, h = tl.program_id(0), tl.program_id(1)
     d = tl.arange(0, D)
     other = (d + D // 2) % D
-    sign = tl.where(d < D // 2, -1., 1.)
+    sign = tl.where(d < D // 2, -1.0, 1.0)
     pos = tl.load(POS + b)
     slot = tl.load(SLOTS + b)
     c = tl.load(COS + pos * D + d).to(tl.float32)
@@ -73,15 +86,41 @@ def _rope_store(Q, K, V, COS, SIN, POS, SLOTS, QC, KC, VC,
 def rope_store(q, k, v, cos, sin, positions, slots, kc, vc):
     out = torch.empty_like(q)
     _rope_store[(q.shape[0], q.shape[1])](
-        q, k, v, cos, sin, positions, slots, out, kc, vc,
-        kc.shape[2], q.shape[2], q.shape[1], k.shape[1], enable_fp_fusion=False)
+        q,
+        k,
+        v,
+        cos,
+        sin,
+        positions,
+        slots,
+        out,
+        kc,
+        vc,
+        kc.shape[2],
+        q.shape[2],
+        q.shape[1],
+        k.shape[1],
+        enable_fp_fusion=False,
+    )
     return out
 
 
 @tr.jit
-def _attention(Q, K, V, POS, SLOTS, PART, LSE, S: tl.constexpr,
-               HQ: tl.constexpr, HK: tl.constexpr, D: tl.constexpr,
-               SPLITS: tl.constexpr, TILE: tl.constexpr):
+def _attention(
+    Q,
+    K,
+    V,
+    POS,
+    SLOTS,
+    PART,
+    LSE,
+    S: tl.constexpr,
+    HQ: tl.constexpr,
+    HK: tl.constexpr,
+    D: tl.constexpr,
+    SPLITS: tl.constexpr,
+    TILE: tl.constexpr,
+):
     bh, split = tl.program_id(0), tl.program_id(1)
     b, h = bh // HQ, bh % HQ
     slot = tl.load(SLOTS + b)
@@ -91,17 +130,24 @@ def _attention(Q, K, V, POS, SLOTS, PART, LSE, S: tl.constexpr,
     q = tl.load(Q + bh * D + d).to(tl.float32)
     base = (tl.maximum(slot, 0) * HK + h // (HQ // HK)) * S * D
     valid = (t < length) & (t < S) & (slot >= 0)
-    k = tl.load(K + base + t[:, None] * D + d[None, :], valid[:, None], 0).to(tl.float32)
-    score = tl.sum(k * q[None, :], 1) * (D ** -0.5)
-    score = tl.where(valid, score, -float('inf'))
+    k = tl.load(K + base + t[:, None] * D + d[None, :], valid[:, None], 0).to(
+        tl.float32
+    )
+    score = tl.sum(k * q[None, :], 1) * (D**-0.5)
+    score = tl.where(valid, score, -float("inf"))
     m = tl.max(score, 0)
-    m_safe = tl.where(m == -float('inf'), 0., m)
+    m_safe = tl.where(m == -float("inf"), 0.0, m)
     p = tl.exp(score - m_safe)
     denom = tl.sum(p, 0)
-    v = tl.load(V + base + t[:, None] * D + d[None, :], valid[:, None], 0).to(tl.float32)
+    v = tl.load(V + base + t[:, None] * D + d[None, :], valid[:, None], 0).to(
+        tl.float32
+    )
     acc = tl.sum(v * p[:, None], 0) / tl.maximum(denom, 1e-20)
     tl.store(PART + (bh * SPLITS + split) * D + d, acc)
-    tl.store(LSE + bh * SPLITS + split, tl.where(denom > 0, m_safe + tl.log(denom), -float('inf')))
+    tl.store(
+        LSE + bh * SPLITS + split,
+        tl.where(denom > 0, m_safe + tl.log(denom), -float("inf")),
+    )
 
 
 @tr.jit
@@ -109,22 +155,179 @@ def _merge(PART, LSE, OUT, D: tl.constexpr, SPLITS: tl.constexpr, BLOCK: tl.cons
     bh = tl.program_id(0)
     s = tl.arange(0, BLOCK)
     d = tl.arange(0, D)
-    lse = tl.load(LSE + bh * SPLITS + s, s < SPLITS, -float('inf'))
+    lse = tl.load(LSE + bh * SPLITS + s, s < SPLITS, -float("inf"))
     m = tl.max(lse, 0)
-    m = tl.where(m == -float('inf'), 0., m)
+    m = tl.where(m == -float("inf"), 0.0, m)
     w = tl.exp(lse - m)
-    v = tl.load(PART + (bh * SPLITS + s[:, None]) * D + d[None, :], s[:, None] < SPLITS, 0)
+    v = tl.load(
+        PART + (bh * SPLITS + s[:, None]) * D + d[None, :], s[:, None] < SPLITS, 0
+    )
     out = tl.sum(w[:, None] * v, 0) / tl.maximum(tl.sum(w, 0), 1e-20)
     tl.store(OUT + bh * D + d, out)
 
 
-def attention(q, kc, vc, positions, slots, tile=256):
+def attention(q, kc, vc, positions, slots, tile=256, warps=8):
     b, h, d = q.shape
     splits = tr.cdiv(kc.shape[2], tile)
     part = torch.empty((b * h, splits, d), dtype=torch.float32, device=q.device)
     lse = torch.empty((b * h, splits), dtype=torch.float32, device=q.device)
     out = torch.empty_like(q)
-    _attention[(b * h, splits)](q, kc, vc, positions, slots, part, lse,
-        kc.shape[2], h, kc.shape[1], d, splits, tile, num_warps=8)
+    _attention[(b * h, splits)](
+        q,
+        kc,
+        vc,
+        positions,
+        slots,
+        part,
+        lse,
+        kc.shape[2],
+        h,
+        kc.shape[1],
+        d,
+        splits,
+        tile,
+        num_warps=warps,
+    )
     _merge[(b * h,)](part, lse, out, d, splits, tr.next_power_of_2(splits))
+    return out
+
+
+@tr.jit
+def _attention_grouped(
+    Q,
+    K,
+    V,
+    POS,
+    SLOTS,
+    PART,
+    LSE,
+    S: tl.constexpr,
+    HQ: tl.constexpr,
+    HK: tl.constexpr,
+    D: tl.constexpr,
+    SPLITS: tl.constexpr,
+    TILE: tl.constexpr,
+):
+    bh, split = tl.program_id(0), tl.program_id(1)
+    b, h = bh // HK, bh % HK
+    slot = tl.load(SLOTS + b)
+    length = tl.load(POS + b) + 1
+    r = tl.arange(0, 16)
+    d = tl.arange(0, D)
+    t = split * TILE + tl.arange(0, TILE)
+    heads = h * (HQ // HK) + r
+    q = tl.load(
+        Q + (b * HQ + heads[:, None]) * D + d[None, :], r[:, None] < (HQ // HK), 0
+    )
+    base = (tl.maximum(slot, 0) * HK + h) * S * D
+    valid = (t < length) & (t < S) & (slot >= 0)
+    k = tl.load(K + base + t[None, :] * D + d[:, None], valid[None, :], 0)
+    score = tl.dot(q, k) * (D**-0.5)
+    score = tl.where(valid[None, :], score, -float("inf"))
+    m = tl.max(score, 1)
+    m_safe = tl.where(m == -float("inf"), 0.0, m)
+    p = tl.exp(score - m_safe[:, None])
+    denom = tl.sum(p, 1)
+    v = tl.load(V + base + t[:, None] * D + d[None, :], valid[:, None], 0)
+    acc = tl.dot(p.to(v.dtype), v) / tl.maximum(denom[:, None], 1e-20)
+    dest = ((b * HQ + heads[:, None]) * SPLITS + split) * D + d[None, :]
+    tl.store(PART + dest, acc, r[:, None] < (HQ // HK))
+    tl.store(
+        LSE + (b * HQ + heads) * SPLITS + split,
+        tl.where(denom > 0, m_safe + tl.log(denom), -float("inf")),
+        r < (HQ // HK),
+    )
+
+
+@tr.jit
+def _attention_pipelined(
+    Q,
+    K,
+    V,
+    POS,
+    SLOTS,
+    PART,
+    LSE,
+    S: tl.constexpr,
+    HQ: tl.constexpr,
+    HK: tl.constexpr,
+    D: tl.constexpr,
+    SPLITS: tl.constexpr,
+    TILE: tl.constexpr,
+):
+    bh, split = tl.program_id(0), tl.program_id(1)
+    b, h = bh // HK, bh % HK
+    slot = tl.load(SLOTS + b)
+    length = tl.load(POS + b) + 1
+    r = tl.arange(0, 16)
+    d = tl.arange(0, D)
+    heads = h * (HQ // HK) + r
+    q = tl.load(
+        Q + (b * HQ + heads[:, None]) * D + d[None, :], r[:, None] < (HQ // HK), 0
+    )
+    base = (tl.maximum(slot, 0) * HK + h) * S * D
+    maximum = tl.full((16,), -float("inf"), tl.float32)
+    denominator = tl.zeros((16,), tl.float32)
+    acc = tl.zeros((16, D), tl.float32)
+    for block in range(TILE // 64):
+        t = split * TILE + block * 64 + tl.arange(0, 64)
+        valid = (t < length) & (t < S) & (slot >= 0)
+        k = tl.load(K + base + t[None, :] * D + d[:, None], valid[None, :], 0)
+        score = tl.dot(q, k) * (D**-0.5)
+        score = tl.where(valid[None, :], score, -float("inf"))
+        updated = tl.maximum(maximum, tl.max(score, 1))
+        safe = tl.where(updated == -float("inf"), 0.0, updated)
+        alpha = tl.exp(maximum - safe)
+        p = tl.exp(score - safe[:, None])
+        denominator = denominator * alpha + tl.sum(p, 1)
+        v = tl.load(V + base + t[:, None] * D + d[None, :], valid[:, None], 0)
+        acc = acc * alpha[:, None] + tl.dot(p.to(v.dtype), v)
+        maximum = updated
+    acc = acc / tl.maximum(denominator[:, None], 1e-20)
+    dest = ((b * HQ + heads[:, None]) * SPLITS + split) * D + d[None, :]
+    tl.store(PART + dest, acc, r[:, None] < (HQ // HK))
+    tl.store(
+        LSE + (b * HQ + heads) * SPLITS + split,
+        tl.where(denominator > 0, maximum + tl.log(denominator), -float("inf")),
+        r < (HQ // HK),
+    )
+
+
+def grouped_attention(q, kc, vc, positions, slots, chunk=None, pipeline=None, warps=4):
+    """Reuse each KV tile across Qwen's four query heads with tensor cores."""
+    b, h, d = q.shape
+    if chunk is None:
+        # Aim for about two waves of work across the A100's 108 SMs.
+        chunks = tr.cdiv(256, b * kc.shape[1])
+        chunk = max(64, min(2048, tr.next_power_of_2(tr.cdiv(kc.shape[2], chunks))))
+    if pipeline is None:
+        pipeline = chunk > 128
+    splits = tr.cdiv(kc.shape[2], chunk)
+    out = torch.empty_like(q)
+    part = (
+        out.reshape(b * h, 1, d)
+        if splits == 1
+        else torch.empty((b * h, splits, d), dtype=torch.float32, device=q.device)
+    )
+    lse = torch.empty((b * h, splits), dtype=torch.float32, device=q.device)
+    kernel = _attention_pipelined if pipeline else _attention_grouped
+    kernel[(b * kc.shape[1], splits)](
+        q,
+        kc,
+        vc,
+        positions,
+        slots,
+        part,
+        lse,
+        kc.shape[2],
+        h,
+        kc.shape[1],
+        d,
+        splits,
+        chunk,
+        num_warps=warps,
+        num_stages=2,
+    )
+    if splits > 1:
+        _merge[(b * h,)](part, lse, out, d, splits, tr.next_power_of_2(splits))
     return out

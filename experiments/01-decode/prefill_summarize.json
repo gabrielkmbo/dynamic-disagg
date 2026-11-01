@@ -1,0 +1,38 @@
+[
+  {
+    "engine": "hf",
+    "trace": "summarize",
+    "batch": 1,
+    "p50_ms": 140.94560802914202
+  },
+  {
+    "engine": "hf",
+    "trace": "summarize",
+    "batch": 2,
+    "p50_ms": 278.84387504309416
+  },
+  {
+    "engine": "hf",
+    "trace": "summarize",
+    "batch": 4,
+    "p50_ms": 549.0253891330212
+  },
+  {
+    "engine": "fused",
+    "trace": "summarize",
+    "batch": 1,
+    "p50_ms": 113.34448005072773
+  },
+  {
+    "engine": "fused",
+    "trace": "summarize",
+    "batch": 2,
+    "p50_ms": 222.68911614082754
+  },
+  {
+    "engine": "fused",
+    "trace": "summarize",
+    "batch": 4,
+    "p50_ms": 437.3788961675018
+  }
+]

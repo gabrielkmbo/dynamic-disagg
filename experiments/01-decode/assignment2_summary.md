@@ -17,9 +17,7 @@ straddling 90%; bounds mean that the crossing is still outside the sweep.
 | 2P + 2D | 3.92 | 5.38 |
 | 3P + 1D | 1.76 | 2.34 |
 
-![Default SLO](chat_default.png)
 
-![3× TPOT SLO](chat_3x_tpot.png)
 
 ## Summarize
 
@@ -30,9 +28,7 @@ straddling 90%; bounds mean that the crossing is still outside the sweep.
 | 2P + 2D | 4.34 | 5.09 |
 | 3P + 1D | 2.00 | 2.08 |
 
-![Default SLO](summarize_default.png)
 
-![3× TPOT SLO](summarize_3x_tpot.png)
 
 ## Extract
 
@@ -43,6 +39,6 @@ straddling 90%; bounds mean that the crossing is still outside the sweep.
 | 2P + 2D | 4.37 | 4.37 |
 | 3P + 1D | 2.47 | 2.87 |
 
-![Default SLO](extract_default.png)
 
-![3× TPOT SLO](extract_3x_tpot.png)
+
+Original plots: https://github.com/gabrielkmbo/cs349e-assignment2/tree/main/figures

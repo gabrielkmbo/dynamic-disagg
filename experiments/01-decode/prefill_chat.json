@@ -1,0 +1,38 @@
+[
+  {
+    "engine": "hf",
+    "trace": "chat",
+    "batch": 1,
+    "p50_ms": 68.09267192147672
+  },
+  {
+    "engine": "hf",
+    "trace": "chat",
+    "batch": 2,
+    "p50_ms": 130.46422391198575
+  },
+  {
+    "engine": "hf",
+    "trace": "chat",
+    "batch": 4,
+    "p50_ms": 254.221485927701
+  },
+  {
+    "engine": "fused",
+    "trace": "chat",
+    "batch": 1,
+    "p50_ms": 57.449690997600555
+  },
+  {
+    "engine": "fused",
+    "trace": "chat",
+    "batch": 2,
+    "p50_ms": 105.01984809525311
+  },
+  {
+    "engine": "fused",
+    "trace": "chat",
+    "batch": 4,
+    "p50_ms": 203.6487520672381
+  }
+]

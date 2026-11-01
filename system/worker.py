@@ -1,10 +1,6 @@
 """
 Worker loops. One of these runs on every rank.
 
-PROVIDED -- do not modify. READ THIS FILE: it is where your transfer.py gets
-called, and seeing the call sites will explain the contract faster than the
-docstrings will.
-
 Three loops:
 
   run_prefill_worker   PREFILL_ONLY. Prefills, then hands the KV cache off.
@@ -12,12 +8,12 @@ Three loops:
   run_mixed_worker     MIXED. Does both on one GPU. This is the baseline whose
                        interference we are trying to demonstrate.
 
-Every call into transfer.py is marked with >>> YOUR CODE <<<.
 """
 
 from __future__ import annotations
 
 import time
+import os
 from typing import Dict, List
 
 import torch
@@ -73,62 +69,42 @@ def run_prefill_worker(rank: int, engine: Engine,
                 remaining.append(p)
         pending_sends = remaining
 
+    prefill_batch = min(int(os.environ.get('DISAGG_PREFILL_BATCH', '1')), MAX_PENDING_SENDS)
     while True:
         _flush_completed()
-
         msgs = client.drain()
-        for msg in msgs:
+        if any(msg['type'] == 'SHUTDOWN' for msg in msgs):
+            return
+        requests = [msg for msg in msgs if msg['type'] == 'REQ_META']
+        while requests:
             _flush_completed()
-
-            if msg["type"] == "SHUTDOWN":
-                # Every request is DONE, so every send has finished, unless the
-                # run timed out, and then the rest will never be received.
-                return
-            if msg["type"] != "REQ_META":
-                continue
-
-            # At the cap: wait for the oldest sends to drain before taking on
-            # another payload.
-            while len(pending_sends) >= MAX_PENDING_SENDS:
+            group = [requests.pop(0)]
+            while (requests and len(group) < prefill_batch
+                   and requests[0]['prompt_len'] == group[0]['prompt_len']):
+                group.append(requests.pop(0))
+            while len(pending_sends) + len(group) > MAX_PENDING_SENDS:
                 time.sleep(0.001)
                 _flush_completed()
-
-            rid = msg["rid"]
-            prompt = make_prompt(msg["prompt_len"], msg["seed"])
-            dst = msg["decode_rank"]
-
+            prompts = [make_prompt(r['prompt_len'], r['seed']) for r in group]
             t_start = time.time()
-            first_token, cache = engine.prefill(prompt)
-            # This stream only. A device-wide synchronize() would also wait on
-            # earlier NCCL sends still waiting for a decode slot, and stamp
-            # that unrelated wait onto this request's prefill_end_t.
+            outputs = engine.prefill_batch(prompts)
+            # Waiting only for compute preserves overlap with older NCCL sends.
             torch.cuda.current_stream().synchronize()
             t_prefill_end = time.time()
-
-            # >>> YOUR CODE <<<
-            payload = transfer.pack_kv(cache, rid, len(prompt))
-
-            # Control plane first. Always.
-            client.send({
-                "type": "HANDOFF",
-                "rid": rid,
-                "seq_len": len(prompt),
-                "first_token": first_token,
-                "src_rank": rank,
-                "max_new": msg["max_new"],
-                "prefill_start_t": t_start,
-                "prefill_end_t": t_prefill_end,
-            })
-
-            t_xfer_start = time.time()
-            # >>> YOUR CODE <<<
-            handles = transfer.send_kv_async(payload, rid, dst)
-            pending_sends.append({
-                "rid": rid, "payload": payload,
-                "handles": handles, "t_xfer_start": t_xfer_start,
-            })
-            del cache      # packed into payload; keep only one copy alive
-
+            for msg, (first_token, cache) in zip(group, outputs):
+                rid, seq_len = msg['rid'], msg['prompt_len']
+                payload = transfer.pack_kv(cache, rid, seq_len)
+                # Metadata must precede the send so the receiver can post irecv.
+                client.send({'type': 'HANDOFF', 'rid': rid, 'seq_len': seq_len,
+                             'first_token': first_token, 'src_rank': rank,
+                             'max_new': msg['max_new'], 'prefill_start_t': t_start,
+                             'prefill_end_t': t_prefill_end})
+                t_xfer_start = time.time()
+                handles = transfer.send_kv_async(payload, rid, msg['decode_rank'])
+                pending_sends.append({'rid': rid, 'payload': payload,
+                    'handles': handles, 't_xfer_start': t_xfer_start})
+                del cache
+            del outputs
         if not msgs:
             time.sleep(0.001)
 
@@ -172,7 +148,6 @@ def run_decode_worker(rank: int, engine: Engine,
                 # The duration includes waiting for a slot and the delay
                 # until this worker polls after its previous decode step.
                 transfer_end_t = time.time()
-                # >>> YOUR CODE <<<
                 # No synchronize() needed: is_completed() is true only once
                 # the receive has finished on the GPU (on NCCL's stream), and
                 # the work below is launched after that, so it cannot read
@@ -215,7 +190,6 @@ def run_decode_worker(rank: int, engine: Engine,
         while pending and free > 0:
             h = pending.pop(0)
 
-            # >>> YOUR CODE <<<
             handles, buffers = transfer.recv_kv_async(
                 h["rid"], h["seq_len"], h["src_rank"], device
             )
@@ -267,6 +241,10 @@ def run_mixed_worker(rank: int, engine: Engine,
     device = engine.device
     queue: List[dict] = []
     token_log: Dict[int, dict] = {}
+    chunk_size = int(os.environ.get('DISAGG_CHUNK_SIZE', '0'))
+    prefill_batch = int(os.environ.get('DISAGG_PREFILL_BATCH', '1'))
+    prefilling = None
+    cache = None
 
     while True:
         for msg in client.drain():
@@ -275,32 +253,43 @@ def run_mixed_worker(rank: int, engine: Engine,
             if msg["type"] == "REQ_META":
                 queue.append(msg)
 
-        # A pending prefill takes priority -- and blocks every active decode.
-        if queue and engine.batch.has_room:
-            req = queue.pop(0)
-            rid = req["rid"]
-            prompt = make_prompt(req["prompt_len"], req["seed"])
-
+        if prefilling is None and queue and engine.batch.has_room:
+            count = min(prefill_batch if not chunk_size else 1, engine.batch.max_slots-len(engine.batch))
+            prefilling = [queue.pop(0)]
+            while queue and len(prefilling) < count and queue[0]['prompt_len'] == prefilling[0]['prompt_len']:
+                prefilling.append(queue.pop(0))
+            prompts = [make_prompt(r['prompt_len'], r['seed']) for r in prefilling]
+            prompt = prompts[0]
+            offset = 0
+            cache = None
             t_start = time.time()
-            first_token, cache = engine.prefill(prompt)
+
+        if prefilling is not None:
+            end = min(len(prompt), offset + (chunk_size or len(prompt)))
+            final = end == len(prompt)
+            if len(prefilling) > 1:
+                outputs = engine.prefill_batch(prompts)
+            else:
+                first_token, cache = engine.prefill(prompt[offset:end], cache=cache, final=final)
+                outputs = [(first_token, cache)]
             torch.cuda.synchronize()
             t_end = time.time()
-
-            engine.admit(rid, cache.to_legacy_cache(), first_token, req["max_new"])
-            token_log[rid] = {
-                "token_times": [t_end],
-                "tokens": [first_token],
-            }
-            client.send({
-                "type": "ADMITTED",
-                "rid": rid,
-                "admit_t": t_end,
-                "decode_rank": rank,
-                "prefill_start_t": t_start,
-                "prefill_end_t": t_end,
-            })
-            del cache
-            continue
+            offset = end
+            if final:
+                for req, (first_token, cache) in zip(prefilling, outputs):
+                    rid = req['rid']
+                    engine.admit(rid, cache.to_legacy_cache(), first_token, req["max_new"])
+                    token_log[rid] = {'token_times': [t_end], 'tokens': [first_token]}
+                    client.send({'type': 'ADMITTED', 'rid': rid, 'admit_t': t_end,
+                                 'decode_rank': rank, 'prefill_start_t': t_start,
+                                 'prefill_end_t': t_end})
+                del outputs
+                cache = None
+                prefilling = None
+            # The historical HF baseline keeps its prefill-priority policy.
+            # Optimized colocated serving advances decode after each prefill chunk.
+            if engine.runner is None and not chunk_size:
+                continue
 
         if engine.batch.is_empty:
             time.sleep(0.001)

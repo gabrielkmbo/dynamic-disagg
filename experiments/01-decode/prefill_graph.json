@@ -1,0 +1,23 @@
+[
+  {
+    "trace": "chat",
+    "length": 722,
+    "cache_relative_l2_max": 0.0,
+    "eager_ms": 57.41012596990913,
+    "graph_ms": 56.07308342587203
+  },
+  {
+    "trace": "summarize",
+    "length": 1651,
+    "cache_relative_l2_max": 0.0,
+    "eager_ms": 115.86319445632398,
+    "graph_ms": 114.40824146848172
+  },
+  {
+    "trace": "extract",
+    "length": 4000,
+    "cache_relative_l2_max": 0.0,
+    "eager_ms": 294.186367536895,
+    "graph_ms": 292.20263904426247
+  }
+]

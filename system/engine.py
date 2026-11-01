@@ -1,29 +1,8 @@
-"""
-Inference engine: a thin wrapper over HuggingFace transformers.
+"""Model loading, prefill/admission API, and the assignment 2 HF reference.
 
-PROVIDED -- do not modify. But DO read `prefill`, `admit`, and the DecodeBatch
-docstring, because they define the contract your transfer.py must satisfy.
-
-We use the reference transformers implementation rather than your Assignment 1
-code so that (a) you can spend this week on the systems layer and (b) everyone
-is packing an identically-shaped cache.
-
-WHAT IS AND ISN'T HERE
-----------------------
-HuggingFace gives us the model, GQA, RoPE, and a KV cache abstraction. It does
-NOT give us a serving scheduler, so this file adds two things:
-
-  DecodeBatch   a fixed pool of slots that requests join and leave, so that one
-                GPU can advance many sequences per forward pass.
-
-  Engine.mode   PREFILL_ONLY / DECODE_ONLY / MIXED, selecting which of the two
-                phases this process runs.
-
-A note on MIXED mode: real colocated systems (vLLM, Orca) *fuse* prefill and
-decode into a single batched iteration. We simply serialise them on the same
-device -- when a prefill is pending it runs, otherwise the decode batch steps.
-This is simpler, and it produces the same prefill-decode interference, with a
-cause that is easier to see in the trace.
+Engine selects the reference implementation or the optimized Qwen3 runner in
+system.fast. Both use the same BF16 weights and transfer cache format. Workers
+schedule prefill and decode; chunking interleaves separate forward passes.
 """
 
 from __future__ import annotations
@@ -321,8 +300,8 @@ class DecodeBatch:
         their original relative order with K and V paired correctly. Gathering
         the mask=True columns per row into a smaller, left-aligned, contiguous
         tensor satisfies both, so this is a memory-layout change, not an
-        approximation: outputs are bit-for-bit identical to the padded
-        computation, just cheaper for every step afterward.
+        approximation of attention. Floating-point reduction order can still
+        change when its shape changes.
         """
         new_S = int(self._lengths.max().item())
         if new_S >= self._S:
@@ -385,8 +364,8 @@ class Engine:
     # -- prefill ------------------------------------------------------------
 
     @torch.inference_mode()
-    def prefill(self, token_ids: Sequence[int]) -> Tuple[int, DynamicCache]:
-        """Process a whole prompt in one forward pass.
+    def prefill(self, token_ids: Sequence[int], cache=None, final=True) -> Tuple[int, DynamicCache]:
+        """Process a prompt or append a chunk to its existing cache.
 
         Returns the first generated token and the KV cache for the prompt.
         The cache holds 2 * NUM_LAYERS tensors of shape
@@ -398,16 +377,37 @@ class Engine:
         ids = torch.tensor(
             [list(token_ids)], dtype=torch.long, device=self.device
         )
-        cache = DynamicCache()
+        if cache is None:
+            cache = DynamicCache()
         if self.runner is not None and self.runner.variant != 'static':
-            logits = self.runner.forward(ids[0], torch.arange(ids.shape[1], device=self.device), cache)
-            return int(logits[0].argmax().item()), cache
+            start = cache.get_seq_length()
+            positions = torch.arange(start, start + ids.shape[1], device=self.device)
+            logits = self.runner.forward(ids[0], positions, cache, final=final)
+            return (int(logits[0].argmax().item()) if final else None), cache
         # logits_to_keep=1: only the last position's logits are needed, and
         # the full (1, seq_len, vocab) tensor is ~1.2 GB at 4000 tokens.
         out = self.model(input_ids=ids, past_key_values=cache, use_cache=True,
                          logits_to_keep=1)
         first = int(out.logits[0, -1, :].argmax(dim=-1).item())
         return first, cache
+
+    @torch.inference_mode()
+    def prefill_batch(self, prompts):
+        """Batch equal-length queued prompts, preserving independent attention."""
+        if len(prompts) == 1:
+            return [self.prefill(prompts[0])]
+        ids = torch.tensor(prompts, dtype=torch.long, device=self.device)
+        cache = DynamicCache()
+        if self.runner is not None and self.runner.variant != 'static':
+            positions = torch.arange(ids.shape[1], device=self.device).repeat(ids.shape[0])
+            logits = self.runner.forward(ids, positions, cache)
+        else:
+            logits = self.model(input_ids=ids, past_key_values=cache,
+                                use_cache=True, logits_to_keep=1).logits[:, -1]
+        first = logits.argmax(-1).tolist()
+        legacy = cache.to_legacy_cache()
+        return [(token, DynamicCache.from_legacy_cache(tuple((k[b:b+1], v[b:b+1]) for k,v in legacy)))
+                for b, token in enumerate(first)]
 
     # -- admission ----------------------------------------------------------
 

@@ -1,13 +1,7 @@
-"""
-CS 349E Assignment 2 -- KV cache transfer over NCCL.
+"""Packed BF16 KV-cache transfer over NCCL.
 
-THIS IS THE ONLY FILE YOU EDIT.
-
-Replace each NotImplementedError with your implementation and do not change 
-the signatures -- system/worker.py and the autograder call these by name.
-
-Every send and receive is NON-BLOCKING: you post the operation, get a handle
-back, and the caller waits on it later.
+Sends and receives are nonblocking. The caller retains each buffer until its
+Work handles complete. Validate the transport with:
 
     torchrun --nproc_per_node=2 -m autograder.autograde
 """
@@ -96,7 +90,7 @@ def pack_kv(cache: Any, request_id: int, seq_len: int) -> torch.Tensor:
     i = 0
     for key, value in legacy:
         for tensor in (key, value):
-            payload[i:i + chunk].copy_(tensor.reshape(-1))
+            payload[i:i + chunk].view_as(tensor).copy_(tensor)
             i += chunk
 
     return payload
