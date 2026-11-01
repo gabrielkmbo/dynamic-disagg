@@ -112,7 +112,9 @@ class MetricStore:
         return self.records.get(rid)
 
     def completed(self) -> List[RequestRecord]:
-        return [r for r in self.records.values() if r.token_times]
+        return [r for r in self.records.values()
+                if r.done_t > 0 and len(r.tokens) == r.output_len
+                and len(r.token_times) == r.output_len]
 
     # -- reporting ----------------------------------------------------------
 
@@ -130,8 +132,7 @@ class MetricStore:
         """
         if not self.records:
             return 0.0
-        ok = sum(1 for r in self.records.values()
-                 if r.token_times and r.meets_slo(ttft_slo, tpot_slo))
+        ok = sum(r.meets_slo(ttft_slo, tpot_slo) for r in self.completed())
         return 100.0 * ok / len(self.records)
 
     def summary(self, ttft_slo: float, tpot_slo: float) -> Dict[str, Any]:
@@ -169,7 +170,8 @@ class MetricStore:
 
     def write(self, path: str, ttft_slo: float, tpot_slo: float) -> str:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        with open(path, "w") as fh:
+        temporary = path + ".tmp"
+        with open(temporary, "w") as fh:
             fh.write(json.dumps({
                 "_type": "header",
                 "config": self.config,
@@ -177,6 +179,7 @@ class MetricStore:
             }) + "\n")
             for rec in sorted(self.records.values(), key=lambda r: r.rid):
                 fh.write(json.dumps({"_type": "record", **rec.to_json()}) + "\n")
+        os.replace(temporary, path)
         return path
 
 

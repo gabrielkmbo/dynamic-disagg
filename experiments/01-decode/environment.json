@@ -21,10 +21,15 @@
   ],
   "baseline_commit": "dadb391",
   "notes": [
-    "KernelScope poller PID 321110 paused during experiments; its idle CUDA context retains about 545 MiB on GPU 1.",
+    "KernelScope poller PID 321110 paused during GPU experiments; its idle context retained about 545 MiB on GPU 1. Restored after all GPU experiments finished.",
     "NCCL_NET=Socket selects the network plugin; local GPU-to-GPU payloads use NVLink.",
     "No model quantization or output-length changes.",
-    "Nsight profiling used default cache flushing and unmodified clocks; clocks are reported in attention_ncu.csv."
+    "Nsight profiling used default cache flushing and unmodified clocks; final kernel counters and clocks are in attention_ncu_final.csv."
   ],
-  "initial_optimization_commit": "241f6cc9df29bace9ca58838d981be20b27f1eb7"
+  "initial_optimization_commit": "241f6cc9df29bace9ca58838d981be20b27f1eb7",
+  "optimized_kernel_commit": "3d98ab5fdc42a268649b715f0e30565cb7e4b79c",
+  "post_measurement_changes": [
+    "Pin the observed model revision; select gqa by default.",
+    "Require complete outputs in metric summaries and atomically replace result files; all recorded runs were complete."
+  ]
 }

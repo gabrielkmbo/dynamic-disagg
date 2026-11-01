@@ -1,0 +1,1352 @@
+[
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "split",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 4,
+    "gpu_us": 59.81696128845215
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "split",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 8,
+    "gpu_us": 80.51199913024902
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "split",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 4,
+    "gpu_us": 58.34752082824707
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "split",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 8,
+    "gpu_us": 66.43199920654297
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "split",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 8,
+    "gpu_us": 75.57119846343994
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 22.973439693450928
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 25.94815969467163
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 4,
+    "gpu_us": 22.952959537506104
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 8,
+    "gpu_us": 24.11520004272461
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 4,
+    "gpu_us": 28.820478916168213
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 8,
+    "gpu_us": 24.842240810394287
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 4,
+    "gpu_us": 61.19423866271973
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 8,
+    "gpu_us": 29.88032102584839
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 23.18847894668579
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 26.030080318450928
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 128,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 21.985280513763428
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 128,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 24.7654390335083
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 256,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 22.49216079711914
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 256,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 25.40031909942627
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 512,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 30.540800094604492
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 512,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 31.91296100616455
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 1024,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 36.669440269470215
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 1024,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 38.353919982910156
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 2048,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 64.91648197174072
+  },
+  {
+    "length": 722,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 2048,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 68.15231800079346
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "split",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 4,
+    "gpu_us": 168.45312118530273
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "split",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 8,
+    "gpu_us": 228.74624252319336
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "split",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 4,
+    "gpu_us": 157.1788787841797
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "split",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 8,
+    "gpu_us": 182.96831130981445
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "split",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 8,
+    "gpu_us": 194.2835235595703
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 73.14943790435791
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 76.71296119689941
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 4,
+    "gpu_us": 69.13536071777344
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 8,
+    "gpu_us": 71.38304233551025
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 4,
+    "gpu_us": 71.08096122741699
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 8,
+    "gpu_us": 70.01599788665771
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 4,
+    "gpu_us": 125.91615676879883
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 8,
+    "gpu_us": 75.40224075317383
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 73.48735809326172
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 76.5337610244751
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 128,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 72.4019193649292
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 128,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 75.89375972747803
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 256,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 66.4576005935669
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 256,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 75.84767818450928
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 512,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 62.39744186401367
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 512,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 64.3225622177124
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 1024,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 65.64864158630371
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 1024,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 66.97984218597412
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 2048,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 92.89728164672852
+  },
+  {
+    "length": 722,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 2048,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 98.94399642944336
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "split",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 4,
+    "gpu_us": 90.41407585144043
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "split",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 8,
+    "gpu_us": 114.73407745361328
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "split",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 4,
+    "gpu_us": 100.06527900695801
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "split",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 8,
+    "gpu_us": 120.76543807983398
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "split",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 8,
+    "gpu_us": 151.19872093200684
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 55.8131217956543
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 55.44447898864746
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 4,
+    "gpu_us": 53.36575984954834
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 8,
+    "gpu_us": 54.031357765197754
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 4,
+    "gpu_us": 57.774081230163574
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 8,
+    "gpu_us": 54.39487934112549
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 4,
+    "gpu_us": 114.30399894714355
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 8,
+    "gpu_us": 69.60639953613281
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 55.97184181213379
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 55.39840221405029
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 128,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 54.00063991546631
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 128,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 55.53152084350586
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 256,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 57.35936164855957
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 256,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 57.589759826660156
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 512,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 53.61663818359375
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 512,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 54.85055923461914
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 1024,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 66.00192070007324
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 1024,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 67.7888011932373
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 2048,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 84.80256080627441
+  },
+  {
+    "length": 1651,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 2048,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 86.1081600189209
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "split",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 4,
+    "gpu_us": 316.1395263671875
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "split",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 8,
+    "gpu_us": 408.6937713623047
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "split",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 4,
+    "gpu_us": 287.8566360473633
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "split",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 8,
+    "gpu_us": 273.832950592041
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "split",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 8,
+    "gpu_us": 337.05982208251953
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 146.09919548034668
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 145.02400398254395
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 4,
+    "gpu_us": 138.11200141906738
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 8,
+    "gpu_us": 138.5318374633789
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 4,
+    "gpu_us": 137.32352256774902
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 8,
+    "gpu_us": 135.41888236999512
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 4,
+    "gpu_us": 252.92800903320312
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 8,
+    "gpu_us": 151.71072006225586
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 146.34495735168457
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 145.0496006011963
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 128,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 136.35071754455566
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 128,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 138.18880081176758
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 256,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 136.14591598510742
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 256,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 137.7843189239502
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 512,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 132.5055980682373
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 512,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 136.3865566253662
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 1024,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 127.10911750793457
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 1024,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 130.56511878967285
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 2048,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 134.46144104003906
+  },
+  {
+    "length": 1651,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 2048,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 134.52287673950195
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "split",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 4,
+    "gpu_us": 188.70271682739258
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "split",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 8,
+    "gpu_us": 250.91583251953125
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "split",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 4,
+    "gpu_us": 224.95744705200195
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "split",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 8,
+    "gpu_us": 249.86112594604492
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "split",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 8,
+    "gpu_us": 287.68768310546875
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 119.30111885070801
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 119.88991737365723
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 4,
+    "gpu_us": 112.40447998046875
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 8,
+    "gpu_us": 111.77472114562988
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 4,
+    "gpu_us": 112.57344245910645
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 8,
+    "gpu_us": 110.54080009460449
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 4,
+    "gpu_us": 212.48512268066406
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "grouped",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 8,
+    "gpu_us": 129.10079956054688
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 119.70047950744629
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 119.12704467773438
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 128,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 111.88735961914062
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 128,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 113.55648040771484
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 256,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 109.81375694274902
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 256,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 114.11968231201172
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 512,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 120.4684829711914
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 512,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 122.5267219543457
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 1024,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 107.79135704040527
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 1024,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 109.2147159576416
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 2048,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 125.23008346557617
+  },
+  {
+    "length": 4000,
+    "batch": 8,
+    "kernel": "pipelined",
+    "tile": 2048,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 126.96576118469238
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "split",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 4,
+    "gpu_us": 672.8806304931641
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "split",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 8,
+    "gpu_us": 769.0547180175781
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "split",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 4,
+    "gpu_us": 524.692497253418
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "split",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 8,
+    "gpu_us": 593.0086517333984
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "split",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 8,
+    "gpu_us": 685.0969696044922
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 338.69312286376953
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 333.42464447021484
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 4,
+    "gpu_us": 316.625919342041
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 128,
+    "inner_tile": 128,
+    "warps": 8,
+    "gpu_us": 310.69183349609375
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 4,
+    "gpu_us": 308.9664077758789
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 256,
+    "inner_tile": 256,
+    "warps": 8,
+    "gpu_us": 307.48159408569336
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 4,
+    "gpu_us": 504.796142578125
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "grouped",
+    "tile": 512,
+    "inner_tile": 512,
+    "warps": 8,
+    "gpu_us": 315.8220863342285
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 338.8671875
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 64,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 331.72481536865234
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 128,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 310.2463912963867
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 128,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 312.0025634765625
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 256,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 300.3289604187012
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 256,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 303.21664810180664
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 512,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 292.90496826171875
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 512,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 295.11680603027344
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 1024,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 288.4147262573242
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 1024,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 290.1350402832031
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 2048,
+    "inner_tile": 64,
+    "warps": 4,
+    "gpu_us": 284.27263259887695
+  },
+  {
+    "length": 4000,
+    "batch": 24,
+    "kernel": "pipelined",
+    "tile": 2048,
+    "inner_tile": 64,
+    "warps": 8,
+    "gpu_us": 287.34975814819336
+  }
+]

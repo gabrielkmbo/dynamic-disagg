@@ -23,7 +23,13 @@ def main():
     ap.add_argument("--batches", type=int, nargs="+", default=[1, 8, 24])
     ap.add_argument("--steps", type=int, default=16)
     ap.add_argument("--profile", action="store_true")
-    ap.add_argument(
+    tuning = ap.add_mutually_exclusive_group()
+    tuning.add_argument(
+        "--profile-attention",
+        action="store_true",
+        help="Mark a scalar/GQA pair for Nsight Compute",
+    )
+    tuning.add_argument(
         "--attention-tuning",
         nargs="?",
         const="all",
@@ -33,7 +39,8 @@ def main():
     torch.set_num_threads(1)
     os.environ["DISAGG_ENGINE"] = "hf"
     device = torch.device("cuda:0")
-    if args.attention_tuning:
+    if args.attention_tuning or args.profile_attention:
+        torch.manual_seed(1234)
         rows = []
         candidates = []
         if args.attention_tuning in ("all", "split"):
@@ -50,7 +57,8 @@ def main():
                 for t in [64, 128, 256, 512, 1024, 2048]
                 for w in [4, 8]
             ]
-        for workload in TRACES.values():
+        workloads = [TRACES[args.trace]] if args.profile_attention else TRACES.values()
+        for workload in workloads:
             length = workload["prompt_len"]
             for size in args.batches:
                 capacity = (length + workload["output_len"] + 255) // 256 * 256
@@ -62,6 +70,18 @@ def main():
                 pos = torch.full((size,), length - 1, device=device, dtype=torch.long)
                 slots = torch.arange(size, device=device)
                 reference = kernels.attention(q, k, v, pos, slots)
+                if args.profile_attention:
+                    for _ in range(20):
+                        kernels.attention(q, k, v, pos, slots)
+                        kernels.grouped_attention(q, k, v, pos, slots)
+                    torch.cuda.synchronize()
+                    torch.cuda.profiler.start()
+                    reference = kernels.attention(q, k, v, pos, slots)
+                    actual = kernels.grouped_attention(q, k, v, pos, slots)
+                    torch.cuda.synchronize()
+                    torch.cuda.profiler.stop()
+                    torch.testing.assert_close(actual, reference, atol=0.004, rtol=0.02)
+                    continue
                 for kind, tile, warps in candidates:
                     call = (
                         partial(kernels.attention, q, k, v, pos, slots, tile, warps)
@@ -109,9 +129,10 @@ def main():
                     rows.append(row)
                     print(json.dumps(row), flush=True)
                     del graph, output
-        Path(
-            f"experiments/01-decode/attention_tuning_{args.attention_tuning}.json"
-        ).write_text(json.dumps(rows, indent=2) + "\n")
+        if args.attention_tuning:
+            Path(
+                f"experiments/01-decode/attention_tuning_{args.attention_tuning}.json"
+            ).write_text(json.dumps(rows, indent=2) + "\n")
         return
     engine = Engine(Mode.PREFILL_ONLY, device)
     length = TRACES[args.trace]["prompt_len"]

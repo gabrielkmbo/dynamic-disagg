@@ -5,7 +5,10 @@ and which four-GPU partition wins after applying the same optimizations to both
 serving modes?
 
 Qwen3-8B stays BF16, with greedy decoding and the original synthetic Poisson
-traces, output lengths, per-GPU slot limits, and TTFT/mean-TPOT thresholds.
+traces, output lengths, and TTFT/mean-TPOT thresholds. The main matrix keeps
+the original per-GPU slot limits. Separate capacity ablations raise chat's
+limit from 96 to 128 and summarize's from 48 to 64; the cap is recorded in
+every run and in `serving.csv`.
 No prefix reuse, quantization, speculative decoding, or dynamic role changes.
 All four layouts contain four full model replicas on one NVLink-connected VM.
 
@@ -68,6 +71,13 @@ NCCL protocol and cache format are unchanged, and the transport checks pass.
 - [vLLM chunked prefill](https://github.com/vllm-project/vllm/blob/main/docs/configuration/optimization.md):
   a stronger colocated scheduler must be considered when interpreting a win
   over assignment 2's prefill-priority scheduler.
+- [Sarathi-Serve](https://www.usenix.org/conference/osdi24/presentation/agrawal):
+  chunk size controls decode interruption and prefill efficiency. This runner
+  interleaves separate chunk and decode forwards; it does not implement
+  Sarathi's combined prefill/decode batches.
+- [Splitwise](https://www.microsoft.com/en-us/research/publication/splitwise-efficient-generative-llm-inference-using-phase-splitting/):
+  phase-specific resource choices motivate later heterogeneous experiments.
+  Its cost/power results do not predict a win for every homogeneous GPU split.
 
 The attached lectures 5, 6, 10, and 12 also motivate phase balance, continuous
 batching, stable KV storage, tiling, and fusion. Lecture 12's Llama-1B/H100
@@ -75,18 +85,38 @@ megakernel numbers are not predictions for Qwen3-8B/A100. The recordings were
 not transcribed. All kernel code here is original; these repositories are
 design references rather than vendored implementations.
 
+For later workload experiments, [BurstGPT](https://arxiv.org/abs/2401.17644)
+provides measured arrival burstiness and request/response-length relationships;
+[WildChat](https://arxiv.org/abs/2405.01470) provides real multi-turn conversation
+structure. Conversation text alone does not define an arrival process or agent
+dependency graph. These are research inputs for a separate experiment, not
+substitutes for the assignment traces used here.
+
 ## Validation and measurement
 
 `python -m scripts.check_engine` checks ragged attention against FP32 SDPA,
 teacher-forced model logits against HF, and graph padding/admission/eviction.
 BF16 kernel/reduction order can change logits and greedy decisions; numerical
 agreement is reported rather than claiming bitwise equivalence.
+The final grouped-attention check matches HF's top token on all 24 checked
+decode steps at the three workload lengths and on 6/8 steps for the extra
+33-token case. Maximum relative logit L2 error is 0.0299 and maximum KL is
+0.00167. These are numerical checks on synthetic prompts, not a quality benchmark.
 
 `python -m scripts.bench_decode --trace chat` measures synchronized decode
 steps, including the one batch token readback. Startup and capture are excluded.
+The optimized microbenchmark allocates one slot per tested active request;
+serving reserves the configured pool up front. The optimized capacity includes
+the full output length and alignment padding, while HF grows its cache with
+populated tokens. Low-batch memory numbers do not represent an idle server
+configured for 96 or 128 slots, and fixed storage need not use less memory.
 Raw serving runs retain all token timestamps and configurations under `results/`;
 compact summaries and figures belong here. The historical assignment metrics
 are retained separately from new measurements.
+These are the assignment's internal worker timestamps, not HTTP client timings.
+TTFT ends when prefill produces the first token; the KV handoff and any decode
+admission wait count toward mean TPOT. Tokenization, HTTP streaming, and model
+quality evaluation are outside this synthetic benchmark.
 
 ## Bottleneck model
 
@@ -96,6 +126,12 @@ HBM bandwidth, that is a 9.73 ms ideal lower bound before KV reads, activations,
 launches, and synchronization. This is a bound, not measured bandwidth.
 Increasing the batch amortizes weight traffic; it does not amortize each
 request's private KV reads.
+
+For extraction at batch 24 and 4000 cached tokens, KV adds approximately
+14.16 GB of reads per step. Weights plus KV therefore give an ideal 18.84 ms
+HBM bound, before other traffic and synchronization, versus the measured
+23.62 ms. This does not prove optimality, but it bounds the remaining opportunity
+more meaningfully than comparison with the much slower HF reference alone.
 
 The KV payload is `2 * 36 layers * 8 heads * 128 dimensions * ISL * 2 bytes`:
 101.5 MiB for chat, 232.2 MiB for summarize, and 562.5 MiB for extract.
@@ -136,6 +172,18 @@ speculative decoding are separate experiments. Matrix multiplications and
 prefill attention use PyTorch's CUDA libraries; custom kernels target the
 observed decode overhead rather than replacing already tuned GEMMs wholesale.
 
+For the paired extraction confirmation, run these separately on all four GPUs:
+
+```bash
+python -m scripts.sweep --engine gqa --traces extract --layouts coloc \
+  --rates 9 --requests 1000 --chunk-size 1152 --label rerun
+python -m scripts.sweep --engine gqa --traces extract --layouts 3p1d \
+  --rates 9 --requests 1000 --p2p-channels 4 --label rerun
+```
+
+The default seed is 1234; repeat with `--seed 2345` and `--seed 3456` for the
+three-seed comparison. `serving.csv` records the parameters for every other run.
+
 ## Profiling evidence
 
 At chat batch 8, the reference launches about 2,199 GPU events per decode step;
@@ -143,14 +191,22 @@ fixed KV reduces that to 1,742 and fusion to 619. Fused eager and graph executio
 both spend roughly 15 ms in GPU work, but graph replay closes the host launch
 gaps. Counts include copy events as reported by PyTorch's profiler.
 
-For the grouped-attention prototype at batch 96 and 722 valid KV positions,
-Nsight measured about 0.49 TB/s for the scalar split kernel and 1.26 TB/s for the
-pipelined tensor-core kernel. Achieved warp occupancy actually decreased from
-36.8% to 23.0% while the kernel became faster. Occupancy alone is not the target:
-KV reuse, fewer scalar reductions, and asynchronous copies improve the useful
-work done per memory access. This profile used default cache flushing and
-unlocked clocks (SM clocks were 1.26 and 1.41 GHz; memory clocks were nearly
-identical). The separate whole-model benchmark confirms the benefit.
+For the final kernels at batch 96 and 722 valid KV positions, Nsight measured
+0.54 TB/s for scalar split attention and 1.30 TB/s for pipelined grouped attention.
+Kernel time fell from 544 to 222 microseconds; achieved warp occupancy decreased
+from 36.8% to 22.7%. DRAM traffic was similar (0.294 versus 0.287 GB), so this is
+not a fourfold reduction in HBM reads: the scalar kernel already benefits from
+cache reuse. Grouping query heads, tensor-core arithmetic, and asynchronous
+loads make that traffic faster to process. Across 36 layers, the measured
+attention saving predicts 11.6 ms of the 12.4 ms whole-model improvement at
+batch 96. These are consistent measurements, not an exact additive attribution.
+
+The profile used default cache flushing and unlocked clocks; both kernels ran
+at approximately 1.407 GHz. See `attention_ncu_final.csv`. The earlier prototype
+profile is retained as `attention_ncu.csv`. The latest chat microbenchmark also
+retains its predecessor as `decode_chat_previous.json`: batch-one GQA latency
+varied from 12.8 to 14.1 ms, while batch 8–96 results changed by less than 0.3%.
+The decode figure uses the latest complete run, without mixing the best samples.
 
 Prefill has a different limit. Extraction spends about 217 ms in GEMMs and 33 ms
 in attention out of a roughly 294 ms forward. Capturing that prefill in a CUDA
@@ -165,3 +221,14 @@ Reproduce the kernel tuning with
 microbenchmarks can reuse KV from L2; end-to-end model timings are the deciding
 measurement. Raw profiler tables and the unsuccessful candidates remain with
 these notes rather than being presented as serving improvements.
+
+The final hardware-counter comparison used:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 OMP_NUM_THREADS=1 ncu \
+  --profile-from-start off --clock-control none --kernel-name-base function \
+  --kernel-name 'regex:^_attention$|^_attention_pipelined$' \
+  --section SpeedOfLight --section Occupancy --section MemoryWorkloadAnalysis \
+  --csv --log-file attention.csv \
+  python -m scripts.bench_decode --profile-attention --trace chat --batches 96
+```

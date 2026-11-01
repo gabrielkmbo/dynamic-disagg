@@ -17,7 +17,7 @@ from system.engine import Engine, Mode, make_prompt
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument(
-        "--engine", choices=["static", "fused", "graph", "gqa"], default="graph"
+        "--engine", choices=["static", "fused", "graph", "gqa"], default="gqa"
     )
     args = ap.parse_args()
     torch.manual_seed(1234)

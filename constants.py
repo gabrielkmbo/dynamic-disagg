@@ -9,6 +9,7 @@ Imported by both `system/` and `scripts/`.
 # ---------------------------------------------------------------------------
 
 MODEL_NAME = "Qwen/Qwen3-8B"
+MODEL_REVISION = "b968826d9c46dd6066d109eabc6255188de91218"
 
 # Qwen3-8B architecture. These are the numbers you computed in Assignment 1.
 NUM_LAYERS = 36

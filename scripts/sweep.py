@@ -1,11 +1,14 @@
 """Run resumable four-GPU serving sweeps, keeping model startup outside runs."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+
+from constants import TRACES
 
 LAYOUTS = {
     "coloc": ["--colocated", "0,1,2,3"],
@@ -23,7 +26,7 @@ RATES = {
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument(
-        "--engine", default="graph", choices=["hf", "static", "fused", "graph", "gqa"]
+        "--engine", default="gqa", choices=["hf", "static", "fused", "graph", "gqa"]
     )
     ap.add_argument("--traces", nargs="+", default=list(RATES), choices=list(RATES))
     ap.add_argument(
@@ -35,11 +38,33 @@ def main():
     ap.add_argument("--label", default=None)
     ap.add_argument("--chunk-size", type=int, default=0)
     ap.add_argument("--prefill-batch", type=int, default=1)
+    ap.add_argument("--max-slots", type=int)
+    ap.add_argument(
+        "--p2p-channels",
+        type=int,
+        default=int(os.environ.get("NCCL_MAX_P2P_NCHANNELS", "1")),
+    )
     args = ap.parse_args()
+    if args.p2p_channels < 1:
+        ap.error("p2p channels must be positive")
     root = Path(__file__).resolve().parents[1]
+    sources = sorted(
+        [
+            *root.glob("system/*.py"),
+            root / "transfer.py",
+            root / "constants.py",
+            root / "scripts/run_experiment.py",
+        ]
+    )
+    source_hash = hashlib.sha256(
+        b"".join(
+            str(p.relative_to(root)).encode() + b"\0" + p.read_bytes() for p in sources
+        )
+    ).hexdigest()
     logs = root / "results/logs"
     logs.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, OMP_NUM_THREADS="1", NCCL_NET="Socket")
+    env["NCCL_MAX_P2P_NCHANNELS"] = str(args.p2p_channels)
     for trace in args.traces:
         for layout in args.layouts:
             tag = f"{args.label or args.engine}_{trace}_{layout}"
@@ -57,6 +82,11 @@ def main():
                         "engine": args.engine,
                         "chunk_size": args.chunk_size,
                         "prefill_batch": args.prefill_batch,
+                        "max_slots": args.max_slots
+                        or TRACES[trace]["max_decode_slots"],
+                        "source_sha256": source_hash,
+                        "n_requests": args.requests,
+                        "nccl_max_p2p_nchannels": str(args.p2p_channels),
                     }
                     matches = all(
                         config.get(key, 1 if key == "prefill_batch" else None) == value
@@ -67,6 +97,10 @@ def main():
                         and matches
                     ):
                         continue
+                    if header["summary"].get("n_completed") == config["n_requests"]:
+                        raise SystemExit(
+                            f"{path.name} contains a different completed experiment; choose a new --label"
+                        )
                 pending.append(str(rate))
             if not pending:
                 continue
@@ -95,6 +129,8 @@ def main():
                 "--prefill-batch",
                 str(args.prefill_batch),
             ]
+            if args.max_slots is not None:
+                command += ["--max-slots", str(args.max_slots)]
             print("START", tag, pending, flush=True)
             with (logs / f"{tag}.log").open("a") as log:
                 subprocess.run(

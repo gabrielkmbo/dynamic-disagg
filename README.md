@@ -4,7 +4,8 @@ Prefill/decode disaggregation experiments on four A100-SXM4 40 GB GPUs.
 
 Built from the completed CS349E assignment 2 system at
 `gabrielkmbo/cs349e-assignment2` commit `dadb391`. The Poisson workloads,
-Qwen3-8B BF16 weights, output lengths, slot limits, and SLOs stay fixed.
+Qwen3-8B BF16 weights, output lengths, and SLOs stay fixed. The main matrix
+keeps the assignment's slot limits; capacity ablations are labeled separately.
 Every layout uses four full model replicas: colocated, 1P/3D, 2P/2D, or 3P/1D.
 
 The first experiment adds stable KV slots, grouped decode attention, fused
@@ -24,14 +25,17 @@ OMP_NUM_THREADS=1 NCCL_NET=Socket torchrun --nproc_per_node=4 \
   -m scripts.run_experiment --colocated 0,1,2,3 --engine hf \
   --trace chat --rate 6 --n-requests 300
 
-# Optimized 2P/2D; reuse loaded workers across arrival rates.
+# Tuned 2P/2D chat; reuse loaded workers across arrival rates.
 OMP_NUM_THREADS=1 NCCL_NET=Socket torchrun --nproc_per_node=4 \
   -m scripts.run_experiment --prefill 0,1 --decode 2,3 --engine gqa \
-  --trace chat --rates 8 16 24 --name gqa_chat_2p2d
+  --trace chat --rates 24 26 28 --prefill-batch 2 --n-requests 2000 \
+  --name rerun_chat_2p2d
 
 # All four layouts and all three workloads, then rebuild figures.
-python -m scripts.sweep --engine gqa
+python -m scripts.sweep --engine gqa --label rerun
 python -m scripts.plot
+# Rebuild figures from the measurements committed in this repository.
+python -m scripts.plot --from-csv
 ```
 
 The traces are chat (722/185 input/output tokens), summarize (1651/90), and

@@ -21,6 +21,7 @@ from constants import (
     MAX_DECODE_SLOTS,
     MAX_SEQ_LEN,
     MODEL_NAME,
+    MODEL_REVISION,
     NUM_KV_HEADS,
     NUM_LAYERS,
     VOCAB_SIZE,
@@ -344,6 +345,7 @@ class Engine:
         self.device = device
         self.model = AutoModelForCausalLM.from_pretrained(
             MODEL_NAME,
+            revision=MODEL_REVISION,
             torch_dtype=DTYPE,
             attn_implementation="sdpa",
         ).to(device).eval()
