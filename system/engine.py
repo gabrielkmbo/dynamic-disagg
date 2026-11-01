@@ -29,6 +29,7 @@ cause that is easier to see in the trace.
 from __future__ import annotations
 
 import time
+import os
 from enum import Enum
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -367,9 +368,19 @@ class Engine:
             torch_dtype=DTYPE,
             attn_implementation="sdpa",
         ).to(device).eval()
+        self.runner = None
+        variant = os.environ.get('DISAGG_ENGINE', 'hf')
+        max_seq = int(os.environ.get('DISAGG_MAX_SEQ', MAX_SEQ_LEN))
+        if variant != 'hf':
+            from system.fast import Model
+            self.runner = Model(self.model, max_seq, variant)
         self.batch: Optional[DecodeBatch] = None
         if mode in (Mode.DECODE_ONLY, Mode.MIXED):
-            self.batch = DecodeBatch(self.model, device, max_slots)
+            if variant == 'hf':
+                self.batch = DecodeBatch(self.model, device, max_slots)
+            else:
+                from system.fast import DecodeBatch as FastDecodeBatch
+                self.batch = FastDecodeBatch(self.runner, device, max_slots, max_seq, variant)
 
     # -- prefill ------------------------------------------------------------
 
@@ -388,6 +399,9 @@ class Engine:
             [list(token_ids)], dtype=torch.long, device=self.device
         )
         cache = DynamicCache()
+        if self.runner is not None and self.runner.variant != 'static':
+            logits = self.runner.forward(ids[0], torch.arange(ids.shape[1], device=self.device), cache)
+            return int(logits[0].argmax().item()), cache
         # logits_to_keep=1: only the last position's logits are needed, and
         # the full (1, seq_len, vocab) tensor is ~1.2 GB at 4000 tokens.
         out = self.model(input_ids=ids, past_key_values=cache, use_cache=True,

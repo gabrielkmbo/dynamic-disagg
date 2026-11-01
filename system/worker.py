@@ -337,6 +337,8 @@ def _warmup(engine: Engine, mode: Mode) -> None:
     every worker is READY, so paying it here keeps it off the first real
     request's latency.
     """
+    if engine.batch is not None and hasattr(engine.batch, 'warmup'):
+        engine.batch.warmup()
     if mode in (Mode.PREFILL_ONLY, Mode.MIXED):
         engine.prefill(make_prompt(8, seed=0))
         torch.cuda.synchronize()
@@ -355,7 +357,7 @@ def _warmup(engine: Engine, mode: Mode) -> None:
 # ---------------------------------------------------------------------------
 
 def run_worker(rank: int, role: str, device: torch.device,
-               max_slots: int) -> None:
+               max_slots: int, engine=None) -> None:
     """Construct the engine for this rank's role and enter its loop."""
     engine_mode = {
         "prefill": Mode.PREFILL_ONLY,
@@ -363,8 +365,9 @@ def run_worker(rank: int, role: str, device: torch.device,
         "mixed": Mode.MIXED,
     }[role]
 
-    engine = Engine(engine_mode, device, max_slots=max_slots)
-    _warmup(engine, engine_mode)
+    if engine is None:
+        engine = Engine(engine_mode, device, max_slots=max_slots)
+        _warmup(engine, engine_mode)
     client = ControlClient(CONTROLLER_HOST, CONTROLLER_PORT, rank)
     client.send({"type": "READY", "rank": rank, "role": role})
 

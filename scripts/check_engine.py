@@ -1,0 +1,111 @@
+"""GPU correctness checks: kernels, full-model logits, and slot lifecycle."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+
+import torch
+import torch.nn.functional as F
+from transformers.cache_utils import DynamicCache
+
+from system import kernels
+from system.engine import Engine, Mode, make_prompt
+
+
+@torch.inference_mode()
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--engine', choices=['static', 'fused', 'graph'], default='graph')
+    args = ap.parse_args()
+    torch.manual_seed(1234)
+    torch.set_num_threads(1)
+    device = torch.device('cuda:0')
+    for width in [128, 4096]:
+        x = torch.randn(19, width, device=device, dtype=torch.bfloat16)
+        w = torch.randn(width, device=device, dtype=torch.bfloat16)
+        ref = (x.float()*torch.rsqrt(x.float().square().mean(-1, keepdim=True)+1e-6)).bfloat16()*w
+        torch.testing.assert_close(kernels.norm(x, w), ref, atol=0.016, rtol=0.008)
+    x = torch.randn(3, 24576, device=device, dtype=torch.bfloat16)
+    torch.testing.assert_close(kernels.silu_mul(x), F.silu(x[:, :12288])*x[:, 12288:], atol=0.016, rtol=0.008)
+    # Ragged lengths, nonconsecutive physical slots, and a padded graph row.
+    for length in [17, 722, 1651, 4000]:
+        s = (length + 255) // 256 * 256
+        k = torch.randn(4, 8, s, 128, device=device, dtype=torch.bfloat16)
+        v = torch.randn_like(k)
+        q = torch.randn(3, 32, 128, device=device, dtype=torch.bfloat16)
+        pos = torch.tensor([length-1, length//2, 0], device=device)
+        slots = torch.tensor([3, 1, -1], device=device)
+        actual = kernels.attention(q, k, v, pos, slots)
+        for b, slot in enumerate([3, 1]):
+            n = int(pos[b]) + 1
+            expected = F.scaled_dot_product_attention(q[b][None, :, None].float(),
+                k[slot, :, :n][None].float(), v[slot, :, :n][None].float(), enable_gqa=True)
+            torch.testing.assert_close(actual[b].float(), expected[0, :, 0], atol=0.004, rtol=0.02)
+        assert actual[2].count_nonzero() == 0
+    print('ragged attention and padded rows: PASS', flush=True)
+    os.environ['DISAGG_ENGINE'] = args.engine
+    os.environ['DISAGG_MAX_SEQ'] = '4096'
+    engine = Engine(Mode.MIXED, device, max_slots=4)
+    if args.engine == 'graph':
+        engine.batch.warmup()
+    stats = []
+    for length in [33, 722, 1651, 4000]:
+        prompt = make_prompt(length, 17)
+        ids = torch.tensor([prompt], device=device)
+        ref = DynamicCache()
+        expected = engine.model(input_ids=ids, past_key_values=ref, use_cache=True, logits_to_keep=1).logits[0, -1]
+        cache = DynamicCache()
+        actual = engine.runner.forward(ids[0], torch.arange(length, device=device), cache)[0]
+        # BF16 GEMM/attention reduction order can change; report top-1 agreement separately.
+        diff = (actual.float()-expected.float())
+        relative = diff.norm()/expected.float().norm()
+        assert relative < 0.05, (length, float(relative))
+        first = int(expected.argmax())
+        engine.admit(1, ref.to_legacy_cache(), first, 9)
+        top1 = 0
+        decode_errors = []
+        divergences = []
+        for step in range(8):
+            token = torch.tensor([[first]], device=device)
+            ref_out = engine.model(input_ids=token, past_key_values=ref, use_cache=True).logits[0, -1]
+            row = engine.batch.requests[1]
+            out = engine.batch.forward(torch.tensor([first], device=device), torch.tensor([length+step], device=device), torch.tensor([row[0]], device=device))[0]
+            err = float((out.float()-ref_out.float()).norm()/ref_out.float().norm())
+            kl = float(torch.sum(ref_out.float().softmax(-1) *
+                (ref_out.float().log_softmax(-1)-out.float().log_softmax(-1))))
+            # Isolated FP32 checks establish the error scale of the BF16 baseline.
+            # Also check distributions, since a small logit norm alone is insufficient.
+            assert err < 0.05 and kl < 0.01, (length, step, err, kl)
+            decode_errors.append(err)
+            divergences.append(kl)
+            top1 += int(out.argmax() == ref_out.argmax())
+            first = int(ref_out.argmax())
+        engine.batch.evict(1)
+        stats.append(dict(length=length, prefill_relative_l2=float(relative), prefill_top1=bool(actual.argmax()==expected.argmax()), decode_top1=f'{top1}/8', decode_relative_l2_max=max(decode_errors), decode_kl_max=max(divergences)))
+    # Compare graph replay with eager under admission, eviction and slot reuse.
+    caches = []
+    for rid, length in enumerate([17, 31, 65]):
+        first, cache = engine.prefill(make_prompt(length, rid+101))
+        caches.append((first, cache.to_legacy_cache()))
+        engine.admit(rid, caches[-1][1], first, 5)
+    rows = list(engine.batch.requests.values())
+    meta = torch.tensor([[r[2] for r in rows], [r[1] for r in rows], [r[0] for r in rows]], device=device)
+    expected = engine.batch.forward(*meta).argmax(-1).tolist()
+    actual = list(engine.decode_step().values())
+    assert actual == expected, (actual, expected)
+    engine.batch.evict(1)
+    engine.admit(7, caches[1][1], caches[1][0], 3)
+    for _ in range(4):
+        engine.decode_step()
+        for rid in engine.batch.finished():
+            engine.batch.evict(rid)
+    assert engine.batch.is_empty and len(set(engine.batch.free)) == 4
+    report = dict(engine=args.engine, checks='PASS', model=stats)
+    print(json.dumps(report, indent=2), flush=True)
+    Path('experiments/01-decode').mkdir(parents=True, exist_ok=True)
+    Path(f'experiments/01-decode/correctness_{args.engine}.json').write_text(json.dumps(report, indent=2)+'\n')
+
+
+if __name__ == '__main__':
+    main()

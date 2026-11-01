@@ -90,7 +90,7 @@ def main() -> None:
     ap.add_argument("--colocated", type=str, default="",
                     help="comma-separated ranks that run both phases")
     ap.add_argument("--trace", type=str, default="chat")
-    ap.add_argument("--rate", type=float, required=True,
+    ap.add_argument("--rate", type=float,
                     help="Poisson arrival rate, requests per second")
     ap.add_argument("--n-requests", type=int, default=300)
     ap.add_argument("--max-slots", type=int, default=None,
@@ -100,7 +100,11 @@ def main() -> None:
     ap.add_argument("--tpot-slo", type=float, default=None)
     ap.add_argument("--name", type=str, default=None)
     ap.add_argument("--seed", type=int, default=1234)
+    ap.add_argument("--engine", choices=['hf', 'static', 'fused', 'graph'], default='hf')
+    ap.add_argument('--rates', type=float, nargs='+', help='reuse workers across a rate sweep')
     args = ap.parse_args()
+    if bool(args.rate) == bool(args.rates):
+        ap.error('provide exactly one of --rate or --rates')
 
     rank = int(os.environ.get("RANK", -1))
     world = int(os.environ.get("WORLD_SIZE", -1))
@@ -147,85 +151,101 @@ def main() -> None:
 
     device = torch.device(f"cuda:{local_rank}")
     trace = load_trace(args.trace)[: args.n_requests]
+    os.environ['DISAGG_ENGINE'] = args.engine
+    max_seq = max(r['prompt_len'] + r['output_len'] for r in trace)
+    os.environ['DISAGG_MAX_SEQ'] = str((max_seq + 255) // 256 * 256)
     slos = load_slos(args)
     # Every rank resolves this the same way, so all engines get one cap.
     args.max_slots = load_max_slots(args)
 
-    tag = args.name or (
-        f"{'coloc' if colocated else f'{len(prefill_ranks)}p{len(decode_ranks)}d'}"
-        f"_{args.trace}_r{args.rate:g}"
-    )
-    out_path = os.path.join(RESULTS_DIR, f"{tag}.jsonl")
-
-    if rank == 0:
-        print("=" * 70)
-        print(f"RUN  {tag}")
-        print("=" * 70)
-        print(f"  topology     : "
-              f"{'colocated x' + str(len(prefill_ranks)) if colocated else f'{len(prefill_ranks)}P + {len(decode_ranks)}D'}")
-        print(f"  trace        : {args.trace}  ({len(trace)} requests)")
-        print(f"  rate         : {args.rate} req/s "
-              f"({args.rate/world:.2f} per GPU)")
-        print(f"  TTFT SLO     : {slos['ttft_slo_s']*1e3:.0f} ms")
-        print(f"  TPOT SLO     : {slos['tpot_slo_s']*1e3:.0f} ms")
-        print(f"  decode slots : {args.max_slots} per GPU")
-        print(f"  NCCL P2P     : {os.environ['NCCL_MAX_P2P_NCHANNELS']} channel(s) per send/recv")
-        print(f"  allocator    : {os.environ['PYTORCH_CUDA_ALLOC_CONF']}")
-        print()
-
-        config = {
-            "tag": tag,
-            "colocated": colocated,
-            "prefill_ranks": prefill_ranks,
-            "decode_ranks": decode_ranks,
-            "world_size": world,
-            "trace": args.trace,
-            "rate": args.rate,
-            "n_requests": len(trace),
-            # Recorded because it changes the result and must match across the
-            # arms of a comparison -- a run file that does not say which cap it
-            # used cannot be checked against another one later.
-            "max_slots": args.max_slots,
-            "nccl_max_p2p_nchannels": os.environ.get("NCCL_MAX_P2P_NCHANNELS"),
-            "pytorch_cuda_alloc_conf": os.environ.get("PYTORCH_CUDA_ALLOC_CONF"),
-            **slos,
-        }
-
-        from system.controller import Controller
-        controller = Controller(
-            trace=trace, rate=args.rate,
-            prefill_ranks=prefill_ranks, decode_ranks=decode_ranks,
-            colocated=colocated, config=config, seed=args.seed,
+    from system.engine import Engine, Mode
+    from system.worker import _warmup
+    mode = {'prefill': Mode.PREFILL_ONLY, 'decode': Mode.DECODE_ONLY, 'mixed': Mode.MIXED}[role]
+    engine = Engine(mode, device, args.max_slots)
+    _warmup(engine, mode)
+    for rate in args.rates or [args.rate]:
+        args.rate = rate
+        tag = (f'{args.name}_r{args.rate:g}' if args.name and args.rates else args.name) or (
+            f"{'coloc' if colocated else f'{len(prefill_ranks)}p{len(decode_ranks)}d'}"
+            f"_{args.trace}_r{args.rate:g}"
         )
+        out_path = os.path.join(RESULTS_DIR, f"{tag}.jsonl")
 
-        def _serve():
+        if rank == 0:
+            print("=" * 70)
+            print(f"RUN  {tag}")
+            print("=" * 70)
+            print(f"  topology     : "
+                  f"{'colocated x' + str(len(prefill_ranks)) if colocated else f'{len(prefill_ranks)}P + {len(decode_ranks)}D'}")
+            print(f"  trace        : {args.trace}  ({len(trace)} requests)")
+            print(f"  rate         : {args.rate} req/s "
+                  f"({args.rate/world:.2f} per GPU)")
+            print(f"  TTFT SLO     : {slos['ttft_slo_s']*1e3:.0f} ms")
+            print(f"  TPOT SLO     : {slos['tpot_slo_s']*1e3:.0f} ms")
+            print(f"  decode slots : {args.max_slots} per GPU")
+            print(f"  NCCL P2P     : {os.environ['NCCL_MAX_P2P_NCHANNELS']} channel(s) per send/recv")
+            print(f"  allocator    : {os.environ['PYTORCH_CUDA_ALLOC_CONF']}")
+            print()
+
+            config = {
+                "tag": tag,
+                "colocated": colocated,
+                "prefill_ranks": prefill_ranks,
+                "decode_ranks": decode_ranks,
+                "world_size": world,
+                "trace": args.trace,
+                "rate": args.rate,
+                "n_requests": len(trace),
+                "engine": args.engine,
+                "seed": args.seed,
+                "max_seq_len": int(os.environ['DISAGG_MAX_SEQ']),
+                # Recorded because it changes the result and must match across the
+                # arms of a comparison -- a run file that does not say which cap it
+                # used cannot be checked against another one later.
+                "max_slots": args.max_slots,
+                "nccl_max_p2p_nchannels": os.environ.get("NCCL_MAX_P2P_NCHANNELS"),
+                "pytorch_cuda_alloc_conf": os.environ.get("PYTORCH_CUDA_ALLOC_CONF"),
+                **slos,
+            }
+
+            from system.controller import Controller
+            controller = Controller(
+                trace=trace, rate=args.rate,
+                prefill_ranks=prefill_ranks, decode_ranks=decode_ranks,
+                colocated=colocated, config=config, seed=args.seed,
+            )
+
+            def _serve():
+                from system.worker import run_worker
+                run_worker(rank, role, device, args.max_slots, engine=engine)
+
+            worker_thread = threading.Thread(target=_serve, daemon=True)
+            worker_thread.start()
+
+            summary = controller.run(
+                out_path, slos["ttft_slo_s"], slos["tpot_slo_s"]
+            )
+            worker_thread.join(timeout=10.0)
+
+            print()
+            print("-" * 70)
+            print(f"  completed        : {summary.get('n_completed', 0)}")
+            print(f"  SLO attainment   : {summary.get('attainment_pct', 0):.1f}%")
+            print(f"  TTFT p50 / p90   : {summary.get('ttft_p50', 0)*1e3:.0f} / "
+                  f"{summary.get('ttft_p90', 0)*1e3:.0f} ms")
+            print(f"  TPOT p50 / p90   : {summary.get('tpot_p50', 0)*1e3:.1f} / "
+                  f"{summary.get('tpot_p90', 0)*1e3:.1f} ms")
+            print(f"  throughput       : {summary.get('throughput_tok_s', 0):.0f} tok/s")
+            if not colocated:
+                print(f"  mean transfer    : "
+                      f"{summary.get('mean_transfer_s', 0)*1e3:.1f} ms")
+            print(f"  written to       : {out_path}")
+        else:
             from system.worker import run_worker
-            run_worker(rank, role, device, args.max_slots)
+            run_worker(rank, role, device, args.max_slots, engine=engine)
 
-        worker_thread = threading.Thread(target=_serve, daemon=True)
-        worker_thread.start()
-
-        summary = controller.run(
-            out_path, slos["ttft_slo_s"], slos["tpot_slo_s"]
-        )
-        worker_thread.join(timeout=10.0)
-
-        print()
-        print("-" * 70)
-        print(f"  completed        : {summary.get('n_completed', 0)}")
-        print(f"  SLO attainment   : {summary.get('attainment_pct', 0):.1f}%")
-        print(f"  TTFT p50 / p90   : {summary.get('ttft_p50', 0)*1e3:.0f} / "
-              f"{summary.get('ttft_p90', 0)*1e3:.0f} ms")
-        print(f"  TPOT p50 / p90   : {summary.get('tpot_p50', 0)*1e3:.1f} / "
-              f"{summary.get('tpot_p90', 0)*1e3:.1f} ms")
-        print(f"  throughput       : {summary.get('throughput_tok_s', 0):.0f} tok/s")
-        if not colocated:
-            print(f"  mean transfer    : "
-                  f"{summary.get('mean_transfer_s', 0)*1e3:.1f} ms")
-        print(f"  written to       : {out_path}")
-    else:
-        from system.worker import run_worker
-        run_worker(rank, role, device, args.max_slots)
+        import torch.distributed as dist
+        dist.barrier()
 
     import torch.distributed as dist
     if dist.is_initialized():

@@ -1,0 +1,178 @@
+"""Qwen3 decode with stable KV slots, small fused kernels, and CUDA graphs.
+
+The HF model remains the weight loader and prefill/reference implementation.
+Only decode execution and cache storage change. No quantization or speculation.
+"""
+
+import torch
+import torch.nn.functional as F
+
+from constants import MAX_SEQ_LEN
+from system import kernels
+
+
+class Model:
+    """One shared forward path for optimized prefill and decode."""
+
+    def __init__(self, model, max_seq_len, variant):
+        self.model, self.variant = model, variant
+        cfg = model.config
+        assert cfg.model_type == 'qwen3' and not cfg.use_sliding_window
+        self.hq, self.hk, self.d = cfg.num_attention_heads, cfg.num_key_value_heads, cfg.head_dim
+        positions = torch.arange(max_seq_len, device=model.device)[None]
+        cos, sin = model.model.rotary_emb(
+            torch.empty(1, dtype=torch.bfloat16, device=model.device), positions)
+        self.cos, self.sin = cos[0].contiguous(), sin[0].contiguous()
+        if variant != 'static':
+            # Rebind HF weights to views of the packed storage: no second model copy.
+            for layer in model.model.layers:
+                a, m = layer.self_attn, layer.mlp
+                a.qkv_weight = torch.cat([a.q_proj.weight, a.k_proj.weight, a.v_proj.weight]).detach()
+                for proj, weight in zip([a.q_proj, a.k_proj, a.v_proj], a.qkv_weight.split([self.hq*self.d, self.hk*self.d, self.hk*self.d])):
+                    proj.weight = torch.nn.Parameter(weight, requires_grad=False)
+                m.gate_up_weight = torch.cat([m.gate_proj.weight, m.up_proj.weight]).detach()
+                m.gate_proj.weight = torch.nn.Parameter(m.gate_up_weight[:cfg.intermediate_size], requires_grad=False)
+                m.up_proj.weight = torch.nn.Parameter(m.gate_up_weight[cfg.intermediate_size:], requires_grad=False)
+
+    def forward(self, tokens, positions, cache, slots=None):
+        x = self.model.model.embed_tokens(tokens)
+        fused = self.variant != 'static'
+        for i, layer in enumerate(self.model.model.layers):
+            residual = x
+            a = layer.self_attn
+            x = kernels.norm(x, layer.input_layernorm.weight) if fused else layer.input_layernorm(x)
+            if fused:
+                q, k, v = F.linear(x, a.qkv_weight).split([self.hq*self.d, self.hk*self.d, self.hk*self.d], dim=-1)
+            else:
+                q, k, v = a.q_proj(x), a.k_proj(x), a.v_proj(x)
+            q, k, v = q.reshape(-1, self.hq, self.d), k.reshape(-1, self.hk, self.d), v.reshape(-1, self.hk, self.d).contiguous()
+            q = kernels.norm(q, a.q_norm.weight) if fused else a.q_norm(q)
+            k = kernels.norm(k, a.k_norm.weight) if fused else a.k_norm(k)
+            if slots is None:
+                c, s = self.cos[positions, None], self.sin[positions, None]
+                q = q*c + torch.cat([-q[..., self.d//2:], q[..., :self.d//2]], -1)*s
+                k = k*c + torch.cat([-k[..., self.d//2:], k[..., :self.d//2]], -1)*s
+                q, k, v = (t.transpose(0, 1).unsqueeze(0) for t in (q, k, v))
+                cache.update(k, v, i)
+                # Let PyTorch choose its Ampere flash SDPA kernel, keeping GQA native.
+                x = F.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=True)
+                x = x[0].transpose(0, 1).reshape(-1, self.hq*self.d)
+            else:
+                q = kernels.rope_store(q, k, v, self.cos, self.sin, positions, slots, cache[i, 0], cache[i, 1])
+                x = kernels.attention(q, cache[i, 0], cache[i, 1], positions, slots).reshape(-1, self.hq*self.d)
+            x = a.o_proj(x) + residual
+            residual = x
+            x = kernels.norm(x, layer.post_attention_layernorm.weight) if fused else layer.post_attention_layernorm(x)
+            if fused:
+                x = layer.mlp.down_proj(kernels.silu_mul(F.linear(x, layer.mlp.gate_up_weight)))
+            else:
+                x = layer.mlp(x)
+            x = x + residual
+        if slots is None:
+            x = x[-1:]
+        x = kernels.norm(x, self.model.model.norm.weight) if fused else self.model.model.norm(x)
+        return self.model.lm_head(x)
+
+
+class DecodeBatch:
+    def __init__(self, runner, device, max_slots, max_seq_len, variant):
+        self.runner, self.device = runner, device
+        self.max_slots = max_slots
+        self.max_seq_len = max_seq_len
+        self.variant = variant
+        cfg = runner.model.config
+        assert cfg.model_type == 'qwen3' and not cfg.use_sliding_window
+        self.hq, self.hk, self.d = cfg.num_attention_heads, cfg.num_key_value_heads, cfg.head_dim
+        self.kv = torch.empty((cfg.num_hidden_layers, 2, max_slots, self.hk, max_seq_len, self.d),
+                              dtype=torch.bfloat16, device=device)
+        # rid -> [physical slot, true length, last token, remaining outputs]
+        self.requests = {}
+        self.free = list(reversed(range(max_slots)))
+        self.graphs = {}
+        self.pool = torch.cuda.graph_pool_handle()
+        self.buckets = sorted(set([x for x in [1, 2, 4, 8, 16, 24, 32, 48, 64, 96] if x <= max_slots] + [max_slots]))
+
+    def __len__(self):
+        return len(self.requests)
+
+    @property
+    def is_empty(self):
+        return not self.requests
+
+    @property
+    def has_room(self):
+        return bool(self.free)
+
+    def rids(self):
+        return list(self.requests)
+
+    def admit(self, rid, legacy, first_token, max_new):
+        length = legacy[0][0].shape[2]
+        if rid in self.requests or not self.free:
+            raise RuntimeError('duplicate request or full decode batch')
+        if max_new < 2 or length + max_new > min(MAX_SEQ_LEN, self.max_seq_len):
+            raise ValueError('request exceeds configured KV capacity')
+        if len(legacy) != self.kv.shape[0]:
+            raise ValueError('incorrect number of KV layers')
+        slot = self.free.pop()
+        for layer, (k, v) in enumerate(legacy):
+            self.kv[layer, 0, slot, :, :length].copy_(k[0])
+            self.kv[layer, 1, slot, :, :length].copy_(v[0])
+        self.requests[rid] = [slot, length, first_token, max_new - 1]
+
+    def finished(self):
+        return [rid for rid, r in self.requests.items() if r[3] == 0]
+
+    def evict(self, rid):
+        if rid in self.requests:
+            self.free.append(self.requests.pop(rid)[0])
+
+    def forward(self, tokens, positions, slots):
+        return self.runner.forward(tokens, positions, self.kv, slots)
+
+    @torch.inference_mode()
+    def warmup(self):
+        # Capture before READY; never charge compilation/capture to a request.
+        if self.variant != 'graph':
+            return
+        stream = torch.cuda.Stream(device=self.device)
+        stream.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(stream):
+            for b in reversed(self.buckets):
+                tokens = torch.zeros(b, dtype=torch.long, device=self.device)
+                positions = torch.zeros_like(tokens)
+                slots = torch.full_like(tokens, -1)
+                for _ in range(2):
+                    self.forward(tokens, positions, slots).argmax(-1)
+                graph = torch.cuda.CUDAGraph()
+                with torch.cuda.graph(graph, pool=self.pool):
+                    output = self.forward(tokens, positions, slots).argmax(-1)
+                self.graphs[b] = (graph, tokens, positions, slots, output)
+        torch.cuda.current_stream().wait_stream(stream)
+        torch.cuda.synchronize(self.device)
+
+    @torch.inference_mode()
+    def step(self):
+        if not self.requests:
+            return {}
+        rows = list(self.requests.values())
+        b = len(rows)
+        bucket = next(x for x in self.buckets if x >= b) if self.variant == 'graph' else b
+        meta = torch.tensor([[r[2] for r in rows] + [0] * (bucket-b),
+                             [r[1] for r in rows] + [0] * (bucket-b),
+                             [r[0] for r in rows] + [-1] * (bucket-b)], dtype=torch.long, device=self.device)
+        if self.variant == 'graph':
+            graph, tokens, positions, slots, output = self.graphs[bucket]
+            tokens.copy_(meta[0]); positions.copy_(meta[1]); slots.copy_(meta[2])
+            graph.replay()
+        else:
+            output = self.forward(*meta).argmax(-1)
+        # One GPU->CPU synchronization for the batch, not one per request.
+        values = output[:b].tolist()
+        result = {}
+        for (rid, row), tok in zip(self.requests.items(), values):
+            row[1] += 1
+            row[2] = tok
+            row[3] -= 1
+            result[rid] = tok
+        return result
