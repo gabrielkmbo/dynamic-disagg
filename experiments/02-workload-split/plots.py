@@ -178,7 +178,66 @@ def phase_balance_vs_coloc(rows, table, xkey, ekey, fkey, name="phase_balance_vs
 CAUSE_MARKER = {"TTFT": "o", "TPOT": "^"}
 
 
-def goodput_abs_causes(table, layouts, name="goodput_abs_causes"):
+def goodput_abs_causes_logosl(table, layouts, name="goodput_abs_causes_logosl", roofline=False,
+                              norm=False, roof_frac=1.0):
+    """As goodput_abs_causes, but x = OSL on a log axis (reversed: decode-heavy on the left), ISL on top.
+
+    roofline=True adds each layout's single-GPU roofline ceiling (roofline.py) as a light line.
+    norm=True divides everything by the colocated roofline ceiling 4/(T_p+T_d) at that workload.
+    roof_frac scales the drawn roofline lines only (e.g. 0.5 = ceilings at 50% of hardware peak).
+    """
+    from matplotlib.ticker import FixedLocator, NullFormatter
+    import roofline as rl
+    scale = (lambda isl: rl.capacity(isl, S - isl, "coloc")) if norm else (lambda isl: 1.0)
+    fig, ax = plt.subplots(figsize=(7.5, 4.6), layout="constrained")
+    if roofline or norm:
+        osl_grid = np.geomspace(min(S - t["isl"] for t in table), max(S - t["isl"] for t in table), 200)
+        for lay in layouts:
+            ax.plot(osl_grid, [roof_frac * rl.capacity(S - o, o, lay) / scale(S - o) for o in osl_grid], "-",
+                    color=COLORS[lay], lw=0.9, alpha=0.45, zorder=1)
+        ax.plot([], [], "-", color="0.5", lw=0.9, alpha=0.6,
+                label="roofline ceiling" + ("" if roof_frac == 1 else f" × {roof_frac:g}"))
+    for lay in layouts:
+        pts = sorted((t for t in table if t["layout"] == lay and t["goodput_rps"] is not None),
+                     key=lambda t: t["isl"])
+        c = COLORS[lay]
+        ax.plot([S - t["isl"] for t in pts], [t["goodput_rps"] / scale(t["isl"]) for t in pts], "-", color=c,
+                lw=1.6, label=LABELS[lay])
+        for t in pts:
+            ax.plot(S - t["isl"], t["goodput_rps"] / scale(t["isl"]), CAUSE_MARKER.get(t["fail_cause"], "s"),
+                    ms=7, color=c,
+                    mfc="white" if t["goodput_kind"] != "~" else c, mec="white" if t["goodput_kind"] == "~" else c,
+                    mew=1.2, zorder=3)
+    for cause, mk in CAUSE_MARKER.items():
+        ax.plot([], [], mk, color="0.35", ms=7, ls="none", label=f"fails {cause} first")
+    if any(t["goodput_kind"] != "~" for t in table):
+        ax.plot([], [], "o", color="0.35", mfc="white", ls="none", label="bound (≥ / <)")
+    ax.set_xscale("log")
+    osls = sorted({S - t["isl"] for t in table})
+    ax.set_xlim(max(osls) * 1.25, min(osls) / 1.25)  # reversed
+    ax.xaxis.set_major_locator(FixedLocator([32, 64, 128, 256, 512, 1024, 2048]))
+    ax.xaxis.set_major_formatter(lambda v, _: f"{v:g}")
+    ax.xaxis.set_minor_formatter(NullFormatter())
+    ax.set_xlabel("OSL (tokens), log scale")
+    if norm:
+        ax.set_ylabel("goodput / colocated roofline 4/(T_p+T_d)")
+        top_y = max(max(np.asarray(l.get_ydata(), float), default=0) for l in ax.get_lines())
+        ax.set_ylim(0, top_y * 1.06)
+    else:
+        ax.set_ylabel("goodput (rps at 90% joint attainment)")
+    ax.grid(alpha=0.15)
+    ax.legend(frameon=False, fontsize=8, ncol=2, loc="lower left" if norm else "best")
+    top = ax.secondary_xaxis("top")
+    top.set_xticks(osls, [str(S - o) for o in osls], fontsize=6, rotation=90)
+    top.xaxis.set_minor_locator(FixedLocator([]))
+    top.set_xlabel("ISL (tokens)")
+    if not norm:
+        right = ax.secondary_yaxis("right", functions=(lambda r: r * S / 1e3, lambda k: k * 1e3 / S))
+        right.set_ylabel("goodput × 2048 (k tokens/s)")
+    save(fig, name)
+
+
+def goodput_abs_causes(table, layouts, name="goodput_abs_causes", logx=False):
     """goodput_abs without model lines; marker shape = what fails at the cell's first failing rate."""
     fig, ax = plt.subplots(figsize=(7.5, 4.6), layout="constrained")
     for lay in layouts:
@@ -195,13 +254,27 @@ def goodput_abs_causes(table, layouts, name="goodput_abs_causes"):
         ax.plot([], [], mk, color="0.35", ms=7, ls="none", label=f"fails {cause} first")
     if any(t["goodput_kind"] != "~" for t in table):
         ax.plot([], [], "o", color="0.35", mfc="white", ls="none", label="bound (≥ / <)")
-    ax.set_xlabel("ISL (tokens)")
+    ax.set_xlabel("ISL (tokens)" + (", log scale" if logx else ""))
     ax.set_ylabel("goodput (rps at 90% joint attainment)")
     ax.grid(alpha=0.15)
     ax.legend(frameon=False, fontsize=8, ncol=2)
     isls = sorted({t["isl"] for t in table})
+    if logx:
+        from matplotlib.ticker import FixedLocator, NullFormatter
+        ax.set_xscale("log")
+        ax.xaxis.set_major_locator(FixedLocator([300, 500, 750, 1000, 1500, 2000]))
+        ax.xaxis.set_major_formatter(lambda v, _: f"{v:g}")
+        ax.xaxis.set_minor_formatter(NullFormatter())
     top = ax.secondary_xaxis("top")
-    top.set_xticks(isls, [str(S - i) for i in isls], fontsize=6, rotation=90)
+    if logx:  # keep OSL labels at least ~2.8% apart in log ISL so they don't overlap
+        kept = []
+        for i in reversed(isls):
+            if not kept or np.log10(kept[-1] / i) >= 0.012:
+                kept.append(i)
+        top.set_xticks(isls, [str(S - i) if i in kept else "" for i in isls], fontsize=6, rotation=90)
+        top.xaxis.set_minor_locator(FixedLocator([]))
+    else:
+        top.set_xticks(isls, [str(S - i) for i in isls], fontsize=6, rotation=90)
     top.set_xlabel("OSL (tokens)")
     right = ax.secondary_yaxis("right", functions=(lambda r: r * S / 1e3, lambda k: k * 1e3 / S))
     right.set_ylabel("goodput × 2048 (k tokens/s)")
@@ -212,6 +285,12 @@ def make_all(rows, table, workloads, xkey="rho"):
     layouts = [lay for lay in ["1p3d", "2p2d", "3p1d", "coloc"] if any(t["layout"] == lay for t in table)]
     goodput_isl_osl(table, layouts)
     goodput_abs_causes(table, layouts)
+    goodput_abs_causes(table, layouts, "goodput_abs_causes_logx", logx=True)
+    goodput_abs_causes_logosl(table, layouts)
+    goodput_abs_causes_logosl(table, layouts, "goodput_abs_causes_logosl_roofline", roofline=True)
+    goodput_abs_causes_logosl(table, layouts, "goodput_abs_causes_logosl_roofline_norm", norm=True)
+    goodput_abs_causes_logosl(table, layouts, "goodput_abs_causes_logosl_roofline_norm_half", norm=True,
+                              roof_frac=0.5)
     if xkey == "rho_refit":
         phase_balance_vs_coloc(rows, table, "rho_refit", "eta_refit", "fungible_refit_rps")
         phase_balance(rows, table, layouts, "rho_refit", "eta_refit", "fungible_refit_rps", "phase_balance")

@@ -89,3 +89,30 @@ bracketed. The new runs leave every 97.2 ms result unchanged.
 - The rate ladders were chosen for 97.2 ms, and these are re-scored runs, not runs tuned for 26 ms.
   A real 26 ms target would also call for fewer decode slots and chunked prefill for colocated, both
   fixed in this experiment.
+
+## Correction: decode-bound cells are overstated by short runs
+
+Found later, while comparing against a roofline (`roofline.py`). In decode-bound cells the decode
+GPUs run full (mean batch ≈ 64) at 25–28 ms per step, about 1.3× the roofline step and slightly
+slower than calibrated. That full-batch rate supports less than the measured goodput:
+
+| cell | sustainable 64/(OSL·step) | measured goodput | arrival window / mean request lifetime |
+|---|---|---|---|
+| 3P1D ISL 320 | 1.48 rps | 2.42 | 59 s / 52 s |
+| 3P1D ISL 896 | 2.15 rps | 3.22 | 54 s / 35–40 s |
+| 2P2D ISL 896 | 4.3 rps | 5.15 | 58 s / 30 s |
+| 3P1D ISL 1728 | 7.2 rps | 8.31 | 61 s / 13 s |
+
+With long outputs, a request lives almost as long as the ~60 s arrival window. Overload first
+fills the free decode slots and then the 16 KV caches each prefill GPU may hold, and arrivals stop
+before that backlog is exhausted, so TTFT never fails. Consequences:
+
+- Goodput in decode-bound cells (the decode-heavy side of every split, and probably colocated
+  there too) is overstated, by up to ~1.6× for the longest outputs.
+- The refit's "decode efficiency 1.17" is mostly this artifact, not faster decode. That shifts
+  the refit ρ axis and the decode-side model comparisons.
+- Prefill-bound cells are not affected: their requests are short-lived relative to the run.
+- The qualitative conclusions (each peak tracks its split; colocated wins under 97.2 ms) rest
+  largely on prefill-bound or balanced cells, but decode-heavy η values should be read as upper bounds.
+  Fixing this needs runs much longer than the request lifetime (several minutes for OSL ≥ 1000),
+  or steady-state measurement windows.

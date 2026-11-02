@@ -108,6 +108,11 @@ goodput peak when the workload's phase demand matches the hardware split?
 
 ## Caveats
 
+- **Decode-heavy goodput is overstated.** With long outputs, a request lives 30–50 s, nearly the
+  whole ~60 s run, so overload never builds up enough to fail. Decode-bound cells pass at rates
+  up to ~1.6× what a full decode batch can sustain. The refit's "decode is 17% faster than
+  calibrated" is mostly this artifact. See the correction at the end of `results.md`.
+
 - Most cells have one seed and 60 s runs. Peak locations are reliable to about ±1 workload,
   and the 2P2D peak is a near-tie between ISL 1648 and 1728.
 - The TTFT SLO extrapolates the staff measurements to lengths they don't cover. ISL 320 and
