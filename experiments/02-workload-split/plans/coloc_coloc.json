@@ -1,0 +1,137 @@
+{
+  "layout": "coloc",
+  "stage": "coloc",
+  "entries": [
+    {
+      "trace": "/home/jstrz/project/dynamic-disagg/experiments/02-workload-split/traces/s2048_i320.jsonl",
+      "rates": [
+        4.5,
+        5.5,
+        6.5,
+        7.4,
+        8.4
+      ]
+    },
+    {
+      "trace": "/home/jstrz/project/dynamic-disagg/experiments/02-workload-split/traces/s2048_i576.jsonl",
+      "rates": [
+        5.1,
+        6.1,
+        7.2,
+        8.3,
+        9.4
+      ]
+    },
+    {
+      "trace": "/home/jstrz/project/dynamic-disagg/experiments/02-workload-split/traces/s2048_i896.jsonl",
+      "rates": [
+        5.8,
+        7.0,
+        8.2,
+        9.5,
+        11.0
+      ]
+    },
+    {
+      "trace": "/home/jstrz/project/dynamic-disagg/experiments/02-workload-split/traces/s2048_i1136.jsonl",
+      "rates": [
+        6.5,
+        7.9,
+        9.3,
+        11.0,
+        12.0
+      ]
+    },
+    {
+      "trace": "/home/jstrz/project/dynamic-disagg/experiments/02-workload-split/traces/s2048_i1280.jsonl",
+      "rates": [
+        7.1,
+        8.6,
+        10.0,
+        12.0,
+        13.0
+      ]
+    },
+    {
+      "trace": "/home/jstrz/project/dynamic-disagg/experiments/02-workload-split/traces/s2048_i1568.jsonl",
+      "rates": [
+        8.8,
+        11.0,
+        13.0,
+        14.0,
+        16.0
+      ]
+    },
+    {
+      "trace": "/home/jstrz/project/dynamic-disagg/experiments/02-workload-split/traces/s2048_i1648.jsonl",
+      "rates": [
+        9.4,
+        11.0,
+        13.0,
+        15.0,
+        17.0
+      ]
+    },
+    {
+      "trace": "/home/jstrz/project/dynamic-disagg/experiments/02-workload-split/traces/s2048_i1728.jsonl",
+      "rates": [
+        10.0,
+        12.0,
+        14.0,
+        16.0,
+        19.0
+      ]
+    },
+    {
+      "trace": "/home/jstrz/project/dynamic-disagg/experiments/02-workload-split/traces/s2048_i1840.jsonl",
+      "rates": [
+        11.0,
+        13.0,
+        16.0,
+        18.0,
+        20.0
+      ]
+    },
+    {
+      "trace": "/home/jstrz/project/dynamic-disagg/experiments/02-workload-split/traces/s2048_i1888.jsonl",
+      "rates": [
+        12.0,
+        14.0,
+        17.0,
+        19.0,
+        21.0
+      ]
+    },
+    {
+      "trace": "/home/jstrz/project/dynamic-disagg/experiments/02-workload-split/traces/s2048_i1920.jsonl",
+      "rates": [
+        12.0,
+        15.0,
+        17.0,
+        20.0,
+        23.0
+      ]
+    },
+    {
+      "trace": "/home/jstrz/project/dynamic-disagg/experiments/02-workload-split/traces/s2048_i1984.jsonl",
+      "rates": [
+        13.0,
+        16.0,
+        19.0,
+        21.0,
+        24.0
+      ]
+    },
+    {
+      "trace": "/home/jstrz/project/dynamic-disagg/experiments/02-workload-split/traces/s2048_i2016.jsonl",
+      "rates": [
+        14.0,
+        17.0,
+        20.0,
+        23.0,
+        25.0
+      ]
+    }
+  ],
+  "suffix": ""
+}

@@ -1,0 +1,24 @@
+{
+  "layout": "2p2d",
+  "stage": "smoke",
+  "entries": [
+    {
+      "trace": "/home/jstrz/project/dynamic-disagg/experiments/02-workload-split/traces/s2048_i1728.jsonl",
+      "rates": [
+        7.0,
+        28.0,
+        35.0
+      ]
+    },
+    {
+      "trace": "/home/jstrz/project/dynamic-disagg/experiments/02-workload-split/traces/s2048_i1728.jsonl",
+      "rates": [
+        7.0
+      ],
+      "seed": 2345
+    }
+  ],
+  "run_seconds": 30,
+  "min_n": 0,
+  "suffix": ""
+}

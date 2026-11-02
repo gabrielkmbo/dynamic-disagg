@@ -1,0 +1,145 @@
+# Progress log (experiment 2)
+
+Start: 2026-11-02 03:41 UTC. Hard stop for new GPU work: 12:41 UTC. Budget end: 13:41 UTC.
+
+- 03:41 build start. Read README, exp 1 results, runner/controller/worker/engine. GPUs: 4× A100-SXM4-40GB, idle.
+- 03:45 calibrate done (1 GPU, ~3 min). Memory: 64 slots × 2048 warmed + ISL-2000 prefill peak 33.74 GiB / 39.49 GiB → 64 slots kept. Prefill p50 39.5 ms @512 … 142.3 ms @2000; decode B=64 step 22.1 ms @ctx512 … 28.3 ms @ctx1984.
+- 03:45 predict done: ISLs 896,1280,1568,1728,1840,1920,1984 for target ρ 1/6…6 (calibration ρ 0.17,0.33,0.61,1.02,1.73,2.84,5.93). ρ* ISL: 1P3D 1280, 2P2D 1728, 3P1D 1920 (on grid points). ρ=3 maps to 1920 (ρ 2.84) because prefill p50 is flat between 1856 and 1920.
+- 03:46 build done (make_traces, slo, calibrate, model, run, stage, analyze). Gate: calibrate OK; import check OK (the 4-GPU smoke stands in for the 2-GPU dry import, since run.py asserts world=4).
+- 03:46 smoke start: 2p2d ISL 1728 pred 14.09 rps
+- 03:46 smoke/2p2d launch: 4 rates, timeout 15 min
+- 03:48 smoke/2p2d exit 0
+- 03:48 smoke end
+- 03:49 smoke gates pass: r7 (0.5×) 100%, 210/210 complete; r28 (2×) 1.3% planned, early-stopped at 198/840 dispatched, all 198 drained; r35 skipped by ladder; r7 seed 2345 in the same launch afterwards 100%. Utilization present (2P2D r7: prefill busy 0.45, decode mean batch 22). Note: decode busy fraction ≈1 at any load because decode steps whenever its batch is non-empty; decode saturation is read from mean batch/64.
+- 03:49 core start: ['1p3d', '2p2d', '3p1d']
+- 03:49 core/1p3d launch: 35 rates, timeout 98 min
+- 04:06 core/1p3d exit 0
+- 04:06 core/2p2d launch: 35 rates, timeout 98 min
+- 04:33 core/2p2d exit 0
+- 04:33 core/3p1d launch: 35 rates, timeout 100 min
+- 05:04 INTERRUPTED: host killed for idleness during core/3p1d ISL 1920 (24/34 3p1d runs complete; partial run left no file). Elapsed at kill 1h23m.
+- 15:36 RESUME with fresh clock (user-approved). Remaining budget 8h37m: hard stop for new GPU work 23:13 UTC, budget end 00:13 UTC.
+- 15:36 core start: ['3p1d']
+- 15:36 core/3p1d launch: 35 rates, timeout 100 min
+- 15:44 core/3p1d exit 0
+- 15:44 core end
+- 15:45 core complete (3p1d ISL 1920/1984 added; 0 crashes). Running §7 checks.
+- 15:47 §7 check: median measured/predicted 1P3D 0.715 (outside [0.75,1.3]), 2P2D 0.889, 3P1D 1.091 → REFIT (once). refit.py fits per-cell from bracketed core cells with a clear calibrated bottleneck (capacity ratio ≥ 1.15). U_P by split: 1P3D 0.606, 2P2D 0.744, 3P1D 0.848 (pooled median 0.608); decode_eff by split 1.162/1.175/1.167. Used U_P = 0.744 (median of per-split medians; pooled median would just be 1P3D's, 5 of 9 cells) and decode_eff = 1.167. Wrote refit.json, workloads_refit.json. Layout-dependent U_P is a finding (prefill pooling absorbs Poisson queueing), not tuned away.
+- 15:47 refit ρ: 896 0.22, 1280 0.44, 1568 0.82, 1728 1.37, 1840 2.31, 1920 3.79, 1984 7.91. ρ* nearest-grid gaps 0.12/0.09/0.10 decades ≤ ~half spacing → no ρ*-coverage workloads added.
+- 15:47 §7 check: 1P3D η peaks at grid edge (ISL 896, η 1.02 vs 0.85 at 1280) → add one workload beyond edge: ISL 576 (refit ρ 0.12), all three splits, refit-based ladders (stage 'edge'). stage.py gained --workloads; analyze.goodput_table now derives predictions from the model for any ISL (core values unchanged).
+- 15:47 §7 check: no TPOT-only failures to investigate yet (checked below); no crashes/incomplete non-early-stopped runs; 0.7× rung passed in all 21 core cells → calibration not 'bad'.
+- 15:47 edge start: ['1p3d', '2p2d', '3p1d']
+- 15:47 edge/1p3d launch: 5 rates, timeout 25 min
+- 15:47 checked: 79 runs (smoke+core), 0 runs with TTFT pass ≥90% and TPOT-pass-given-TTFT-pass <99%; 0 incomplete non-early-stopped runs.
+- 15:48 analyze fix: smoke runs were merged into goodput cells (2P2D ISL 1728 gained rates 7/28 and a spurious seed-2345 error bar); goodput cells now exclude stage smoke. Crossing unchanged.
+- 15:52 edge/1p3d exit 0
+- 15:52 edge/2p2d launch: 5 rates, timeout 25 min
+- 15:58 edge/2p2d exit 0
+- 15:58 edge/3p1d launch: 5 rates, timeout 27 min
+- 16:08 edge/3p1d exit 0
+- 16:08 edge end
+- 16:09 edge done: ISL 576 η 1P3D 0.88 (< 1.02 at 896 → 1P3D peak interior), 2P2D 0.66, 3P1D ≥0.41 (all rates pass). Launching chain: refine 3P1D@896 (calibration preds ×1.5/1.75/2) → refine_edge 3P1D@576 (refit preds) → confirm 2P2D → coloc (refit ladders, 8 workloads incl. 576).
+- 16:09 refine start: ['3p1d'] below×[0.4, 0.55] above×[1.5, 1.75, 2.0]
+- 16:09 refine/3p1d launch: 3 rates, timeout 17 min
+- 16:12 refine/3p1d exit 0
+- 16:12 refine end
+- 16:12 refine_edge start: ['3p1d'] below×[0.4, 0.55] above×[1.5, 1.75, 2.0]
+- 16:12 refine_edge/3p1d launch: 3 rates, timeout 18 min
+- 16:14 refine_edge/3p1d exit 0
+- 16:14 refine_edge end
+- 16:14 confirm start: 2p2d ISLs [1568, 1728, 1840]
+- 16:14 confirm/2p2d launch: 12 rates, timeout 56 min
+- 16:15 refine done: 3P1D@896 ~3.22 rps (bracketed 3.2/3.8), 3P1D@576 ~2.71 rps (bracketed 2.6/3.0). All split cells now bracketed; no second refine step needed.
+- 16:33 confirm/2p2d exit 0
+- 16:33 confirm end
+- 16:33 coloc start: ['coloc']
+- 16:33 coloc/coloc launch: 40 rates, timeout 115 min
+- 16:34 confirm done (2P2D ISL 1568/1728/1840 × seeds 2345/3456 × last-pass/first-fail, 120 s). Last-pass rate fails at 1568 s2345 (55.5%) and 1728 s3456 (87.1%); 1840 passes both. All failures are TTFT (TPOT|TTFT 100%). 1568 is decode-bound (batch 60–64/64, prefill busy 0.55): TTFT failures start ~50 s in once slots saturate → KV-slot backpressure stalls handoff; 60 s core runs overstate decode-bound capacity (cf. exp 1 'Longer confirmations').
+- 17:09 coloc/coloc exit 0
+- 17:09 coloc end
+- 17:11 coloc done (8 workloads, refit ladders): beats best split at every workload (1.06–1.45×). coloc_i1984_r19 flagged (TPOT|TTFT 94.8%): whole-prompt prefill (~140 ms) stalls the co-resident decode batch (max-gap p90 ~170 ms); with OSL 64 a few stalls push mean TPOT toward the SLO — expected interference, explained in results.md. 138 runs total, 0 incomplete non-early-stopped. Stage analyze start.
+- 17:11 analyze done: serving.csv (138 runs), goodput.csv, peaks.csv, phase_balance(.png/.pdf), phase_balance_calibration, goodput_abs, utilization, model_check; results.md written. Total elapsed ≈ 1h23 (pre-kill) + 95 min (post-resume). Nothing skipped.
+- 17:22 EXTENSION (user request): add workloads at refit tent peaks ρ*=1/3,1,3 (ISL 1136/1648/1888) and one grid step beyond each end (ISL 320, ρ≈0.06; ISL 2016, OSL 32, ρ≈16) — the latter two deliberately outside the handoff's [512,2000] clamp. Prefill at <512/>2000 measured into calibration_extra.json (calibration.json untouched; only out-of-range lengths merged, so existing predictions are unchanged). stage.py: new stages calibrate_extra/refit/edge/extend/all, --dry, CPU pre-check skips launches whose runs are all done; confirm now picks from core runs only.
+- 17:22 calibrate_extra start: prefill at [256, 320, 384, 448, 512, 2000, 2016, 2032]
+- 17:23 calibrate_extra end
+- 17:28 calibrate_extra: prefill p50 256→37.3 ms… flat ~37 ms below 512 (so ρ floors ≈0.08; ISL 320 ρ 0.087 kept, ISL 256 would add only 0.02 decades at a tighter TTFT/prefill ratio); drift check 512: 39.95 vs 39.5 ms, 2000: 142.96 vs 142.3 ms (<1.1%). refit regenerated: existing rows byte-identical, new ISLs 320 (ρ 0.087), 1136 (0.335), 1648 (1.015), 1888 (3.03), 2016 (16.3). 'stage.py all --dry': 0 pending in smoke/core/edge/refines/confirm; 100 planned runs only at new ISLs (extend 3 splits + coloc). Launching 'stage.py all'.
+- 17:28 all: stage.py calibrate
+- 17:28 all: stage.py predict
+- 17:28 all: stage.py smoke
+- 17:28 smoke start: 2p2d ISL 1728 pred 14.09 rps
+- 17:28 smoke/2p2d: all 4 runs already done, no launch
+- 17:28 smoke end
+- 17:28 all: stage.py core
+- 17:28 core start: ['1p3d', '2p2d', '3p1d']
+- 17:28 core/1p3d: all 35 runs already done, no launch
+- 17:28 core/2p2d: all 35 runs already done, no launch
+- 17:28 core/3p1d: all 35 runs already done, no launch
+- 17:28 core end
+- 17:28 all: stage.py calibrate_extra
+- 17:28 all: stage.py refit
+- 17:28 all: stage.py edge
+- 17:28 edge start: ISLs [576] ['1p3d', '2p2d', '3p1d']
+- 17:28 edge/1p3d: all 5 runs already done, no launch
+- 17:28 edge/2p2d: all 5 runs already done, no launch
+- 17:28 edge/3p1d: all 5 runs already done, no launch
+- 17:28 edge end
+- 17:28 all: stage.py extend
+- 17:28 extend start: ISLs [320, 1136, 1648, 1888, 2016] ['1p3d', '2p2d', '3p1d']
+- 17:28 extend/1p3d launch: 25 rates (25+ not yet done), timeout 76 min
+- 17:45 extend/1p3d exit 0
+- 17:45 extend/2p2d launch: 25 rates (25+ not yet done), timeout 76 min
+- 18:06 extend/2p2d exit 0
+- 18:06 extend/3p1d launch: 25 rates (25+ not yet done), timeout 80 min
+- 18:34 extend/3p1d exit 0
+- 18:34 extend end
+- 18:34 all: stage.py coloc --workloads /home/jstrz/project/dynamic-disagg/experiments/02-workload-split/workloads_refit.json
+- 18:34 coloc start: ['coloc']
+- 18:34 coloc/coloc launch: 65 rates (25+ not yet done), timeout 184 min
+- 18:58 coloc/coloc exit 0
+- 18:58 coloc end
+- 18:58 all: stage.py refine
+- 18:58 refine start: ['1p3d', '2p2d', '3p1d'] below×[0.4, 0.55] above×[1.5, 1.75, 2.0]
+- 18:58 refine/1p3d: nothing to refine
+- 18:59 refine/2p2d: nothing to refine
+- 18:59 refine/3p1d: nothing to refine
+- 18:59 refine end
+- 18:59 all: stage.py refine --name refine_edge --isls 576 --workloads /home/jstrz/project/dynamic-disagg/experiments/02-workload-split/workloads_refit.json
+- 18:59 refine_edge start: ['1p3d', '2p2d', '3p1d'] below×[0.4, 0.55] above×[1.5, 1.75, 2.0]
+- 18:59 refine_edge/1p3d: nothing to refine
+- 19:00 refine_edge/2p2d: nothing to refine
+- 19:00 refine_edge/3p1d: nothing to refine
+- 19:00 refine_edge end
+- 19:00 all: stage.py refine --name refine_extend --isls 320 1136 1648 1888 2016 --layouts 1p3d 2p2d 3p1d coloc --workloads /home/jstrz/project/dynamic-disagg/experiments/02-workload-split/workloads_refit.json
+- 19:00 refine_extend start: ['1p3d', '2p2d', '3p1d', 'coloc'] below×[0.4, 0.55] above×[1.5, 1.75, 2.0]
+- 19:01 refine_extend/1p3d: nothing to refine
+- 19:01 refine_extend/2p2d: nothing to refine
+- 19:01 refine_extend/3p1d launch: 3 rates (3+ not yet done), timeout 19 min
+- 19:04 refine_extend/3p1d exit 0
+- 19:04 refine_extend/coloc: nothing to refine
+- 19:04 refine_extend end
+- 19:04 all: stage.py refine --name refine_extend2 --isls 320 1136 1648 1888 2016 --layouts 1p3d 2p2d 3p1d coloc --below 0.25 0.3 --above 2.5 3.0 --workloads /home/jstrz/project/dynamic-disagg/experiments/02-workload-split/workloads_refit.json
+- 19:04 refine_extend2 start: ['1p3d', '2p2d', '3p1d', 'coloc'] below×[0.25, 0.3] above×[2.5, 3.0]
+- 19:04 refine_extend2/1p3d: nothing to refine
+- 19:05 refine_extend2/2p2d: nothing to refine
+- 19:05 refine_extend2/3p1d: nothing to refine
+- 19:06 refine_extend2/coloc: nothing to refine
+- 19:06 refine_extend2 end
+- 19:06 all: stage.py confirm
+- 19:06 confirm start: 2p2d ISLs [1568, 1728, 1840]
+- 19:06 confirm/2p2d: all 12 runs already done, no launch
+- 19:06 confirm end
+- 19:06 all: stage.py analyze
+- 19:17 extension complete: 'stage.py all' ran only new points (extend 3 splits, coloc at 5 new ISLs, refine_extend 3P1D@320 ×3 rates; all other stages 'already done, no launch'). 214 runs total, 0 incomplete, all cells bracketed. Peaks: 1P3D ISL 896 (unchanged; tent-peak ISL 1136 η 0.85 < 0.91), 2P2D ISL 1648 (=refit ρ* 1.01; η 0.86 vs 0.85 at 1728, ambiguous), 3P1D ISL 1920 (tent-peak ISL 1888 η 0.87 < 1.04: both decode-bound at ~0.87 of refit decode capacity; with 3P1D's own U_P 0.848 its prefill/decode capacities balance near ISL 1920, not 1888). Note: a wait loop of mine using 'pgrep -f "stage.py all"' matched itself; analyze had finished at 19:06.
+- 19:18 results.md updated for 13 workloads.
+- 20:24 post-hoc TPOT study (user question; main results unchanged): calibrate.py gained --decode-only/--batches/--ctxs; batch-1..16 decode steps → calibration_decode_small.json (b=1: 12.9–13.0 ms at ctx 512–1984 → course rule 2× gives ~26 ms vs staff 97.2 ms). rescore_tpot.py re-scores all seed-1234 runs at TPOT 26/40/60/97.2 ms → tpot_rescore/. 97.2 ms reproduces goodput.csv. Ladders were built for 97.2 ms, so cells whose lowest rate fails are upper bounds.
+- 20:30 analyze.py gained --tpot-slo-ms/--out-dir (post-hoc re-score; recorded TPOT SLO otherwise). Wrote the full main figure/CSV set at TPOT 26 ms to tpot_rescore/tpot26/ (titles tagged 'TPOT SLO 26 ms (re-scored)'). phase_balance_vs_coloc now hollows a point if either the split or colocated value is a bound; utilization panels share x. Main figures regenerated (layout only, same data).
+- 20:38 BRACKET (user request): new stage 'bracket' (also in 'all'): re-scores seed-1234 cells at model.BRACKET_TPOT_SLOS_MS (26 ms) and adds rates {0.55,0.8}× lowest tested for '<' cells ({1.25,1.5}× highest for '≥'), round 2 {0.3,0.4}/{1.75,2} only if still unbracketed. Runs use the standard 97.2 ms config (valid for both analyses). Round 1 plan: 10 cells (3P1D ISL 1136/1648/1888; coloc ISL 1648–2016), 20 runs.
+- 20:39 bracket26 round 1 (TPOT 26 ms): 3p1d 3 cells, coloc 7 cells
+- 20:39 bracket26/3p1d launch: 6 rates (6+ not yet done), timeout 26 min
+- 20:47 bracket26/3p1d exit 0
+- 20:47 bracket26/coloc launch: 14 rates (14+ not yet done), timeout 41 min
+- 21:02 bracket26/coloc exit 0
+- 21:03 bracket26 round 2 (TPOT 26 ms): all bracketed
+- 21:07 bracket done: round 1 (20 runs) bracketed all 10 cells; round 2 'all bracketed'. 97.2 ms goodput.csv unchanged (diffed). Fix: seed error bars now use only bracketed seed crossings (2 of 6 confirm crossings at 97.2 ms are '<' bounds: ISL 1568 s2345, ISL 1728 s3456); results.md seed claims corrected; added post-hoc 26 ms section to results.md.
+- 21:12 failure_causes.py: per-cell failure cause at the first failing rate (97.2 / 26 ms).
+- 21:19 goodput.csv gains fail_ttft_pct/fail_tpot_pct/fail_cause (at first failing rate); new figure goodput_abs_causes (goodput_abs without model lines, marker = TTFT ● / TPOT ▲), in both the main and tpot26 sets.

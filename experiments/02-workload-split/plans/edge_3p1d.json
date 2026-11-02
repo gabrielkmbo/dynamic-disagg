@@ -1,0 +1,17 @@
+{
+  "layout": "3p1d",
+  "stage": "edge",
+  "entries": [
+    {
+      "trace": "/home/jstrz/project/dynamic-disagg/experiments/02-workload-split/traces/s2048_i576.jsonl",
+      "rates": [
+        1.4,
+        1.7,
+        2.0,
+        2.3,
+        2.6
+      ]
+    }
+  ],
+  "suffix": ""
+}
