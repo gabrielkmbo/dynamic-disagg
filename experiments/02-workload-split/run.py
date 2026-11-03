@@ -199,6 +199,22 @@ def matching(path, expect):
     return None
 
 
+def find_result(stage, tag, expect):
+    """(tag, path, prior) for a run: the version whose recorded config matches `expect` if any,
+    else the first free version. An existing file with a different config is never overwritten:
+    the new run gets the next _vN tag (measured data is never replaced)."""
+    v = 1
+    while True:
+        t = tag if v == 1 else f"{tag}_v{v}"
+        path = HERE / "raw" / stage / f"{t}.jsonl"
+        if not path.exists():
+            return t, path, None
+        prior = matching(path, expect)
+        if prior is not None:
+            return t, path, prior
+        v += 1
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--plan", required=True)
@@ -264,7 +280,8 @@ def main():
         slos = slo.slos(isl)
         stopped = False
         for rate in sorted(e["rates"]):
-            n = max(min_n, math.ceil(rate * run_seconds))
+            rs = e.get("run_seconds", run_seconds)  # an entry may override the plan's run length
+            n = max(min_n, math.ceil(rate * rs))
             trace = [e["requests"][i % len(e["requests"])] for i in range(n)]
             tag = f"{layout}_i{isl}_r{rate:g}" + (f"_s{seed}" if seed != 1234 else "") + suffix
             out_path = HERE / "raw" / stage / f"{tag}.jsonl"
@@ -275,21 +292,24 @@ def main():
                 world_size=world, trace=e["trace"], isl=isl, osl=osl, rate=rate,
                 n_requests=n, n_planned=n, trace_repeated=n > len(e["requests"]),
                 engine="gqa", chunk_size=0, prefill_batch=1, seed=seed,
-                max_seq_len=S, max_slots=slots, run_seconds=run_seconds, fail_frac=fail_frac,
+                max_seq_len=S, max_slots=slots, run_seconds=rs, fail_frac=fail_frac,
                 nccl_max_p2p_nchannels=os.environ.get("NCCL_MAX_P2P_NCHANNELS"),
                 pytorch_cuda_alloc_conf=os.environ.get("PYTORCH_CUDA_ALLOC_CONF"), **slos)
-            decision = [None]
+            decision = [None, tag]
             if rank == 0:
-                prior = matching(out_path, config)
+                tag, out_path, prior = find_result(stage, tag, config)
                 if stopped:
-                    decision = ["skip"]
+                    decision = ["skip", tag]
                 elif prior is not None:
-                    decision = ["resume"]
+                    decision = ["resume", tag]
                     print(f"RESUME {tag}: {prior['summary']['attainment_planned_pct']:.1f}%", flush=True)
                     stopped = ladder_stop and prior["summary"]["attainment_planned_pct"] < 90
                 else:
-                    decision = ["run"]
+                    decision = ["run", tag]
             dist.broadcast_object_list(decision, src=0)
+            tag = decision[1]
+            out_path = HERE / "raw" / stage / f"{tag}.jsonl"
+            config["tag"] = tag
             if decision[0] == "skip" and rank == 0:
                 print(f"SKIP {tag} (ladder stop)", flush=True)
             if decision[0] != "run":

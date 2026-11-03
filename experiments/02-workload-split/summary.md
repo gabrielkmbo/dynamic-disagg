@@ -57,7 +57,8 @@ goodput peak when the workload's phase demand matches the hardware split?
   once more than 10% of its requests had already failed.
 - **Refit:** after the main sweep, 1P3D reached only about 0.71× its prediction, so the model was
   refit from the measured cells:
-  - Decode runs about 17% faster in serving than calibrated, consistently across splits.
+  - Decode efficiency: the refit first gave 1.17 (decode faster than calibrated), but that was a
+    short-run artifact (see below). From the long reruns it is 1.04: decode matches calibration.
   - U_P depends on the layout: 0.61 for 1P3D, 0.74 for 2P2D, 0.85 for 3P1D. A pool of
     prefill GPUs absorbs bursts of arrivals within the TTFT budget much better than a single
     GPU does.
@@ -66,8 +67,8 @@ goodput peak when the workload's phase demand matches the hardware split?
 
 ## What was run
 
-- **Volume:** 214 runs, each with about 60 s of arrivals. The headline cells use one Poisson
-  seed (1234).
+- **Volume:** 364 runs. Most have about 60 s of arrivals. 27 cells were rerun with longer runs:
+  every cell with OSL ≥ 450 at 120–300 s, plus three 3P1D cells beyond that (see "Run length" in `results.md`). The headline cells use one Poisson seed (1234).
 - **Coverage:** 3 splits plus colocated × 13 workloads, every cell bracketed. Cells that passed
   every rate on the ladder were extended to higher rates.
 - **Confirmation:** the 2P2D cells around its peak were rerun at two more seeds with 120 s runs.
@@ -77,18 +78,17 @@ goodput peak when the workload's phase demand matches the hardware split?
 
 | split | ρ* | peak (ISL, ρ) | peak η | η at its ρ* workload |
 |---|---|---|---|---|
-| 1P3D | 0.33 | 896, 0.22 | 0.91 | 0.85 |
+| 1P3D | 0.33 | 1136, 0.33 | 0.78 | 0.78 |
 | 2P2D | 1.00 | 1648, 1.01 | 0.86 | 0.86 |
 | 3P1D | 3.00 | 1920, 3.79 | 1.04 | 0.87 |
-| colocated | none | flat | 0.93–1.17 | none |
+| colocated | none | flat | 0.84–1.17 | none |
 
 - **The peak tracks the split.** 1P3D is best for decode-heavy work (ρ below about 0.5),
-  2P2D in the middle (about 0.5–2.3), and 3P1D for prefill-heavy work. Each split peaks
-  within one grid point of its ρ*. The remaining offsets of 1P3D (below ρ*) and 3P1D (above)
-  come from the layout-dependent efficiencies: with its own factors, 3P1D's prefill and decode
-  capacities balance at ISL ≈ 1920.
-- **The peaks are rounder than the tent.** At ρ* the splits reach η 0.85–0.9, not 1. For 2P2D
-  and 1P3D, η falls off about 2× more slowly than the tent away from the peak. 3P1D's
+  2P2D in the middle (about 0.5–2.3), and 3P1D for prefill-heavy work. 1P3D and 2P2D peak
+  exactly at their ρ*; 3P1D peaks one point above. That offset comes from 3P1D's more efficient
+  prefill pool: with its own U_P, its prefill and decode capacities balance at ISL ≈ 1920.
+- **The peaks are rounder than the tent.** At ρ* the splits reach η 0.78–0.86, not 1. For 2P2D
+  and 1P3D, η falls off 1.3–2× more slowly than the tent away from the peak. 3P1D's
   decode-bound side does follow the tent. In practice a split is never perfectly
   utilized: one phase queues before the other saturates.
 - **How cells fail:**
@@ -96,24 +96,24 @@ goodput peak when the workload's phase demand matches the hardware split?
     prefill GPUs).
   - Decode-bound cells also fail on TTFT, not TPOT. When all 64 slots are full, finished
     prefills cannot hand off, so they back up into prefill and delay first tokens.
-  - That failure develops over tens of seconds, so the 60 s runs overstate decode-bound
-    capacity somewhat: one cell that passed at 60 s failed at 120 s with another seed.
+  - That failure develops slowly. With long outputs a request lives 30–50 s, nearly a whole
+    60 s run, so 60 s runs passed decode-bound cells at up to ~1.6× their sustainable rate.
+    Every cell with OSL ≥ 450 was rerun with 120–300 s runs. Their goodput fell to 0.69–0.99× the 60 s
+    value, and the 1P3D peak moved onto its ρ*.
 - **Colocated beats every split at every workload:**
-  - It is 1.1–1.45× better than the best split across most of the range, most of all between
+  - It is 1.1–1.44× better than the best split across most of the range, most of all between
     two split peaks, where no split is matched.
   - The advantage shrinks only at the prefill-heavy end: 1.06× at OSL 64, and 1.01× at OSL 32. There
     each ~140 ms prefill stall on the decode batch pushes short requests' TPOT toward the SLO.
   - With 25–30 ms decode steps against a 97 ms TPOT SLO, this interference is cheap, so
     disaggregation's benefit doesn't show up under these SLOs.
+- **With the TPOT SLO the course rule gives for this engine (2 × 13 ms ≈ 26 ms; re-scored):**
+  colocated stalls break the budget. The best split then beats colocated by 1.07–1.26× at
+  ρ 1–4 and 1.8–1.9× at the prefill-heavy end; the two are roughly even on decode-heavy work.
 
 ## Caveats
 
-- **Decode-heavy goodput is overstated.** With long outputs, a request lives 30–50 s, nearly the
-  whole ~60 s run, so overload never builds up enough to fail. Decode-bound cells pass at rates
-  up to ~1.6× what a full decode batch can sustain. The refit's "decode is 17% faster than
-  calibrated" is mostly this artifact. See the correction at the end of `results.md`.
-
-- Most cells have one seed and 60 s runs. Peak locations are reliable to about ±1 workload,
+- Most cells have one seed. Peak locations are reliable to about ±1 workload,
   and the 2P2D peak is a near-tie between ISL 1648 and 1728.
 - The TTFT SLO extrapolates the staff measurements to lengths they don't cover. ISL 320 and
   2016 lie outside the originally planned [512, 2000] range.

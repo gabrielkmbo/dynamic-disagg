@@ -72,11 +72,17 @@ already matches its config, and it skips a whole torchrun launch when nothing is
 | `coloc` | colocated × every workload in `workloads_refit.json` |
 | `refine` ×4 | unbracketed cells: grid (calibration factors), edge, and extend (refit factors). Extend gets a second step |
 | `confirm` | 2P2D core peak ± 1 workload, seeds 2345/3456, 120 s runs (chosen from core runs only) |
+| `bracket` | brackets every cell re-scored at `model.BRACKET_TPOT_SLOS_MS` (26 ms), at the cell's own run length |
+| `long` | reruns decode-bound cells whose 60 s runs never reach steady state, at 60–300 s (cells chosen from the 60 s data; `plans/long_cells.json`) |
 | `analyze` | `serving.csv`, `goodput.csv`, `peaks.csv`, figures |
 
 To add more workloads, append ISLs to `EXTRA_ISLS` in `model.py`, for example as a new key with a
 matching stage added to `stage.py`. If any are outside [512, 2000], add their lengths to
 `EXTRA_PREFILL_LENS` and delete `calibration_extra.json` so it is re-measured. Then run `all`.
+
+Within a cell, only its longest runs count toward goodput, so the `long` reruns supersede the 60 s
+runs (`goodput.csv` keeps the 60 s value as `goodput_60s_rps`). An existing result file whose
+config differs is never overwritten: the new run gets the next `_vN` tag.
 
 Single stages can be run as `python $E/stage.py <stage> [--fg]`.
 `--workloads` selects which prediction file sets rate ladders and refine factors.

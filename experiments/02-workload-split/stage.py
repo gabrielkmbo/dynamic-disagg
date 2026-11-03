@@ -56,7 +56,7 @@ def plan_seconds(plan):
     for e in plan["entries"]:
         osl = 2048 - int(Path(e["trace"]).stem.split("_i")[1])
         for r in e["rates"]:
-            n = max(plan.get("min_n", 150), math.ceil(r * plan.get("run_seconds", 60)))
+            n = max(plan.get("min_n", 150), math.ceil(r * e.get("run_seconds", plan.get("run_seconds", 60))))
             total += n / r + osl * 0.03 + 30
     return total
 
@@ -64,7 +64,7 @@ def plan_seconds(plan):
 def pending(plan):
     """Runs in this plan without a matching finished result, following run.py's ladder-stop rule."""
     sys.path.insert(0, str(HERE))
-    from run import matching
+    from run import find_result
     import slo
     run_seconds, min_n = plan.get("run_seconds", 60), plan.get("min_n", 150)
     todo = []
@@ -72,14 +72,15 @@ def pending(plan):
         isl = int(Path(e["trace"]).stem.split("_i")[1])
         seed = e.get("seed", plan.get("seed", 1234))
         for rate in sorted(e["rates"]):
-            n = max(min_n, math.ceil(rate * run_seconds))
+            rs = e.get("run_seconds", run_seconds)
+            n = max(min_n, math.ceil(rate * rs))
             tag = (f"{plan['layout']}_i{isl}_r{rate:g}" + (f"_s{seed}" if seed != 1234 else "")
                    + plan.get("suffix", ""))
             expect = dict(layout=plan["layout"], isl=isl, osl=2048 - isl, rate=rate, n_planned=n,
                           seed=seed, max_slots=plan.get("max_slots", 64), engine="gqa",
-                          run_seconds=run_seconds, prefill_batch=1, chunk_size=0,
+                          run_seconds=rs, prefill_batch=1, chunk_size=0,
                           fail_frac=plan.get("fail_frac", 0.10), **slo.slos(isl))
-            prior = matching(HERE / "raw" / plan["stage"] / f"{tag}.jsonl", expect)
+            _, _, prior = find_result(plan["stage"], tag, expect)
             if prior is None:
                 todo.append(tag)
             elif plan.get("ladder_stop", True) and prior["summary"]["attainment_planned_pct"] < 90:
@@ -144,7 +145,7 @@ def refine_plan(layout, factors_below, factors_above):
         tested = set(float(x) for x in t["rates_tested"].split())
         rates = sorted({sig2(f * w["predicted_rps"][layout]) for f in factors} - tested)
         if rates:
-            entries.append(dict(trace=str(HERE / w["trace"]), rates=rates))
+            entries.append(dict(trace=str(HERE / w["trace"]), rates=rates, run_seconds=t["run_seconds"]))
     return entries
 
 
@@ -170,8 +171,156 @@ def bracket_plan(tpot_slo_ms, factors):
             rates = {sig2(f * max(tested)) for f in factors["above"]}
         rates = sorted(rates - set(tested))
         if rates:
+            # same run length as the cell's counted runs, so the new runs count too
             plans.setdefault(t["layout"], []).append(
-                dict(trace=str(HERE / f"traces/s2048_i{t['isl']}.jsonl"), rates=rates))
+                dict(trace=str(HERE / f"traces/s2048_i{t['isl']}.jsonl"), rates=rates,
+                     run_seconds=t["run_seconds"]))
+    return plans
+
+
+# 'long' stage: decode-bound cells whose 60 s runs never reach steady state (results.md, "Correction").
+LONG_STAGE = "long"
+LONG_RATES = dict(split=[0.8, 0.9, 1.0], coloc=[0.7, 0.8, 0.9])  # x sustainable / x 60 s goodput
+# Later rounds, only for cells still unbracketed: x lowest (below) / highest (above) long rate tested.
+LONG_ROUNDS = [dict(below=[0.7, 0.8], above=[1.1, 1.2]),
+               dict(below=[0.55, 0.6], above=[1.35, 1.5]),
+               dict(below=[0.4, 0.45], above=[1.75, 2.0])]
+LONG_MAX_S = 300
+# Every cell with OSL >= this gets long runs, even if the overload check above doesn't flag it
+# (rates 0.8/0.9/1.0 x its 60 s goodput), so the whole decode-heavy side uses one run-length regime.
+LONG_MIN_OSL = 450
+LONG_RATES_FORCED = [0.8, 0.9, 1.0]
+LONG_FORCED_MIN_S = 120  # every cell with OSL >= LONG_MIN_OSL runs at least 2x the original 60 s
+
+
+def long_cells():
+    """Decode-bound cells overstated by 60 s runs, with each cell's run length and starting rates.
+
+    Also every cell with OSL >= LONG_MIN_OSL. Splits: top passing run's decode batch >= 85% of 64 slots and goodput > 1.03 x the full-batch
+    sustainable rate nD*64/((OSL-1)*step). Colocated: request lifetime OSL*step > 25% of a 60 s run.
+    Batch and step are taken over the second half of the arrival window, where decode is full; an
+    average from 10 s on is dominated by the fill-up phase for long outputs and misses cells.
+    Cells already recorded in plans/long_cells.json keep their recorded run length and rates, so
+    changing the rule adds cells without re-planning (and rerunning) the ones already done.
+    Run length: 5 x lifetime, and long enough that the prefill-side backlog (16 KV caches per
+    prefill GPU) inflates goodput by <= 10%; rounded up to 30 s, clamped to [60, LONG_MAX_S].
+    """
+    import analyze
+    rows = analyze.load_runs([d.name for d in (HERE / "raw").iterdir()
+                              if d.is_dir() and not d.name.startswith(LONG_STAGE)])
+    out = []
+    # judged on the original <= 60 s runs only, so later long-length runs never change the selection
+    for (lay, isl), runs in sorted(analyze.cells(rows, max_run_seconds=60).items()):
+        g, kind = analyze.crossing([(r["rate"], r["attainment_pct"]) for r in runs])
+        top = [r for r in runs if r["attainment_pct"] >= 90]
+        if kind != "~" or not top:
+            continue
+        top = top[-1]
+        osl = 2048 - isl
+        step = top["decode_step_late_ms"] / 1e3
+        life = osl * step
+        forced = osl >= LONG_MIN_OSL
+        if lay == "coloc":
+            if life <= 0.25 * 60 and not forced:
+                continue
+            secs, rates = 5 * life, [sig2(f * g) for f in LONG_RATES["coloc"]]
+            if life <= 0.25 * 60:
+                rates = [sig2(f * g) for f in LONG_RATES_FORCED]
+        else:
+            n_p, n_d = {"1p3d": (1, 3), "2p2d": (2, 2), "3p1d": (3, 1)}[lay]
+            sustain = n_d * 64 / ((osl - 1) * step)
+            if top["decode_mean_batch_late"] >= 0.85 * 64 and g > 1.03 * sustain:
+                secs = max(5 * life, n_p * 16 / (0.10 * sustain))
+                rates = [sig2(f * sustain) for f in LONG_RATES["split"]]
+            elif forced:
+                secs = max(5 * life, n_p * 16 / (0.10 * g))
+                rates = [sig2(f * g) for f in LONG_RATES_FORCED]
+            else:
+                continue
+        floor = LONG_FORCED_MIN_S if forced else 60
+        secs = int(min(LONG_MAX_S, max(floor, math.ceil(secs / 30) * 30)))
+        out.append(dict(layout=lay, isl=isl, g60=g, run_seconds=secs, rates=sorted(set(rates))))
+    path = HERE / "plans" / "long_cells.json"
+    recorded = json.loads(path.read_text()) if path.exists() else []
+    have = {(c["layout"], c["isl"]) for c in recorded}
+    return recorded + [c for c in out if (c["layout"], c["isl"]) not in have]
+
+
+def long_plan(cells, rnd=0):
+    """Per layout: entries for the long stage. Round 0 = starting rates; round k >= 1 = only cells
+    still unbracketed in their long runs, at LONG_ROUNDS[k-1] factors."""
+    round2 = rnd > 0
+    import analyze
+    long_rows = analyze.load_runs([d.name for d in (HERE / "raw").iterdir()
+                                   if d.is_dir() and d.name.startswith(LONG_STAGE)]) if round2 else []
+    grouped = analyze.cells(long_rows) if round2 else {}
+    plans = {}
+    for c in cells:
+        rates = c["rates"]
+        if round2:
+            runs = grouped.get((c["layout"], c["isl"]), [])
+            if not runs:
+                continue
+            g, kind = analyze.crossing([(r["rate"], r["attainment_pct"]) for r in runs])
+            if kind == "~":
+                continue
+            tested = [r["rate"] for r in runs]
+            fac = LONG_ROUNDS[rnd - 1]
+            f, base = (fac["below"], min(tested)) if kind == "<" else (fac["above"], max(tested))
+            # never beyond 0.4x / 2x the starting rates, so reruns converge even if a cell won't bracket
+            lo, hi = 0.4 * min(c["rates"]), 2.0 * max(c["rates"])
+            rates = sorted({sig2(x * base) for x in f if lo <= x * base <= hi} - set(tested))
+        if rates:
+            plans.setdefault(c["layout"], []).append(
+                dict(trace=str(HERE / f"traces/s2048_i{c['isl']}.jsonl"), rates=rates,
+                     run_seconds=c["run_seconds"]))
+    return plans
+
+
+PARETO_STAGE = "pareto"
+PARETO_LAYOUTS = ["1p3d", "2p2d", "3p1d", "coloc"]
+
+
+def pareto_plan():
+    """Runs that make latency_pareto exact: per workload, the common rate is the lowest goodput of
+    the 4 configs (longest runs), at the recorded 97.2 ms SLO and at each BRACKET_TPOT_SLOS_MS. Every config whose lowest tested rate is above it
+    gets one run there (rounded down to 0.01 rps), at the cell's run length. Recorded in
+    plans/pareto_rates.json and reused, so later runs never move the targets."""
+    path = HERE / "plans" / "pareto_rates.json"
+    if path.exists():
+        targets = json.loads(path.read_text())
+    else:
+        import analyze
+        targets, seen = [], set()
+        for slo_ms in [None, *BRACKET_TPOT_SLOS_MS]:  # recorded SLO (97.2 ms), then the re-scored ones
+            rows = analyze.load_runs(tpot_slo=None if slo_ms is None else slo_ms / 1e3)
+            grouped = analyze.cells(rows)
+            table = {(t["layout"], t["isl"]): t
+                     for t in analyze.goodput_table(rows, json.loads(WL.read_text()))}
+            for isl in sorted({k[1] for k in table}):
+                lays = [lay for lay in PARETO_LAYOUTS if (lay, isl) in table]
+                rate = min(table[(lay, isl)]["goodput_rps"] for lay in lays)
+                for lay in lays:
+                    runs = grouped[(lay, isl)]
+                    run_rate = math.floor(rate * 100) / 100
+                    if rate < runs[0]["rate"] * 0.999 and (lay, isl, run_rate) not in seen:
+                        seen.add((lay, isl, run_rate))
+                        targets.append(dict(layout=lay, isl=isl, tpot_slo_ms=slo_ms or 97.2,
+                                            common_rate=rate, rate=run_rate,
+                                            run_seconds=runs[0]["run_seconds"]))
+        if not DRY:
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(json.dumps(targets, indent=2) + "\n")
+    plans = {}
+    for t in targets:
+        plans.setdefault(t["layout"], []).append(
+            dict(trace=str(HERE / f"traces/s2048_i{t['isl']}.jsonl"), rates=[t["rate"]],
+                 run_seconds=t["run_seconds"]))
+    for lay in plans:  # one entry per (trace, run length) with all its rates
+        merged = {}
+        for e in plans[lay]:
+            merged.setdefault((e["trace"], e["run_seconds"]), set()).update(e["rates"])
+        plans[lay] = [dict(trace=tr, rates=sorted(r), run_seconds=rs) for (tr, rs), r in merged.items()]
     return plans
 
 
@@ -187,7 +336,7 @@ def run_all():
               "--layouts", *SPLITS, "coloc", *refit],
              ["refine", "--name", "refine_extend2", "--isls", *map(str, EXTRA_ISLS["extend"]),
               "--layouts", *SPLITS, "coloc", "--below", "0.25", "0.3", "--above", "2.5", "3.0", *refit],
-             ["confirm"], ["bracket"], ["analyze"]]
+             ["confirm"], ["bracket"], ["long"], ["pareto"], ["analyze"]]
     for step in steps:
         log(f"all: stage.py {' '.join(step)}")
         subprocess.run([PY, __file__, *step, "--fg", *(["--dry"] if DRY else [])], cwd=ROOT, env=env(),
@@ -199,7 +348,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("stage", choices=["all", "calibrate", "predict", "smoke", "core", "calibrate_extra",
                                       "refit", "edge", "extend", "refine", "confirm", "coloc",
-                                      "bracket", "analyze"])
+                                      "bracket", "long", "pareto", "analyze"])
     ap.add_argument("--fg", action="store_true", help="run in the foreground")
     ap.add_argument("--dry", action="store_true",
                     help="print what each stage would run; no GPU work, no files written "
@@ -218,7 +367,7 @@ def main():
     if DRY:
         args.fg = True
     if args.stage in ("all", "smoke", "core", "edge", "extend", "refine", "confirm", "coloc", "calibrate",
-                      "calibrate_extra", "bracket") and not args.fg:
+                      "calibrate_extra", "bracket", "long", "pareto") and not args.fg:
         logf = HERE / "raw" / f"{args.name or args.stage}{args.suffix}.log"
         logf.parent.mkdir(exist_ok=True)
         cmd = [PY, __file__, *sys.argv[1:], "--fg"]
@@ -340,6 +489,27 @@ def main():
             subprocess.run([PY, str(HERE / "analyze.py"), "--no-plots", "--tpot-slo-ms", str(slo_ms),
                             "--out-dir", str(HERE / "tpot_rescore" / f"tpot{slo_ms:g}")],
                            cwd=HERE, check=True, env=env(), stdout=subprocess.DEVNULL)
+    elif args.stage == "long":
+        cells = long_cells()
+        (HERE / "plans").mkdir(exist_ok=True)
+        if not DRY:
+            (HERE / "plans" / "long_cells.json").write_text(json.dumps(cells, indent=2) + "\n")
+        log(f"long: {len(cells)} cells: " + ", ".join(f"{c['layout']}@{c['isl']}({c['run_seconds']}s)"
+                                                       for c in cells))
+        for rnd in range(len(LONG_ROUNDS) + 1):
+            plans = long_plan(cells, rnd)
+            log(f"long round {rnd + 1}: " + (", ".join(f"{lay} {len(e)} cells" for lay, e in plans.items())
+                                               or "all bracketed"))
+            for lay, entries in plans.items():
+                launch(LONG_STAGE, lay, entries, suffix=args.suffix)
+            if DRY or (rnd > 0 and not plans):
+                break
+    elif args.stage == "pareto":
+        plans = pareto_plan()
+        log(f"pareto: {sum(len(e) for e in plans.values())} runs at common rates: "
+            + ", ".join(f"{lay} {len(e)}" for lay, e in plans.items()))
+        for lay, entries in plans.items():
+            launch(PARETO_STAGE, lay, entries, suffix=args.suffix, ladder_stop=False)
     elif args.stage == "analyze":
         if DRY:
             print("DRY analyze: skipped (uses the analyze outputs already on disk)")

@@ -23,12 +23,12 @@ def window_util(util, t0, t1):
     """Busy fractions and mean decode batch inside [t0, t1] from per-second bins."""
     if t1 <= t0:
         return {}
-    out = {"prefill": [], "decode": [], "batch": [], "occupancy": []}
+    out = {"prefill": [], "decode": [], "batch": [], "occupancy": [], "step": []}
     for u in util:
-        p = d = b = 0.0
-        for k, (bp, bd, bb, _) in u["bins"].items():
+        p = d = b = n = 0.0
+        for k, (bp, bd, bb, bn) in u["bins"].items():
             if t0 <= int(k) < t1:
-                p, d, b = p + bp, d + bd, b + bb
+                p, d, b, n = p + bp, d + bd, b + bb, n + bn
         span = t1 - t0
         if u["role"] in ("prefill", "mixed"):
             out["prefill"].append(p / span)
@@ -36,6 +36,8 @@ def window_util(util, t0, t1):
             out["decode"].append(d / span)
             out["batch"].append(b / d if d else 0.0)
             out["occupancy"].append(b / span)
+            if n:
+                out["step"].append(d / n)
     return {k: sum(v) / len(v) if v else float("nan") for k, v in out.items()}
 
 
@@ -64,6 +66,8 @@ def load_runs(stages=None, tpot_slo=None):
         # Skip the first 10 s ramp (decode fills up) for steady-state utilization.
         util = window_util(c["utilization"], min(t0 + 10, last_arrival - 1), last_arrival)
         util_all = window_util(c["utilization"], t0, last_arrival)
+        # second half of the arrival window: decode is full here even when the batch fills slowly
+        util_late = window_util(c["utilization"], t0 + (last_arrival - t0) / 2, last_arrival)
         base = c["tag"].split("_v")[0]
         rows.append(dict(
             tag=c["tag"], stage=c["stage"], layout=c["layout"], cell=base,
@@ -72,7 +76,8 @@ def load_runs(stages=None, tpot_slo=None):
             max_slots=c["max_slots"], max_p2p_channels=int(c["nccl_max_p2p_nchannels"]),
             source_sha256=c["source_sha256"], model_revision=c["model_revision"],
             trace=Path(c["trace"]).stem, isl=c["isl"], osl=c["osl"], topology=c["layout"],
-            seed=c["seed"], rate=c["rate"], n=n, n_dispatched=c["n_dispatched"],
+            seed=c["seed"], rate=c["rate"], run_seconds=c.get("run_seconds", 60), n=n,
+            n_dispatched=c["n_dispatched"],
             completed=len(complete), early_stopped=c["early_stopped"],
             attainment_pct=100 * ok / n,
             attainment_dispatched_pct=100 * ok / max(c["n_dispatched"], 1),
@@ -93,6 +98,9 @@ def load_runs(stages=None, tpot_slo=None):
             transfer_mean_ms=s.get("mean_transfer_s", 0) * 1e3,
             prefill_busy_frac=util.get("prefill"), decode_busy_frac=util.get("decode"),
             decode_mean_batch=util.get("batch"), decode_occupancy=util.get("occupancy"),
+            decode_step_ms=util.get("step", float("nan")) * 1e3,
+            decode_mean_batch_late=util_late.get("batch"),
+            decode_step_late_ms=util_late.get("step", float("nan")) * 1e3,
             prefill_busy_frac_all=util_all.get("prefill"),
             decode_mean_batch_all=util_all.get("batch"),
             prefill_busy_s=sum(u["prefill_s"] for u in c["utilization"]),
@@ -119,11 +127,24 @@ def crossing(points):
     return x0 + (y0 - 90) * (x1 - x0) / (y0 - y1), "~"
 
 
-def cells(rows, seed=1234):
-    """Latest version of each (layout, isl, rate) at one seed (smoke excluded), grouped by (layout, isl)."""
+def cells(rows, seed=1234, max_run_seconds=None):
+    """Latest version of each (layout, isl, rate) at one seed (smoke excluded), grouped by (layout, isl).
+
+    Within a cell only its longest runs count: the 'long' reruns (and any later runs at that length)
+    supersede the 60 s runs, which never reach steady state for decode-bound cells.
+    max_run_seconds restricts to runs no longer than that (e.g. 60 for the original values).
+    """
+    longest = {}
+    for r in rows:
+        if r["seed"] == seed and r["stage"] != "smoke" and (max_run_seconds is None
+                                                             or r["run_seconds"] <= max_run_seconds):
+            k = (r["layout"], r["isl"])
+            longest[k] = max(longest.get(k, 0), r["run_seconds"])
     latest = {}
     for r in rows:
         if r["seed"] != seed or r["stage"] == "smoke":
+            continue
+        if r["run_seconds"] != longest.get((r["layout"], r["isl"])):
             continue
         key = (r["layout"], r["isl"], r["rate"])
         if key not in latest or r["version"] > latest[key]["version"]:
@@ -161,11 +182,11 @@ def model_for(workloads):
                  workloads["decode_eff"])
 
 
-def goodput_table(rows, workloads, seed=1234):
+def goodput_table(rows, workloads, seed=1234, max_run_seconds=None):
     """Predictions come from the model with this file's U_P / decode_eff, for any ISL."""
     m = model_for(workloads)
     table = []
-    grouped = cells(rows, seed)
+    grouped = cells(rows, seed, max_run_seconds)
     for (lay, isl), runs in sorted(grouped.items()):
         w = m.workload(isl)
         g, kind = crossing([(r["rate"], r["attainment_pct"]) for r in runs])
@@ -174,7 +195,8 @@ def goodput_table(rows, workloads, seed=1234):
         passing = [r for r in runs if r["attainment_pct"] >= 90]
         top = passing[-1] if passing else None
         table.append(dict(
-            layout=lay, isl=isl, osl=S - isl, rho=w["rho"] if w else float("nan"),
+            layout=lay, isl=isl, osl=S - isl, run_seconds=runs[0]["run_seconds"],
+            rho=w["rho"] if w else float("nan"),
             goodput_rps=g, goodput_kind=kind,
             goodput_label=f"{'' if kind == '~' else kind + ' '}{g:.2f}",
             goodput_tok_s=g * S if g is not None else None, predicted_rps=pred,
@@ -259,6 +281,11 @@ def main():
                      fungible_refit_rps=r["fungible_rps"], eta_refit=r["eta"],
                      measured_over_predicted_refit=r["measured_over_predicted"])
         xkey = "rho_refit"
+    short = {(t["layout"], t["isl"]): t for t in goodput_table(rows, workloads, max_run_seconds=60)}
+    for t in table:
+        s60 = short.get((t["layout"], t["isl"]))
+        t.update(goodput_60s_rps=s60["goodput_rps"] if s60 else None,
+                 goodput_60s_kind=s60["goodput_kind"] if s60 else None)
     write_csv(out / "goodput.csv", table)
     pk = peaks(table, xkey, "eta_refit" if xkey == "rho_refit" else "eta")
     if xkey == "rho_refit":

@@ -281,9 +281,90 @@ def goodput_abs_causes(table, layouts, name="goodput_abs_causes", logx=False):
     save(fig, name)
 
 
+CONFIG_MARKER = {"coloc": "o", "1p3d": "s", "2p2d": "^", "3p1d": "D"}
+
+
+def _interp_at(runs, rate, key):
+    """Linear interpolation of a per-run metric at `rate`; (value, clamped) where clamped means the
+    rate lies below the lowest tested rate and the lowest run's value is used (an upper bound)."""
+    xs = [r["rate"] for r in runs]
+    ys = [r[key] for r in runs]
+    if rate <= xs[0]:
+        return ys[0], rate < xs[0] * 0.999
+    for (x0, y0), (x1, y1) in zip(zip(xs, ys), zip(xs[1:], ys[1:])):
+        if x0 <= rate <= x1:
+            return y0 + (y1 - y0) * (rate - x0) / (x1 - x0), False
+    return ys[-1], False
+
+
+def latency_pareto(rows, table, name="latency_pareto"):
+    """p90 TPOT (x) vs p90 TTFT (y) per workload (color) and config (marker), all at a common rate:
+    the lowest goodput of the 4 configs at that workload. Each workload's Pareto front is drawn."""
+    from matplotlib.colors import LogNorm
+    from matplotlib.lines import Line2D
+    grouped = cells(rows)
+    good = {(t["layout"], t["isl"]): t["goodput_rps"] for t in table}
+    isls = sorted({t["isl"] for t in table})
+    rho = {t["isl"]: t.get("rho_refit", t["rho"]) for t in table}
+    norm = LogNorm(min(rho.values()), max(rho.values()))
+    cmap = plt.get_cmap("viridis")
+    fig, ax = plt.subplots(figsize=(8.6, 6.4), layout="constrained")
+    any_clamped = False
+    for isl in isls:
+        lays = [lay for lay in CONFIG_MARKER if (lay, isl) in good and (lay, isl) in grouped]
+        if len(lays) < 2:
+            continue
+        rate = min(good[(lay, isl)] for lay in lays)
+        c = cmap(norm(rho[isl]))
+        pts = []
+        for lay in lays:
+            runs = grouped[(lay, isl)]
+            tpot, c1 = _interp_at(runs, rate, "tpot_p90_ms")
+            ttft, c2 = _interp_at(runs, rate, "ttft_p90_ms")
+            pts.append((tpot, ttft, lay, c1 or c2))
+        front = sorted((p for p in pts if not any(q[0] <= p[0] and q[1] <= p[1] and q[:2] != p[:2] for q in pts)),
+                       key=lambda p: p[0])
+        ax.plot([p[0] for p in front], [p[1] for p in front], "-", color=c, lw=1.4, alpha=0.85, zorder=2)
+        for tpot, ttft, lay, clamped in pts:
+            any_clamped |= clamped
+            on_front = any(f[2] == lay for f in front)
+            ax.plot(tpot, ttft, CONFIG_MARKER[lay], ms=7 if on_front else 6, color=c,
+                    mfc=c if not clamped else "white", mec=c if clamped else ("0.15" if on_front else "white"),
+                    mew=1.0, alpha=1 if on_front else 0.55, zorder=3)
+    from matplotlib.ticker import FixedLocator, NullFormatter
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.xaxis.set_major_locator(FixedLocator([10, 15, 20, 25, 30, 40, 50, 60, 80]))
+    ax.yaxis.set_major_locator(FixedLocator([30, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 1500]))
+    for a in (ax.xaxis, ax.yaxis):
+        a.set_major_formatter(lambda v, _: f"{v:g}")
+        a.set_minor_formatter(NullFormatter())
+    ax.set_xlabel("p90 TPOT (ms)")
+    ax.set_ylabel("p90 TTFT (ms)")
+    ax.grid(alpha=0.15, which="major")
+    handles = [Line2D([], [], marker=m, ls="none", color="0.35", ms=7, label=LABELS[lay])
+               for lay, m in CONFIG_MARKER.items()]
+    handles.append(Line2D([], [], color="0.35", lw=1.4, label="Pareto front (per workload)"))
+    handles.append(Line2D([], [], marker="o", ls="none", color="0.35", mfc="0.35", mec="0.15", ms=7,
+                          label="on the front (dark edge; others faded)"))
+    if any_clamped:
+        handles.append(Line2D([], [], marker="o", ls="none", color="0.35", mfc="white", ms=7,
+                              label="rate below lowest tested (upper bound)"))
+    fig.legend(handles=handles, frameon=False, fontsize=8, loc="outside lower center", ncol=4)
+    cb = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=ax, pad=0.02)
+    cb.set_label("workload: ρ (refit); ISL / OSL on ticks")
+    cb.set_ticks([rho[i] for i in isls])
+    cb.set_ticklabels([f"{i}/{S - i}" for i in isls], fontsize=6)
+    cb.ax.minorticks_off()
+    cb.outline.set_visible(False)
+    ax.set_title("Latency at equal load: each workload at the lowest goodput of its 4 configs", fontsize=10)
+    save(fig, name)
+
+
 def make_all(rows, table, workloads, xkey="rho"):
     layouts = [lay for lay in ["1p3d", "2p2d", "3p1d", "coloc"] if any(t["layout"] == lay for t in table)]
     goodput_isl_osl(table, layouts)
+    latency_pareto(rows, table)
     goodput_abs_causes(table, layouts)
     goodput_abs_causes(table, layouts, "goodput_abs_causes_logx", logx=True)
     goodput_abs_causes_logosl(table, layouts)

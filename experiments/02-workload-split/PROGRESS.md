@@ -148,3 +148,89 @@ Start: 2026-11-02 03:41 UTC. Hard stop for new GPU work: 12:41 UTC. Budget end: 
 - 22:15 roofline.py (single-GPU roofline: prefill compute-bound, batched decode memory-bound; measured prefill 1.5–1.7× and decode steps 1.2–1.6× roofline). New figure goodput_abs_causes_logosl_roofline (both sets). FINDING while checking it: decode-bound cells exceed what full-batch decode can sustain (e.g. 3P1D ISL 320: 2.42 rps measured vs 64/(1727×25.1 ms)=1.48) because request lifetime (30–52 s) ≈ the 60 s arrival window, so runs never reach steady state. Refit decode_eff 1.17 is mostly this artifact. Correction section added to results.md; caveat added to summary.md.
 - 22:24 new figure goodput_abs_causes_logosl_roofline_norm (everything / colocated roofline 4/(T_p+T_d); both sets).
 - 22:27 new figure goodput_abs_causes_logosl_roofline_norm_half (roofline lines × 0.5, points unchanged; both sets).
+- 22:43 LONG RERUN (user request): stage 'long' (in 'all'). Cells from 60 s data: splits with steady-state decode batch ≥ 0.85×64 and goodput > 1.03× full-batch sustainable nD·64/((OSL−1)·step); coloc with lifetime OSL·step > 15 s. Run length per cell = max(5×lifetime, nP·16/(0.1×sustain)) rounded to 30 s, clamped [60, 300] (run.py now allows per-entry run_seconds). Rates 0.8/0.9/1.0× sustain (splits), 0.7/0.8/0.9× 60 s goodput (coloc); round 2 {0.7,0.8}× lowest / {1.1,1.2}× highest if unbracketed. Round 1: 21 cells, 63 runs, est. 3.5–4 h. analyze.py: steady-state decode_step_ms column.
+- 22:43 long: 21 cells: 1p3d@320(210s), 1p3d@896(150s), 2p2d@576(180s), 2p2d@896(150s), 2p2d@1136(120s), 2p2d@1280(120s), 2p2d@1568(90s), 3p1d@320(300s), 3p1d@576(270s), 3p1d@896(240s), 3p1d@1136(180s), 3p1d@1280(180s), 3p1d@1568(120s), 3p1d@1648(90s), 3p1d@1728(90s), 3p1d@1840(60s), coloc@320(210s), coloc@576(180s), coloc@896(150s), coloc@1136(120s), coloc@1280(120s)
+- 22:43 long round 1: 1p3d 2 cells, 2p2d 5 cells, 3p1d 9 cells, coloc 5 cells
+- 22:43 long/1p3d launch: 6 rates (6+ not yet done), timeout 46 min
+- 23:03 long/1p3d exit 0
+- 23:03 long/2p2d launch: 15 rates (15+ not yet done), timeout 80 min
+- 23:42 long/2p2d exit 0
+- 23:42 long/3p1d launch: 27 rates (27+ not yet done), timeout 160 min
+- 01:09 long/3p1d exit 0
+- 01:09 long/coloc launch: 15 rates (15+ not yet done), timeout 91 min
+- 01:52 long/coloc exit 0
+- 01:52 long round 2: 2p2d 5 cells, 3p1d 9 cells, coloc 2 cells
+- 01:52 long/2p2d launch: 10 rates (10+ not yet done), timeout 56 min
+- 02:04 long/2p2d exit 0
+- 02:04 long/3p1d launch: 18 rates (18+ not yet done), timeout 109 min
+- 02:04 long round 1 done: bracketed 1P3D@320/896, coloc@320/576/896 (below 60 s values); all 2P2D, 3P1D and coloc@1136/1280 passed every rate (full-batch sustainable estimate is a lower bound). Round 2 running. stage.py: up to 4 long rounds (×1.1/1.2, ×1.35/1.5, ×1.75/2 above; ×0.7/0.8, ×0.55/0.6, ×0.4/0.45 below), capped at [0.4×, 2×] the starting rates so reruns converge; will rerun 'stage.py long' after round 2 for leftovers.
+- 02:42 long/3p1d exit 0
+- 02:42 long/coloc launch: 4 rates (4+ not yet done), timeout 26 min
+- 02:45 long/coloc exit 0
+- 02:49 long round 2 done (34 runs): all 21 long cells bracketed; no further rounds. Long-run goodput / 60 s: 0.69–0.75 for 3P1D ISL 320–896, 0.82–0.92 for coloc ISL 320–1280, 0.83–0.90 1P3D, 0.89–0.99 2P2D. 1P3D peak moves to ISL 1136 (= ρ* 1/3). At 26 ms, 5 3P1D long cells unbracketed → running 'bracket' (10 runs at the cells' long run lengths).
+- 02:49 bracket26 round 1 (TPOT 26 ms): 3p1d 5 cells
+- 02:49 bracket26/3p1d launch: 10 rates (10+ not yet done), timeout 53 min
+- 03:13 bracket26/3p1d exit 0
+- 03:14 bracket26 round 2 (TPOT 26 ms): all bracketed
+- 03:21 BUG (mine) + fix: the 26 ms bracket run at 180 s reused tags 3p1d_i1136_r1.2/r1.8 in raw/bracket26/ whose 60 s runs existed; the config mismatch was treated as 'not done' and the 2 60 s files were OVERWRITTEN (lost; they were already superseded by the cell's 180 s runs in analysis, but the 60 s comparison for that cell at 26 ms is gone). run.py now never overwrites: find_result() resumes the matching version or writes the next free _vN; stage.pending uses the same lookup.
+- 03:23 final: 324 runs, all 52 cells bracketed at 97.2 and 26 ms. 97.2 ms peaks: 1P3D ISL 1136 (=ρ*, η 0.85), 2P2D 1648 (=ρ*, 0.86), 3P1D 1920 (0.10 dec above ρ*, 1.04). Coloc beats best split 1.01–1.43×. decode_eff from long runs 1.04 (vs refit 1.167); refit kept (ρ would shift ×1.12, matched ISLs +16–64 tokens). long_cells now judged on ≤60 s runs only. results.md rewritten; summary.md and README updated; all figures regenerated.
+- 03:41 long-cell selection fix (user request): batch/step now judged on the 2nd half of the arrival window (new serving.csv columns decode_mean_batch_late, decode_step_late_ms); the 10 s→end average was dominated by fill-up for long outputs and missed 1P3D@576 (batch 48.6 vs 55 late; ratio 0.96 vs 1.05) and 2P2D@320 (batch 54.0 vs cutoff 54.4). Recorded cells in plans/long_cells.json are kept as-is; new rule adds exactly those 2 cells (6 runs round 1). Chain: long → bracket → analyze (97.2 + 26 ms) → rescore.
+- 03:42 long: 23 cells: 1p3d@320(210s), 1p3d@896(150s), 2p2d@576(180s), 2p2d@896(150s), 2p2d@1136(120s), 2p2d@1280(120s), 2p2d@1568(90s), 3p1d@320(300s), 3p1d@576(270s), 3p1d@896(240s), 3p1d@1136(180s), 3p1d@1280(180s), 3p1d@1568(120s), 3p1d@1648(90s), 3p1d@1728(90s), 3p1d@1840(60s), coloc@320(210s), coloc@576(180s), coloc@896(150s), coloc@1136(120s), coloc@1280(120s), 1p3d@576(180s), 2p2d@320(240s)
+- 03:42 long round 1: 1p3d 3 cells, 2p2d 6 cells, 3p1d 9 cells, coloc 5 cells
+- 03:42 long/1p3d launch: 9 rates (3+ not yet done), timeout 65 min
+- 03:53 long/1p3d exit 0
+- 03:53 long/2p2d launch: 18 rates (3+ not yet done), timeout 104 min
+- 04:07 long/2p2d exit 0
+- 04:07 long/3p1d: all 27 runs already done, no launch
+- 04:07 long/coloc: all 15 runs already done, no launch
+- 04:08 long round 2: 1p3d 1 cells, 2p2d 1 cells
+- 04:08 long/1p3d launch: 2 rates (2+ not yet done), timeout 21 min
+- 04:11 long/1p3d exit 0
+- 04:11 long/2p2d launch: 2 rates (2+ not yet done), timeout 24 min
+- 04:15 long/2p2d exit 0
+- 04:16 long round 3: all bracketed
+- 04:17 bracket26 round 1 (TPOT 26 ms): all bracketed
+- 04:23 done: 1P3D@576 → 5.31 rps (97.2) / 4.99 (26 ms), was 5.61 at 60 s; 2P2D@320 → 3.13 / 2.99, was 3.72/3.61. Both now TPOT-first at 26 ms; 1P3D/2P2D curves monotonic in ISL. Peaks unchanged. 332 runs; all cells bracketed at both SLOs. results.md/summary.md updated.
+- 04:28 user request: long runs for every cell with OSL ≥ 450 (stage.py LONG_MIN_OSL; forced cells use rates 0.8/0.9/1.0× 60 s goodput). Adds 1P3D@1136/1280/1568 and coloc@1568 (12 runs round 1); all other OSL ≥ 450 cells were already long.
+- 04:28 long: 27 cells: 1p3d@320(210s), 1p3d@896(150s), 2p2d@576(180s), 2p2d@896(150s), 2p2d@1136(120s), 2p2d@1280(120s), 2p2d@1568(90s), 3p1d@320(300s), 3p1d@576(270s), 3p1d@896(240s), 3p1d@1136(180s), 3p1d@1280(180s), 3p1d@1568(120s), 3p1d@1648(90s), 3p1d@1728(90s), 3p1d@1840(60s), coloc@320(210s), coloc@576(180s), coloc@896(150s), coloc@1136(120s), coloc@1280(120s), 1p3d@576(180s), 2p2d@320(240s), 1p3d@1136(120s), 1p3d@1280(90s), 1p3d@1568(60s), coloc@1568(60s)
+- 04:28 long round 1: 1p3d 6 cells, 2p2d 6 cells, 3p1d 9 cells, coloc 6 cells
+- 04:28 long/1p3d launch: 18 rates (9+ not yet done), timeout 97 min
+- 04:44 long/1p3d exit 0
+- 04:44 long/2p2d: all 18 runs already done, no launch
+- 04:44 long/3p1d: all 27 runs already done, no launch
+- 04:44 long/coloc launch: 18 rates (3+ not yet done), timeout 99 min
+- 04:47 long/coloc exit 0
+- 04:48 long round 2: 1p3d 1 cells, coloc 1 cells
+- 04:48 long/1p3d launch: 2 rates (2+ not yet done), timeout 13 min
+- 04:50 long/1p3d exit 0
+- 04:50 long/coloc launch: 2 rates (2+ not yet done), timeout 13 min
+- 04:51 long/coloc exit 0
+- 04:52 long round 3: all bracketed
+- 04:53 bracket26 round 1 (TPOT 26 ms): all bracketed
+- 05:00 OSL ≥ 450 pass 1 result: 1P3D@1136 (120 s) 7.32 vs 7.96, 1P3D@1280 (90 s) 7.24 vs 8.01; but 1P3D@1568 and coloc@1568 got only 60 s (5×lifetime < 60 → clamp), i.e. not longer — and 1P3D@1568 rose 5.68→6.31 because the extra rates resolved a cliff the 5.6→6.8 interpolation had undershot. Fix: LONG_FORCED_MIN_S=120 for every OSL ≥ 450 cell; recorded plans for 2P2D@1568 (90 s), 1P3D@1280 (90 s), 1P3D@1568 and coloc@1568 (60 s) raised to 120 s (12 runs). Earlier runs kept; 120 s runs supersede.
+- 05:00 long: 27 cells: 1p3d@320(210s), 1p3d@896(150s), 2p2d@576(180s), 2p2d@896(150s), 2p2d@1136(120s), 2p2d@1280(120s), 2p2d@1568(120s), 3p1d@320(300s), 3p1d@576(270s), 3p1d@896(240s), 3p1d@1136(180s), 3p1d@1280(180s), 3p1d@1568(120s), 3p1d@1648(90s), 3p1d@1728(90s), 3p1d@1840(60s), coloc@320(210s), coloc@576(180s), coloc@896(150s), coloc@1136(120s), coloc@1280(120s), 1p3d@576(180s), 2p2d@320(240s), 1p3d@1136(120s), 1p3d@1280(120s), 1p3d@1568(120s), coloc@1568(120s)
+- 05:00 long round 1: 1p3d 6 cells, 2p2d 6 cells, 3p1d 9 cells, coloc 6 cells
+- 05:00 long/1p3d launch: 18 rates (6+ not yet done), timeout 104 min
+- 05:13 long/1p3d exit 0
+- 05:13 long/2p2d launch: 18 rates (3+ not yet done), timeout 106 min
+- 05:20 long/2p2d exit 0
+- 05:20 long/3p1d: all 27 runs already done, no launch
+- 05:20 long/coloc launch: 18 rates (3+ not yet done), timeout 104 min
+- 05:27 long/coloc exit 0
+- 05:28 long round 2: 2p2d 1 cells, 1p3d 1 cells, coloc 1 cells
+- 05:28 long/2p2d launch: 2 rates (2+ not yet done), timeout 16 min
+- 05:29 long/2p2d exit 0
+- 05:29 long/1p3d launch: 2 rates (2+ not yet done), timeout 16 min
+- 05:31 long/1p3d exit 0
+- 05:31 long/coloc launch: 2 rates (2+ not yet done), timeout 16 min
+- 05:33 long/coloc exit 0
+- 05:33 long round 3: all bracketed
+- 05:34 bracket26 round 1 (TPOT 26 ms): coloc 1 cells
+- 05:34 bracket26/coloc launch: 2 rates (2+ not yet done), timeout 16 min
+- 05:39 bracket26/coloc exit 0
+- 05:40 bracket26 round 2 (TPOT 26 ms): all bracketed
+- 05:46 OSL ≥ 450 done: all such cells now ≥ 120 s (1P3D@1280 7.25, @1568 5.76; 2P2D@1568 9.98; coloc@1568 12.16 at 97.2 ms). 1P3D peak stays ISL 1136 but η 0.78 (ambiguous with ISL 896, 0.76). 364 runs; all cells bracketed at both SLOs. results.md and summary.md updated.
+- 17:57 new figure latency_pareto (p90 TPOT vs p90 TTFT; color = workload, marker = config; all 4 configs at the workload's lowest goodput, p90s interpolated; hollow = common rate below the config's lowest tested rate → its lowest run used, an upper bound). Both sets.
+- 18:12 PARETO (user request): stage 'pareto' (in 'all'): per workload, common rate = lowest goodput of the 4 configs at 97.2 ms and at 26 ms; every config whose lowest tested rate is above it gets one run there (floored to 0.01 rps, cell's run length, no ladder stop) so latency_pareto has no upper-bound points. Plan recorded in plans/pareto_rates.json. 55 runs (34 for 97.2, 21 more for 26 ms), est. ~2 h 50 min.
+- 18:14 pareto: 38 runs at common rates: 1p3d 7, 2p2d 13, coloc 13, 3p1d 5
+- 18:14 pareto/1p3d launch: 12 rates (12+ not yet done), timeout 70 min
