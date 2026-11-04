@@ -24,6 +24,7 @@ WL = HERE / "workloads.json"
 REFIT = HERE / "workloads_refit.json"
 DRY = False
 sys.path.insert(0, str(HERE))
+sys.path.insert(1, str(ROOT))  # constants.py etc. when run without PYTHONPATH
 from model import BRACKET_TPOT_SLOS_MS, EXTRA_ISLS, EXTRA_PREFILL_LENS  # noqa: E402
 
 
@@ -324,6 +325,42 @@ def pareto_plan():
     return plans
 
 
+FIXED_STAGE = "fixed_rate"
+FIXED_RATE = 5.0          # rps, the same for every workload and config
+FIXED_RUN_MIN_FRAC = 0.9  # run a cell if its 97.2 ms goodput >= this x FIXED_RATE (borderline cells measured)
+
+
+def fixed_rate_plan():
+    """One run per (config, workload) at FIXED_RATE, at the cell's run length (its longest runs), unless
+    the cell's 97.2 ms goodput is clearly below the rate (< FIXED_RUN_MIN_FRAC x): those are overloaded
+    and dropped from the figure without a run. Cells recorded in plans/fixed_rate_cells.json and reused."""
+    path = HERE / "plans" / "fixed_rate_cells.json"
+    if path.exists():
+        cells = json.loads(path.read_text())
+    else:
+        import analyze
+        wl = json.loads(WL.read_text())
+        rows = analyze.load_runs()
+        g97 = {(t["layout"], t["isl"]): t for t in analyze.goodput_table(rows, wl)}
+        g26 = {(t["layout"], t["isl"]): t
+               for t in analyze.goodput_table(analyze.load_runs(tpot_slo=0.026), wl)}
+        cells = [dict(layout=lay, isl=isl, rate=FIXED_RATE, run_seconds=t["run_seconds"],
+                      goodput_97_rps=round(t["goodput_rps"], 3),
+                      goodput_26_rps=round(g26[(lay, isl)]["goodput_rps"], 3),
+                      run=t["goodput_rps"] >= FIXED_RUN_MIN_FRAC * FIXED_RATE)
+                 for (lay, isl), t in sorted(g97.items(), key=lambda kv: (kv[0][1], kv[0][0]))]
+        if not DRY:
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(json.dumps(cells, indent=2) + "\n")
+    plans = {}
+    for c in cells:
+        if c["run"]:
+            plans.setdefault(c["layout"], []).append(
+                dict(trace=str(HERE / f"traces/s2048_i{c['isl']}.jsonl"), rates=[c["rate"]],
+                     run_seconds=c["run_seconds"]))
+    return cells, plans
+
+
 def run_all():
     """Every stage in order. Each one skips results that already match, so a rerun only does new work."""
     refit = ["--workloads", str(REFIT)]
@@ -336,7 +373,7 @@ def run_all():
               "--layouts", *SPLITS, "coloc", *refit],
              ["refine", "--name", "refine_extend2", "--isls", *map(str, EXTRA_ISLS["extend"]),
               "--layouts", *SPLITS, "coloc", "--below", "0.25", "0.3", "--above", "2.5", "3.0", *refit],
-             ["confirm"], ["bracket"], ["long"], ["pareto"], ["analyze"]]
+             ["confirm"], ["bracket"], ["long"], ["pareto"], ["analyze"], ["fixed_rate"]]
     for step in steps:
         log(f"all: stage.py {' '.join(step)}")
         subprocess.run([PY, __file__, *step, "--fg", *(["--dry"] if DRY else [])], cwd=ROOT, env=env(),
@@ -348,7 +385,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("stage", choices=["all", "calibrate", "predict", "smoke", "core", "calibrate_extra",
                                       "refit", "edge", "extend", "refine", "confirm", "coloc",
-                                      "bracket", "long", "pareto", "analyze"])
+                                      "bracket", "long", "pareto", "fixed_rate", "analyze"])
     ap.add_argument("--fg", action="store_true", help="run in the foreground")
     ap.add_argument("--dry", action="store_true",
                     help="print what each stage would run; no GPU work, no files written "
@@ -367,7 +404,7 @@ def main():
     if DRY:
         args.fg = True
     if args.stage in ("all", "smoke", "core", "edge", "extend", "refine", "confirm", "coloc", "calibrate",
-                      "calibrate_extra", "bracket", "long", "pareto") and not args.fg:
+                      "calibrate_extra", "bracket", "long", "pareto", "fixed_rate") and not args.fg:
         logf = HERE / "raw" / f"{args.name or args.stage}{args.suffix}.log"
         logf.parent.mkdir(exist_ok=True)
         cmd = [PY, __file__, *sys.argv[1:], "--fg"]
@@ -510,6 +547,16 @@ def main():
             + ", ".join(f"{lay} {len(e)}" for lay, e in plans.items()))
         for lay, entries in plans.items():
             launch(PARETO_STAGE, lay, entries, suffix=args.suffix, ladder_stop=False)
+    elif args.stage == "fixed_rate":
+        cells, plans = fixed_rate_plan()
+        log(f"fixed_rate: {FIXED_RATE:g} rps, {sum(len(e) for e in plans.values())} runs "
+            f"({sum(not c['run'] for c in cells)} cells skipped: 97.2 ms goodput < "
+            f"{FIXED_RUN_MIN_FRAC * FIXED_RATE:g} rps): " + ", ".join(f"{lay} {len(e)}" for lay, e in plans.items()))
+        for lay in ["coloc", *SPLITS]:
+            if lay in plans:
+                launch(FIXED_STAGE, lay, plans[lay], suffix=args.suffix, ladder_stop=False)
+        if not DRY:
+            subprocess.run([PY, str(HERE / "fixed_rate.py")], cwd=HERE, check=True, env=env())
     elif args.stage == "analyze":
         if DRY:
             print("DRY analyze: skipped (uses the analyze outputs already on disk)")

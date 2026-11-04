@@ -12,6 +12,8 @@ LAYOUTS = ["1p3d", "2p2d", "3p1d", "coloc"]
 COLORS = {"coloc": "#264653", "1p3d": "#2a9d8f", "2p2d": "#e9a33b", "3p1d": "#c75c48"}
 LABELS = {"coloc": "4 colocated", "1p3d": "1P / 3D", "2p2d": "2P / 2D", "3p1d": "3P / 1D"}
 S = 2048
+# Not part of any goodput cell: smoke (gate runs) and fixed_rate (one-rate latency view, fixed_rate.py).
+EXCLUDED_STAGES = ("smoke", "fixed_rate")
 
 
 def pct(xs, p):
@@ -128,7 +130,7 @@ def crossing(points):
 
 
 def cells(rows, seed=1234, max_run_seconds=None):
-    """Latest version of each (layout, isl, rate) at one seed (smoke excluded), grouped by (layout, isl).
+    """Latest version of each (layout, isl, rate) at one seed (smoke and fixed_rate excluded), grouped by (layout, isl).
 
     Within a cell only its longest runs count: the 'long' reruns (and any later runs at that length)
     supersede the 60 s runs, which never reach steady state for decode-bound cells.
@@ -136,13 +138,13 @@ def cells(rows, seed=1234, max_run_seconds=None):
     """
     longest = {}
     for r in rows:
-        if r["seed"] == seed and r["stage"] != "smoke" and (max_run_seconds is None
+        if r["seed"] == seed and r["stage"] not in EXCLUDED_STAGES and (max_run_seconds is None
                                                              or r["run_seconds"] <= max_run_seconds):
             k = (r["layout"], r["isl"])
             longest[k] = max(longest.get(k, 0), r["run_seconds"])
     latest = {}
     for r in rows:
-        if r["seed"] != seed or r["stage"] == "smoke":
+        if r["seed"] != seed or r["stage"] in EXCLUDED_STAGES:
             continue
         if r["run_seconds"] != longest.get((r["layout"], r["isl"])):
             continue

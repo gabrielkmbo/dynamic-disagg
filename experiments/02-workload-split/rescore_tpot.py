@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE / "tpot_rescore"
 
 
-def load(stages_skip=("smoke",)):
+def load(stages_skip=("smoke", "fixed_rate")):
     """Per run: layout, isl, rate, seed, n_planned, and (ttft, tpot, ttft_slo) for completed requests."""
     runs = []
     for path in sorted((HERE / "raw").glob("*/*.jsonl")):

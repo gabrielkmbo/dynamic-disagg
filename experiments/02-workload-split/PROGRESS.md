@@ -234,3 +234,28 @@ Start: 2026-11-02 03:41 UTC. Hard stop for new GPU work: 12:41 UTC. Budget end: 
 - 18:12 PARETO (user request): stage 'pareto' (in 'all'): per workload, common rate = lowest goodput of the 4 configs at 97.2 ms and at 26 ms; every config whose lowest tested rate is above it gets one run there (floored to 0.01 rps, cell's run length, no ladder stop) so latency_pareto has no upper-bound points. Plan recorded in plans/pareto_rates.json. 55 runs (34 for 97.2, 21 more for 26 ms), est. ~2 h 50 min.
 - 18:14 pareto: 38 runs at common rates: 1p3d 7, 2p2d 13, coloc 13, 3p1d 5
 - 18:14 pareto/1p3d launch: 12 rates (12+ not yet done), timeout 70 min
+- 18:47 pareto/1p3d exit 0
+- 18:47 pareto/2p2d launch: 20 rates (20+ not yet done), timeout 93 min
+- 19:30 pareto/2p2d exit 0
+- 19:30 pareto/coloc launch: 18 rates (18+ not yet done), timeout 84 min
+- 20:08 pareto/coloc exit 0
+- 20:08 pareto/3p1d launch: 5 rates (5+ not yet done), timeout 20 min
+- 20:14 pareto/3p1d exit 0
+- 20:24 pareto done: 55 runs (18:00–20:14). latency_pareto (both sets) now has 0 upper-bound points; goodput at 97.2 and 26 ms unchanged with vs without the pareto runs (checked). Total runs 419.
+- 21:25 new figure latency_pareto_rates (companion: common rate per workload, latency_pareto coloring, marker = config that sets it, faint = all configs' goodput), both sets; built by analyze.py.
+- 21:33 new figures latency_pareto_best + latency_pareto_best_rates (common rate = HIGHEST goodput of the 4 configs), both sets. 38/52 (97.2 ms) and 24/52 (26 ms) points are lower bounds (rate above the config's highest tested rate); others interpolate toward overloaded/early-stopped runs. Not fixable by more runs: above a config's capacity its latency grows with run time, so it has no steady-state value.
+- 21:51 removed latency_pareto_best* (user request); replaced by latency_pareto_coloc + latency_pareto_coloc_rates (common rate = colocated goodput per workload), both sets. At 97.2 ms colocated has the best goodput everywhere, so that version equals the removed one.
+- 22:02 latency_pareto fix (user catch): the Pareto front now only includes configs that serve the load within the SLO (goodput >= common rate) and are measured, not bounds; others drawn hollow as excluded. Affects latency_pareto_coloc; the worst-goodput latency_pareto is unchanged (all configs pass there).
+- 22:19 latency_pareto*: common rate now = highest PASSING tested rate (last_pass_rate), not interpolated goodput (user request) — removes interpolation across the pass/fail cliff (coloc ISL 320 @26 ms had p90 TTFT ~740 ms from a line toward a 4.1 s collapse). Side effect: worst-rate plots now below the earlier pareto runs → 14 (97.2, ≤2% off) / 36 (26 ms, median 7%, max 13%) passing points use a run slightly above the rate; coloc plots have none. Pending user choice: tolerance vs ~50 new runs.
+- 22:27 reverted (user request): latency_pareto* common rate back to interpolated goodput. Pareto-front exclusion of configs that fail the SLO is kept. All figures regenerated.
+- 23:02 fixed_rate: 5 rps, 42 runs (10 cells skipped: 97.2 ms goodput < 4.5 rps): 1p3d 10, coloc 13, 2p2d 11, 3p1d 8
+- 23:02 fixed_rate/coloc launch: 13 rates (13+ not yet done), timeout 57 min
+- 23:27 fixed_rate/coloc exit 0
+- 23:27 fixed_rate/1p3d launch: 10 rates (10+ not yet done), timeout 50 min
+- 23:48 fixed_rate/1p3d exit 0
+- 23:48 fixed_rate/2p2d launch: 11 rates (11+ not yet done), timeout 43 min
+- 00:05 fixed_rate/2p2d exit 0
+- 00:05 fixed_rate/3p1d launch: 8 rates (8+ not yet done), timeout 30 min
+- 00:16 fixed_rate/3p1d exit 0
+- 23:00 FIXED RATE (user request): stage 'fixed_rate' (in 'all', after analyze): every (config, workload) at one rate, 5 rps, at the cell's run length; cells with 97.2 ms goodput < 0.9×5 rps not run (10). Classification by the 5 rps run itself (fixed_rate.py → fixed_rate/): omitted if it misses the 97.2 ms SLO (overloaded), filled if it meets 26 ms, hollow otherwise. fixed_rate runs excluded from goodput cells (analyze.EXCLUDED_STAGES, rescore_tpot.load). stage.py adds the repo root to sys.path (runs without PYTHONPATH). 42 runs.
+- 00:16 fixed_rate done: 42 runs, 0 missing; 37 filled, 3 hollow (2P2D@1136, 3P1D@1568/1648), 12 omitted. Colocated meets 26 ms at all 13. 1P3D@1728/1840/1888 pass at exactly 90.0% (same 30 burst requests fail in each; stable). fixed_rate/README.md has the table.

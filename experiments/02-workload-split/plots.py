@@ -294,12 +294,24 @@ def _interp_at(runs, rate, key):
     for (x0, y0), (x1, y1) in zip(zip(xs, ys), zip(xs[1:], ys[1:])):
         if x0 <= rate <= x1:
             return y0 + (y1 - y0) * (rate - x0) / (x1 - x0), False
-    return ys[-1], False
+    return ys[-1], rate > xs[-1] * 1.001  # above the highest tested rate: a lower bound
 
 
-def latency_pareto(rows, table, name="latency_pareto"):
+def _common_rate(good, isl, lays, pick):
+    """pick = min / max over the configs' goodputs, or a layout name to use that config's goodput."""
+    return good[(pick, isl)] if isinstance(pick, str) else pick(good[(lay, isl)] for lay in lays)
+
+
+def _pick_label(pick):
+    return ("lowest goodput of its 4 configs" if pick is min else
+            "highest goodput of its 4 configs" if pick is max else f"goodput of {LABELS[pick]}")
+
+
+def latency_pareto(rows, table, name="latency_pareto", pick=min):
     """p90 TPOT (x) vs p90 TTFT (y) per workload (color) and config (marker), all at a common rate:
-    the lowest goodput of the 4 configs at that workload. Each workload's Pareto front is drawn."""
+    the lowest (pick=min) or highest (pick=max) goodput of the 4 configs at that workload.
+    Each workload's Pareto front is drawn. Hollow = the common rate is outside the config's tested
+    rates, so its nearest run is used: an upper bound below the range, a lower bound above it."""
     from matplotlib.colors import LogNorm
     from matplotlib.lines import Line2D
     grouped = cells(rows)
@@ -309,12 +321,12 @@ def latency_pareto(rows, table, name="latency_pareto"):
     norm = LogNorm(min(rho.values()), max(rho.values()))
     cmap = plt.get_cmap("viridis")
     fig, ax = plt.subplots(figsize=(8.6, 6.4), layout="constrained")
-    any_clamped = False
+    any_clamped = any_fail = False
     for isl in isls:
         lays = [lay for lay in CONFIG_MARKER if (lay, isl) in good and (lay, isl) in grouped]
         if len(lays) < 2:
             continue
-        rate = min(good[(lay, isl)] for lay in lays)
+        rate = _common_rate(good, isl, lays, pick)
         c = cmap(norm(rho[isl]))
         pts = []
         for lay in lays:
@@ -322,20 +334,28 @@ def latency_pareto(rows, table, name="latency_pareto"):
             tpot, c1 = _interp_at(runs, rate, "tpot_p90_ms")
             ttft, c2 = _interp_at(runs, rate, "ttft_p90_ms")
             pts.append((tpot, ttft, lay, c1 or c2))
-        front = sorted((p for p in pts if not any(q[0] <= p[0] and q[1] <= p[1] and q[:2] != p[:2] for q in pts)),
+        # Only configs that serve this load within the SLO (goodput >= rate) and are measured
+        # (not a bound) can be on the front; the rest are drawn as excluded.
+        ok = [p for p in pts if good[(p[2], isl)] >= rate * 0.999 and not p[3]]
+        front = sorted((p for p in ok if not any(q[0] <= p[0] and q[1] <= p[1] and q[:2] != p[:2] for q in ok)),
                        key=lambda p: p[0])
         ax.plot([p[0] for p in front], [p[1] for p in front], "-", color=c, lw=1.4, alpha=0.85, zorder=2)
         for tpot, ttft, lay, clamped in pts:
             any_clamped |= clamped
+            fails = good[(lay, isl)] < rate * 0.999
+            any_fail |= fails and not clamped
             on_front = any(f[2] == lay for f in front)
-            ax.plot(tpot, ttft, CONFIG_MARKER[lay], ms=7 if on_front else 6, color=c,
-                    mfc=c if not clamped else "white", mec=c if clamped else ("0.15" if on_front else "white"),
-                    mew=1.0, alpha=1 if on_front else 0.55, zorder=3)
+            if fails or clamped:  # cannot serve this load within the SLO: excluded from the front
+                ax.plot(tpot, ttft, CONFIG_MARKER[lay], ms=6, color=c, mfc="white", mec=c, mew=1.0,
+                        alpha=0.45 if clamped else 0.7, ls="none", zorder=2)
+                continue
+            ax.plot(tpot, ttft, CONFIG_MARKER[lay], ms=7 if on_front else 6, color=c, mfc=c,
+                    mec="0.15" if on_front else "white", mew=1.0, alpha=1 if on_front else 0.55, zorder=3)
     from matplotlib.ticker import FixedLocator, NullFormatter
     ax.set_xscale("log")
     ax.set_yscale("log")
     ax.xaxis.set_major_locator(FixedLocator([10, 15, 20, 25, 30, 40, 50, 60, 80]))
-    ax.yaxis.set_major_locator(FixedLocator([30, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 1500]))
+    ax.yaxis.set_major_locator(FixedLocator([30, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 5000]))
     for a in (ax.xaxis, ax.yaxis):
         a.set_major_formatter(lambda v, _: f"{v:g}")
         a.set_minor_formatter(NullFormatter())
@@ -347,9 +367,9 @@ def latency_pareto(rows, table, name="latency_pareto"):
     handles.append(Line2D([], [], color="0.35", lw=1.4, label="Pareto front (per workload)"))
     handles.append(Line2D([], [], marker="o", ls="none", color="0.35", mfc="0.35", mec="0.15", ms=7,
                           label="on the front (dark edge; others faded)"))
-    if any_clamped:
+    if any_clamped or any_fail:
         handles.append(Line2D([], [], marker="o", ls="none", color="0.35", mfc="white", ms=7,
-                              label="rate below lowest tested (upper bound)"))
+                              label="fails SLO at this load (excluded)"))
     fig.legend(handles=handles, frameon=False, fontsize=8, loc="outside lower center", ncol=4)
     cb = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=ax, pad=0.02)
     cb.set_label("workload: ρ (refit); ISL / OSL on ticks")
@@ -357,7 +377,44 @@ def latency_pareto(rows, table, name="latency_pareto"):
     cb.set_ticklabels([f"{i}/{S - i}" for i in isls], fontsize=6)
     cb.ax.minorticks_off()
     cb.outline.set_visible(False)
-    ax.set_title("Latency at equal load: each workload at the lowest goodput of its 4 configs", fontsize=10)
+    ax.set_title(f"Latency at equal load: each workload at the {_pick_label(pick)}", fontsize=10)
+    save(fig, name)
+
+
+def latency_pareto_rates(table, name="latency_pareto_rates", pick=min):
+    """Companion to latency_pareto: the common rate used per workload (lowest or highest goodput of
+    the 4 configs), colored like latency_pareto; marker = config that sets it. Faint: every config's goodput."""
+    from matplotlib.colors import LogNorm
+    from matplotlib.lines import Line2D
+    good = {(t["layout"], t["isl"]): t["goodput_rps"] for t in table}
+    isls = sorted({t["isl"] for t in table})
+    rho = {t["isl"]: t.get("rho_refit", t["rho"]) for t in table}
+    norm = LogNorm(min(rho.values()), max(rho.values()))
+    cmap = plt.get_cmap("viridis")
+    fig, ax = plt.subplots(figsize=(8.6, 4.8), layout="constrained")
+    xs, ys = [], []
+    for x, isl in enumerate(isls):
+        lays = [lay for lay in CONFIG_MARKER if (lay, isl) in good]
+        for lay in lays:
+            ax.plot(x, good[(lay, isl)], CONFIG_MARKER[lay], ms=5, color="0.6", alpha=0.6, zorder=1)
+        lim = pick if isinstance(pick, str) else pick(lays, key=lambda lay: good[(lay, isl)])
+        xs.append(x)
+        ys.append(good[(lim, isl)])
+        ax.plot(x, ys[-1], CONFIG_MARKER[lim], ms=9, color=cmap(norm(rho[isl])), mec="0.15", mew=1.0, zorder=3)
+        ax.annotate(f"{ys[-1]:.2f}", (x, ys[-1]), xytext=(0, -13 if pick is min else 9), textcoords="offset points", ha="center",
+                    fontsize=7, color="0.25")
+    ax.plot(xs, ys, "-", color="0.55", lw=1, zorder=2)
+    ax.set_xticks(range(len(isls)), [f"{i}/{S - i}" for i in isls], rotation=45, ha="right", fontsize=8)
+    ax.set_xlabel("workload ISL / OSL (decode-heavy → prefill-heavy)")
+    ax.set_ylabel("rate (rps)")
+    ax.set_ylim(0, None)
+    ax.grid(alpha=0.15, axis="y")
+    handles = [Line2D([], [], marker=m, ls="none", color="0.35", mec="0.15", ms=8,
+                      label=f"common rate, set by {LABELS[lay]}") for lay, m in CONFIG_MARKER.items()]
+    handles.append(Line2D([], [], marker="o", ls="none", color="0.6", alpha=0.6, ms=5,
+                          label="each config's own goodput (shape = config)"))
+    ax.legend(handles=handles, frameon=False, fontsize=8, loc="upper left")
+    ax.set_title(f"Rate used in {name.replace('_rates', '')}: {_pick_label(pick)}, per workload", fontsize=10)
     save(fig, name)
 
 
@@ -365,6 +422,9 @@ def make_all(rows, table, workloads, xkey="rho"):
     layouts = [lay for lay in ["1p3d", "2p2d", "3p1d", "coloc"] if any(t["layout"] == lay for t in table)]
     goodput_isl_osl(table, layouts)
     latency_pareto(rows, table)
+    latency_pareto_rates(table)
+    latency_pareto(rows, table, "latency_pareto_coloc", pick="coloc")
+    latency_pareto_rates(table, "latency_pareto_coloc_rates", pick="coloc")
     goodput_abs_causes(table, layouts)
     goodput_abs_causes(table, layouts, "goodput_abs_causes_logx", logx=True)
     goodput_abs_causes_logosl(table, layouts)
