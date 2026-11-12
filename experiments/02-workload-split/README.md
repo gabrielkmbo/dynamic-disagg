@@ -43,6 +43,13 @@ the run log is in [PROGRESS.md](PROGRESS.md).
     interpolation between the last passing and the first failing rate, or
     `≥`/`<` when the crossing isn't bracketed.
   - Busy fractions are measured over the arrival window after the first 10 s.
+  - **Analytic MFU/MBU (`mfu_mbu.py`):** no hardware counters were recorded. Each prefill call and
+    decode step is charged its model FLOPs and minimum HBM bytes (Qwen3-8B shape, `roofline.py`) and divided
+    by A100 peak (312 TFLOP/s, 1.555 TB/s) × GPUs × wall time, over the same window. Reported per pool
+    (prefill GPUs, decode GPUs, all 4; colocated: each phase's share of the 4), both time-averaged and per
+    busy second. Columns `mfu_*`, `mbu_*`, `busy_*` in `serving.csv`, `top_pass_mfu_*`/`top_pass_mbu_*` in
+    `goodput.csv`, long format in `mfu_mbu.csv`, figures `mfu_mbu.png` (time-averaged) and `mfu_mbu_busy.png` (in-call), plus the pools' busy fractions in `busy.png`. `utilization_isl.png` is `utilization.png` on the same ISL axis. See the docstring and `results.md`
+    for what it does not count.
 
 ## Reproduce
 
@@ -74,7 +81,7 @@ already matches its config, and it skips a whole torchrun launch when nothing is
 | `confirm` | 2P2D core peak ± 1 workload, seeds 2345/3456, 120 s runs (chosen from core runs only) |
 | `bracket` | brackets every cell re-scored at `model.BRACKET_TPOT_SLOS_MS` (26 ms), at the cell's own run length |
 | `long` | reruns decode-bound cells whose 60 s runs never reach steady state, at 60–300 s (cells chosen from the 60 s data; `plans/long_cells.json`) |
-| `analyze` | `serving.csv`, `goodput.csv`, `peaks.csv`, figures |
+| `analyze` | `serving.csv`, `goodput.csv`, `peaks.csv`, `mfu_mbu.csv`, figures |
 
 To add more workloads, append ISLs to `EXTRA_ISLS` in `model.py`, for example as a new key with a
 matching stage added to `stage.py`. If any are outside [512, 2000], add their lengths to
@@ -94,6 +101,9 @@ Smoke runs are excluded from goodput.
 GPU stages detach and log to `raw/<stage>.log`, plus one log per layout launch.
 Plans are written to `plans/`, and raw runs go to `raw/<stage>/<layout>_i<ISL>_r<rate>[_s<seed>][_vN].jsonl`.
 PROGRESS.md records each §7 correction and why it was made.
+
+`python $E/mfu_mbu.py` prints `mfu_mbu.csv` as a table. `roofline.py` reads the model shape from the HF cache
+and falls back to `qwen3_8b_config.json` (the same shape fields) on machines without it.
 
 ### Post-hoc TPOT re-scoring
 

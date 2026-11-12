@@ -8,7 +8,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from analyze import COLORS, LABELS, SPLITS, S, cells, crossing
+from analyze import COLORS, LABELS, SPLITS, S, cells, crossing, fail_cause, write_csv
 
 HERE = Path(__file__).resolve().parent
 plt.rcParams.update({"font.size": 10, "axes.spines.top": False, "axes.spines.right": False})
@@ -418,6 +418,196 @@ def latency_pareto_rates(table, name="latency_pareto_rates", pick=min):
     save(fig, name)
 
 
+def _pass_completed(r, slo):
+    """% of *completed* requests meeting `slo` ("ttft" / "tpot"). {slo}_pass_pct is over planned
+    requests, so in an early-stopped run the never-dispatched requests would count as failing both
+    SLOs; this attributes the failure only to the SLO the completed requests actually miss."""
+    return r[f"{slo}_pass_pct"] * r["n"] / r["completed"] if r["completed"] else 0.0
+
+
+def _latency_at_fail(rows, layouts, fail, val, name, yticks):
+    """p90 `val` latency at the rate where `fail` attainment crosses 90%, per (workload, config).
+
+    fail, val in {"ttft", "tpot"}. The crossing is interpolated the same way `crossing` interpolates
+    goodput, applied to the {fail} pass rate among completed requests (_pass_completed); p90 {val} is then linearly interpolated at that rate.
+    The bar spans p90 {val} of the last {fail}-passing run and the first {fail}-failing run. Hollow =
+    {fail} never failed in the tested range, so the point is the highest tested rate (a lower bound
+    on the failure rate). Marker shape = what fails first at the cell's first jointly failing rate
+    (as in goodput_abs_causes)."""
+    from matplotlib.lines import Line2D
+    from matplotlib.ticker import FixedLocator, NullFormatter
+    F, V = fail.upper(), val.upper()
+    grouped = cells(rows)
+    isls = sorted({isl for (_, isl) in grouped})
+    fig, (ax, axr) = plt.subplots(2, 1, figsize=(10, 7.4), sharex=True, layout="constrained",
+                                  gridspec_kw={"height_ratios": [2.2, 1]})
+    slo = {}
+    out = []
+    for lay in layouts:
+        c = COLORS[lay]
+        xs, ys, rs = [], [], []
+        for x, isl in enumerate(isls):
+            runs = grouped.get((lay, isl))
+            if not runs:
+                continue
+            slo[isl] = runs[0][f"{val}_slo_ms"]
+            rate, kind = crossing([(r["rate"], _pass_completed(r, fail)) for r in runs])
+            if kind == "missing":
+                continue
+            y, _ = _interp_at(runs, rate, f"{val}_p90_ms")
+            first = next((r for r in runs if _pass_completed(r, fail) < 90), None)
+            ok = [r for r in runs if _pass_completed(r, fail) >= 90 and (first is None or r["rate"] < first["rate"])]
+            lo = ok[-1][f"{val}_p90_ms"] if ok else None
+            hi = first[f"{val}_p90_ms"] if first else None
+            measured = kind == "~"
+            cause = fail_cause(next((r for r in runs if r["attainment_pct"] < 90), None))["fail_cause"]
+            mk = CAUSE_MARKER.get(cause, "s")
+            style = dict(color=c, mfc=c if measured else "white", mec="white" if measured else c, mew=1.2, zorder=3)
+            if lo is not None and hi is not None:
+                ax.vlines(x, min(lo, hi), max(lo, hi), color=c, lw=1.2, alpha=0.45, zorder=1)
+                for v in (lo, hi):
+                    ax.plot(x, v, "_", color=c, ms=5, mew=1.2, alpha=0.6, zorder=1)
+            ax.plot(x, y, mk, ms=7, **style)
+            axr.plot(x, rate, mk, ms=6, **style)
+            xs.append(x)
+            ys.append(y)
+            rs.append(rate)
+            out.append({"layout": lay, "isl": isl, "osl": S - isl, f"{fail}_fail_rate": rate, "kind": kind,
+                        f"{val}_p90_ms": y, f"{val}_p90_last_{fail}_pass_ms": lo,
+                        f"{val}_p90_first_{fail}_fail_ms": hi, f"{val}_slo_ms": slo[isl], "fail_cause": cause})
+        ax.plot(xs, ys, "-", color=c, lw=0.8, alpha=0.35, zorder=2)
+        axr.plot(xs, rs, "-", color=c, lw=0.8, alpha=0.35, zorder=2)
+    for x, isl in enumerate(isls):
+        ax.hlines(slo[isl], x - 0.45, x + 0.45, color="0.25", ls="--", lw=1, zorder=2)
+    ax.set_yscale("log")
+    ax.yaxis.set_major_locator(FixedLocator(yticks))
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
+    ax.yaxis.set_minor_formatter(NullFormatter())
+    ax.set_ylabel(f"p90 {V} (ms)")
+    ax.grid(alpha=0.15, axis="y", which="major")
+    ax.set_title(f"p90 {V} at the rate where {F} attainment (of completed requests) drops below 90%", fontsize=10)
+    axr.set_ylabel(f"{F}-failure rate (rps)")
+    axr.set_ylim(0, None)
+    axr.grid(alpha=0.15, axis="y")
+    axr.set_xticks(range(len(isls)), [f"{i}/{S - i}" for i in isls], rotation=45, ha="right", fontsize=8)
+    axr.set_xlabel("workload ISL / OSL (decode-heavy → prefill-heavy)")
+    handles = [Line2D([], [], marker="s", ls="none", color=COLORS[lay], ms=7, label=LABELS[lay])
+               for lay in layouts]
+    handles += [Line2D([], [], marker=mk, ls="none", color="0.35", mec="white", ms=7, label=f"fails {cause} first")
+                for cause, mk in CAUSE_MARKER.items()]
+    handles += [Line2D([], [], color="0.25", ls="--", lw=1, label=f"{V} SLO"),
+                Line2D([], [], color="0.5", lw=1.2, alpha=0.6,
+                       label=f"p90 {V}: last {F}-pass run → first {F}-fail run"),
+                Line2D([], [], marker="o", ls="none", color="0.35", mfc="white", ms=7,
+                       label=f"{F} never failed: highest tested rate (lower bound)")]
+    fig.legend(handles=handles, frameon=False, fontsize=8, loc="outside lower center", ncol=4)
+    save(fig, name)
+    write_csv(OUT / f"{name}.csv", out)
+    return out
+
+
+def ttft_at_tpot_fail(rows, layouts, name="ttft_at_tpot_fail"):
+    return _latency_at_fail(rows, layouts, "tpot", "ttft", name,
+                            [30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000])
+
+
+def tpot_at_ttft_fail(rows, layouts, name="tpot_at_ttft_fail"):
+    return _latency_at_fail(rows, layouts, "ttft", "tpot", name,
+                            [10, 15, 20, 25, 30, 40, 50, 60, 80, 100, 150, 200])
+
+
+def mfu_mbu_fig(cells, layouts, name="mfu_mbu", busy=False):
+    """Analytic MFU / MBU per pool at each cell's highest passing rate (mfu_mbu.py).
+    busy=True plots the in-call versions (work / busy time) instead of time-averaged ones."""
+    sfx = "_busy" if busy else ""
+    series = [("prefill", "#3d5a80", "o", "prefill GPUs"), ("decode", "#c75c48", "s", "decode GPUs"),
+              ("all", "0.25", "^", "all 4 GPUs")]
+    fig, axes = plt.subplots(2, len(layouts), figsize=(3.4 * len(layouts), 5.8), layout="constrained",
+                             sharex=True, sharey="row", squeeze=False)
+    for j, lay in enumerate(layouts):
+        for i, metric in enumerate(["mfu", "mbu"]):
+            ax = axes[i][j]
+            for pool, col, mk, lab in series:
+                pts = sorted((r for r in cells if r["layout"] == lay and r["pool"] == pool),
+                             key=lambda r: r["isl"])
+                share = lay == "coloc" and pool != "all"
+                ax.plot([r["isl"] for r in pts], [100 * r[metric + sfx] for r in pts], marker=mk, ms=4, lw=1.3,
+                        color=col, ls="--" if share else "-",
+                        label=f"{pool} share of 4 GPUs" if share else lab)
+            ax.set_ylim(0, 100)
+            ax.grid(alpha=0.15)
+            if i == 0:
+                ax.set_title(LABELS[lay] + " at highest passing rate", fontsize=9)
+            else:
+                ax.set_xlabel("ISL (tokens)  [OSL = 2048 − ISL]")
+            if j == 0:
+                ax.set_ylabel(("MFU" if metric == "mfu" else "MBU")
+                              + (" (% of peak, while busy)" if busy else " (% of peak, time-avg)"))
+        axes[0][j].legend(frameon=False, fontsize=7)
+    fig.suptitle("Model FLOPs / bandwidth utilization (analytic, "
+                 + ("in-call: work / busy time" if busy else "time-averaged over the window") + ")", fontsize=10)
+    save(fig, name)
+
+
+def busy_fig(cells, layouts, name="busy"):
+    """Busy fraction per pool at each cell's highest passing rate (same cells as mfu_mbu_fig)."""
+    series = [("prefill", "#3d5a80", "o", "prefill GPUs"), ("decode", "#c75c48", "s", "decode GPUs"),
+              ("all", "0.25", "^", "all 4 GPUs")]
+    fig, axes = plt.subplots(1, len(layouts), figsize=(3.4 * len(layouts), 3.3), layout="constrained",
+                             sharex=True, sharey=True, squeeze=False)
+    for ax, lay in zip(axes[0], layouts):
+        for pool, col, mk, lab in series:
+            pts = sorted((r for r in cells if r["layout"] == lay and r["pool"] == pool), key=lambda r: r["isl"])
+            share = lay == "coloc" and pool != "all"
+            ax.plot([r["isl"] for r in pts], [100 * r["busy"] for r in pts], marker=mk, ms=4, lw=1.3,
+                    color=col, ls="--" if share else "-", label=f"{pool} share of 4 GPUs" if share else lab)
+        ax.set_ylim(0, 105)
+        ax.grid(alpha=0.15)
+        ax.set_title(LABELS[lay] + " at highest passing rate", fontsize=9)
+        ax.set_xlabel("ISL (tokens)  [OSL = 2048 − ISL]")
+        ax.legend(frameon=False, fontsize=7)
+    axes[0][0].set_ylabel("busy fraction (% of wall time)")
+    fig.suptitle("Time inside prefill / decode calls (busy-time meters, same window as mfu_mbu)", fontsize=10)
+    save(fig, name)
+
+
+def utilization_fig(table, layouts, xkey, name="utilization", isl_axis=False):
+    """Prefill busy fraction and decode mean batch / 64 at each cell's highest passing rate.
+    isl_axis=True puts ISL on a linear x axis (as in mfu_mbu.png); the dashed line is then the ISL
+    where the split's ρ (xkey) crosses ρ* = nP/nD, interpolated in log ρ."""
+    fig, axes = plt.subplots(1, len(layouts), figsize=((3.4 if isl_axis else 3.6) * len(layouts), 3.5),
+                             layout="constrained", sharey=True, sharex=True, squeeze=False)
+    for ax, lay in zip(axes[0], layouts):
+        pts = sorted((t for t in table if t["layout"] == lay and t["top_pass_prefill_busy"] is not None),
+                     key=lambda t: t["isl"] if isl_axis else t[xkey])
+        x = [t["isl"] if isl_axis else t[xkey] for t in pts]
+        ax.plot(x, [t["top_pass_prefill_busy"] for t in pts], "o-", color="#3d5a80",
+                label="prefill busy fraction")
+        ax.plot(x, [t["top_pass_decode_batch"] / 64 for t in pts], "s-", color="#c75c48",
+                label="decode mean batch / 64")
+        if lay in SPLITS:
+            star = SPLITS[lay][0] / SPLITS[lay][1]
+            if not isl_axis:
+                ax.axvline(star, color=COLORS[lay], ls="--", lw=1)
+            else:
+                for a, b in zip(pts, pts[1:]):
+                    if (a[xkey] - star) * (b[xkey] - star) <= 0 and a[xkey] != b[xkey]:
+                        f = (np.log(star) - np.log(a[xkey])) / (np.log(b[xkey]) - np.log(a[xkey]))
+                        ax.axvline(a["isl"] + f * (b["isl"] - a["isl"]), color=COLORS[lay], ls="--", lw=1,
+                                   label="ISL where ρ = ρ*")
+                        break
+        if isl_axis:
+            ax.set_xlabel("ISL (tokens)  [OSL = 2048 − ISL]")
+        else:
+            ax.set_xscale("log")
+            ax.set_xlabel("ρ")
+        ax.set_ylim(0, 1.05)
+        ax.set_title(LABELS[lay] + " at highest passing rate", fontsize=9)
+        ax.grid(alpha=0.15)
+    axes[0][0].legend(frameon=False, fontsize=8)
+    save(fig, name)
+
+
 def make_all(rows, table, workloads, xkey="rho"):
     layouts = [lay for lay in ["1p3d", "2p2d", "3p1d", "coloc"] if any(t["layout"] == lay for t in table)]
     goodput_isl_osl(table, layouts)
@@ -425,6 +615,8 @@ def make_all(rows, table, workloads, xkey="rho"):
     latency_pareto_rates(table)
     latency_pareto(rows, table, "latency_pareto_coloc", pick="coloc")
     latency_pareto_rates(table, "latency_pareto_coloc_rates", pick="coloc")
+    ttft_at_tpot_fail(rows, layouts)
+    tpot_at_ttft_fail(rows, layouts)
     goodput_abs_causes(table, layouts)
     goodput_abs_causes(table, layouts, "goodput_abs_causes_logx", logx=True)
     goodput_abs_causes_logosl(table, layouts)
@@ -463,26 +655,13 @@ def make_all(rows, table, workloads, xkey="rho"):
     right.set_ylabel("goodput × 2048 (k tokens/s)")
     save(fig, "goodput_abs")
 
-    panels = [lay for lay in layouts]
-    fig, axes = plt.subplots(1, len(panels), figsize=(3.6 * len(panels), 3.5), layout="constrained",
-                             sharey=True, sharex=True, squeeze=False)
-    for ax, lay in zip(axes[0], panels):
-        pts = sorted((t for t in table if t["layout"] == lay and t["top_pass_prefill_busy"] is not None),
-                     key=lambda t: t[xkey])
-        x = [t[xkey] for t in pts]
-        ax.plot(x, [t["top_pass_prefill_busy"] for t in pts], "o-", color="#3d5a80",
-                label="prefill busy fraction")
-        ax.plot(x, [t["top_pass_decode_batch"] / 64 for t in pts], "s-", color="#c75c48",
-                label="decode mean batch / 64")
-        if lay in SPLITS:
-            ax.axvline(SPLITS[lay][0] / SPLITS[lay][1], color=COLORS[lay], ls="--", lw=1)
-        ax.set_xscale("log")
-        ax.set_ylim(0, 1.05)
-        ax.set_title(LABELS[lay] + " at highest passing rate", fontsize=9)
-        ax.set_xlabel("ρ")
-        ax.grid(alpha=0.15)
-    axes[0][0].legend(frameon=False, fontsize=8)
-    save(fig, "utilization")
+    utilization_fig(table, layouts, xkey)
+    utilization_fig(table, layouts, xkey, "utilization_isl", isl_axis=True)
+    import mfu_mbu
+    mfu_cells = mfu_mbu.cell_rows(table, rows)
+    mfu_mbu_fig(mfu_cells, layouts)
+    mfu_mbu_fig(mfu_cells, layouts, "mfu_mbu_busy", busy=True)
+    busy_fig(mfu_cells, layouts)
 
     fig, ax = plt.subplots(figsize=(5, 4.6), layout="constrained")
     hi = 0

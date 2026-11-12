@@ -6,6 +6,8 @@ import json
 import math
 from pathlib import Path
 
+import mfu_mbu
+
 HERE = Path(__file__).resolve().parent
 SPLITS = {"1p3d": (1, 3), "2p2d": (2, 2), "3p1d": (3, 1)}
 LAYOUTS = ["1p3d", "2p2d", "3p1d", "coloc"]
@@ -70,6 +72,8 @@ def load_runs(stages=None, tpot_slo=None):
         util_all = window_util(c["utilization"], t0, last_arrival)
         # second half of the arrival window: decode is full here even when the batch fills slowly
         util_late = window_util(c["utilization"], t0 + (last_arrival - t0) / 2, last_arrival)
+        # analytic MFU/MBU per pool over the same steady-state window (mfu_mbu.py)
+        mfu = mfu_mbu.run_columns(c, records, min(t0 + 10, last_arrival - 1), last_arrival)
         base = c["tag"].split("_v")[0]
         rows.append(dict(
             tag=c["tag"], stage=c["stage"], layout=c["layout"], cell=base,
@@ -109,6 +113,7 @@ def load_runs(stages=None, tpot_slo=None):
             decode_busy_s=sum(u["decode_s"] for u in c["utilization"]),
             decode_steps=sum(u["steps"] for u in c["utilization"]),
             wall_s=s.get("wall_s"), arrival_span_s=last_arrival - t0,
+            **mfu,
         ))
     return rows
 
@@ -212,6 +217,9 @@ def goodput_table(rows, workloads, seed=1234, max_run_seconds=None):
             top_pass_prefill_busy=top["prefill_busy_frac"] if top else None,
             top_pass_decode_batch=top["decode_mean_batch"] if top else None,
             top_pass_decode_busy=top["decode_busy_frac"] if top else None,
+            top_pass_stage=top["stage"] if top else None, top_pass_tag=top["tag"] if top else None,
+            **{f"top_pass_{m}_{p}": top.get(f"{m}_{p}") if top else None
+               for p in mfu_mbu.POOLS for m in ("mfu", "mbu")},
         ))
     best = {}
     for t in table:
@@ -293,6 +301,7 @@ def main():
     if xkey == "rho_refit":
         pk += peaks(table, "rho", "eta")
     write_csv(out / "peaks.csv", pk)
+    write_csv(out / "mfu_mbu.csv", mfu_mbu.cell_rows(table, rows))
     for p in pk:
         print(f"peak {p['layout']} [{p['x']}] rho*={p['rho_star']:.2f} peak ISL {p['peak_isl']} rho {p['peak_rho']:.2f}"
               f" eta {p['peak_eta']:.2f} (2nd {p['runner_up_eta']:.2f}{' AMBIG' if p['ambiguous'] else ''})"

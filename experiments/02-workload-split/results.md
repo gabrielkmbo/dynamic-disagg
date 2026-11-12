@@ -108,6 +108,32 @@ Colocated serving: η is 0.84–1.17, and it beats the best split at every workl
   - These are re-scored runs whose ladders were chosen for 97.2 ms, not runs tuned for 26 ms.
   - A real 26 ms target would also call for fewer decode slots and chunked prefill for colocated. Both are fixed in this experiment.
 
+## Hardware utilization: analytic MFU / MBU (`mfu_mbu.png`, `mfu_mbu_busy.png`, `busy.png`, `mfu_mbu.csv`)
+
+- **Method.** No hardware counters were recorded, so utilization is computed from the runs: each prefill
+  call and decode step is charged its model FLOPs and minimum HBM bytes (`mfu_mbu.py`; weights read once
+  per call, KV read once per decode token over its real context, KV written once per prefill), divided by
+  A100 peak × GPUs × the steady-state window. Shown at each cell's highest passing rate. Time-averaged
+  values count idle time as 0; in-call (`*_busy`) values divide by busy time only.
+- **Prefill GPUs: 62–68% MFU while running** a prompt of ISL ≥ 1136 (36–38% at ISL 320, where weight reads
+  nearly match the math). Time-averaged, the pool peaks at 42% (1P3D), 48% (2P2D) and 53% (3P1D), i.e.
+  busy × in-call MFU; the pool never runs much above 85% busy before TTFT fails.
+- **Decode GPUs: 68–76% MBU while stepping**, in every cell; MFU 0–13%, tracking the batch. Decode MBU
+  stays high even at batch 1–4 (1P3D at ISL ≥ 1840) because every step re-reads 16.4 GB of weights:
+  high decode MBU means HBM is the bottleneck, not that the bandwidth produces tokens.
+- **Whole cluster:** time-averaged MFU never exceeds 41% for a split (3P1D at ISL 1984) or 46% for
+  colocated (ISL 1920). Colocated moves from bandwidth-heavy (MFU 13%, MBU 67% at ISL 320) to
+  compute-heavy (MFU 46%, MBU 29%). Under the 26 ms re-scoring, colocated's top passing rate drops
+  and its MFU peaks at 23%; the splits' numbers barely change.
+- **Limits.** Model work, not measured work: activations (several GB per long prefill), GEMM operand
+  re-reads, KV admission copies and NCCL transfers are not counted, so prefill MBU is a lower bound;
+  decode bytes are close to exact (the GQA kernel reads each KV head once and skips positions past
+  each request's length). Busy time is host wall time around synchronizing calls, so it includes host
+  overhead and launch gaps. Peaks are nominal (no clock or power data). 1 s bins.
+- **Local `raw/` gap.** The columns were added on a machine whose `raw/` lacks 24 `pareto` runs and the
+  `fixed_rate` runs; their `serving.csv` MFU/MBU cells are blank until `analyze.py` is rerun on the full
+  data. No goodput cell's highest passing run is among them, so `mfu_mbu.csv` is complete.
+
 ## Caveats
 
 - **One seed for most cells.** Only the 2P2D ISL 1568/1728/1840 cells have 3 seeds, from 120 s runs.

@@ -17,6 +17,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CONFIG = (Path.home() / ".cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots"
           / "b968826d9c46dd6066d109eabc6255188de91218/config.json")
+if not CONFIG.exists():
+    CONFIG = HERE / "qwen3_8b_config.json"  # same shape fields, for machines without the HF cache
 PEAK_FLOPS = 312e12   # A100 dense BF16 tensor-core peak
 HBM_BW = 1.555e12     # A100-SXM4-40GB HBM2 bandwidth, bytes/s
 BYTES = 2             # BF16

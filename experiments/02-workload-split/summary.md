@@ -118,7 +118,10 @@ goodput peak when the workload's phase demand matches the hardware split?
 - The TTFT SLO extrapolates the staff measurements to lengths they don't cover. ISL 320 and
   2016 lie outside the originally planned [512, 2000] range.
 - The colocated baseline is untuned. A tighter TPOT SLO would likely favour disaggregation.
+- Hardware utilization (`mfu_mbu.png`) is analytic, not measured: model FLOPs and minimum HBM bytes per
+  call over wall time. Prefill GPUs reach 62–68% MFU while busy, decode GPUs 68–76% MBU while stepping;
+  no layout averages above 46% MFU over its four GPUs. See `results.md` for what it leaves out.
 
 Details: `results.md` (verdicts and numbers), `PROGRESS.md` (timeline and every correction),
 `README.md` (how to reproduce). Figures: `phase_balance.png`, `goodput_abs.png`, `goodput_isl_osl.png`, `goodput_abs_causes.png`, `phase_balance_vs_coloc.png`,
-`utilization.png`, `model_check.png`.
+`utilization.png` (`utilization_isl.png`: vs ISL), `mfu_mbu.png`, `mfu_mbu_busy.png`, `busy.png`, `model_check.png`.
