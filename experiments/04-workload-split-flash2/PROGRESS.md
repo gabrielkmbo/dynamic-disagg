@@ -27,3 +27,14 @@ tokenizers 0.23.3 / hub 2.3.0). Run with EXP_PY, EXP_TORCHRUN, EXP_OVERLAY set.
 - 19:40 step 1.3 smoke OK: headers engine=flash2, nccl_max_p2p_nchannels=4, tpot_slo_s=0.0972, model_revision b968826d…,
   source_sha256 5f3499aa…. r7: 210/210 completed, 100.0% (ladder@26 ms 100.0%). r14: early stop at 190 dispatched,
   35.0% (ladder@26 ms 25.0%). `attainment_ladder_planned_pct` written.
+- 19:40 repro round 1 start
+- 19:40 repro/1p3d launch: 65 rates (65+ not yet done), timeout 251 min
+- 21:36 repro/1p3d exit 0
+- 21:36 repro/2p2d launch: 65 rates (65+ not yet done), timeout 255 min
+- 21:36 repro/1p3d exit 0 (1 h 56 min, 64 runs + 1 ladder skip). At 26 ms: 6/13 bracketed (1.07–1.13× g26_gqa),
+  7 cells (ISL 1136, 1648–2016) still ≥ 90% at 1.2×. 2p2d launched 21:36.
+- 22:00 **Approved deviation (user):** shift the remaining round-1 ladders (coloc, 3p1d) up. 2p2d left running as planned.
+  SIGTERM to the `stage.py repro --fg` parent only (PID 2016058, not its group); torchrun 2050201 and ranks
+  2050220–2050223 alive afterwards, raw/repro_2p2d.log still being written (22:00:26).
+- 22:02 plans/repro_cells.json: coloc and 3p1d rates = sorted({sig2(f · g26_gqa)}) for f in 0.9/1.0/1.1/1.2/1.35
+  (stage.py sig2); 1p3d/2p2d unchanged; note in `note_round1_shift`. Original is committed at c38453a. No *.py edited.
