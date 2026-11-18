@@ -125,7 +125,8 @@ def main() -> None:
     ap.add_argument("--tpot-slo", type=float, help="mean time-per-output-token bound in seconds")
     ap.add_argument("--name", type=str, default=None)
     ap.add_argument("--seed", type=int, default=1234)
-    ap.add_argument("--engine", choices=['hf', 'static', 'fused', 'graph', 'gqa', 'flash2'], default='gqa')
+    ap.add_argument("--engine", choices=['hf', 'static', 'fused', 'graph', 'gqa', 'flash2'],
+                    default='flash2', help='GPU serving engine (default: flash2)')
     ap.add_argument('--chunk-size', type=int, default=0, help='colocated prefill chunk; 0 means whole prompt')
     ap.add_argument('--prefill-batch', type=int, default=1, help='maximum already-queued equal-length prefills')
     ap.add_argument('--rates', type=float, nargs='+', help='reuse workers across a rate sweep')

@@ -17,7 +17,7 @@ from system.engine import Engine, Mode, make_prompt
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument(
-        "--engine", choices=["static", "fused", "graph", "gqa", "flash2"], default="gqa"
+        "--engine", choices=["static", "fused", "graph", "gqa", "flash2"], default="flash2"
     )
     ap.add_argument("--out-dir", type=Path, default=Path("results"),
                     help="directory for the correctness report")
@@ -58,8 +58,7 @@ def main():
     torch.testing.assert_close(kc, expected_k, atol=0, rtol=0)
     torch.testing.assert_close(vc, expected_v, atol=0, rtol=0)
     # Ragged lengths, nonconsecutive physical slots, and a padded graph row.
-    for length in [17, 722, 1651, 4000]:
-        s = (length + 255) // 256 * 256
+    for length, s in [(17, 256), (722, 768), (1651, 1792), (4000, 4096), (137, 7680)]:
         k = torch.randn(4, 8, s, 128, device=device, dtype=torch.bfloat16)
         v = torch.randn_like(k)
         q = torch.randn(3, 32, 128, device=device, dtype=torch.bfloat16)
@@ -77,6 +76,9 @@ def main():
                     torch.arange(len(slots) + 1, device=device, dtype=torch.int32), 256)
             kc, vc = (t.transpose(1, 2).contiguous().transpose(1, 2) for t in (k, v))
             actual = paged_decode(flash_attn_varlen_func, q, kc, vc, meta)
+            grouped = kernels.grouped_attention(q, kc, vc, pos, slots)
+            torch.testing.assert_close(grouped[:2], actual[:2], atol=0.004, rtol=0.02)
+            assert grouped[2].count_nonzero() == 0
         else:
             actual = attention(q, k, v, pos, slots)
         for b, slot in enumerate([3, 1]):
@@ -211,6 +213,26 @@ def main():
         for rid in engine.batch.finished():
             engine.batch.evict(rid)
     assert engine.batch.is_empty and len(set(engine.batch.free)) == 4
+    if args.engine == "flash2":
+        from system.fast import DecodeBatch
+
+        # Fill a paged pool, then evict to three separated slots. Both graphs must
+        # continue the same sequences through their shared KV allocation.
+        for rid, (first, cache) in enumerate(caches):
+            engine.admit(rid, cache, first, 4)
+        expected = [engine.decode_step() for _ in range(2)]
+        count = engine.batch.max_grouped_rows + 1
+        pool = DecodeBatch(engine.runner, device, count, 256, args.engine)
+        pool.warmup()
+        for rid in range(count):
+            first, cache = caches[rid % len(caches)]
+            pool.admit(rid, cache, first, 4)
+        for rid, token in pool.step().items():
+            assert token == expected[0][rid % len(caches)]
+        keep = {1, count // 2, count - 1}
+        for rid in set(pool.rids()) - keep:
+            pool.evict(rid)
+        assert pool.step() == {rid: expected[1][rid % len(caches)] for rid in keep}
     report = dict(engine=args.engine, checks="PASS", model=stats)
     print(json.dumps(report, indent=2), flush=True)
     args.out_dir.mkdir(parents=True, exist_ok=True)

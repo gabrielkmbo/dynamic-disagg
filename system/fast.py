@@ -39,9 +39,6 @@ class Model:
             torch.empty(1, dtype=torch.bfloat16, device=model.device), positions
         )
         self.cos, self.sin = cos[0].contiguous(), sin[0].contiguous()
-        if variant == "flash2":
-            from vllm.vllm_flash_attn import flash_attn_varlen_func
-            self.flash_forward = flash_attn_varlen_func
         if variant != "static":
             # Rebind HF weights to views of the packed storage: no second model copy.
             for layer in model.model.layers:
@@ -67,6 +64,12 @@ class Model:
                 )
 
     def forward(self, tokens, positions, cache, slots=None, final=True, page_metadata=None):
+        backend = (sdpa_kernel(SDPBackend.FLASH_ATTENTION)
+                   if slots is None and self.variant == "flash2" else nullcontext())
+        with backend:
+            return self._forward(tokens, positions, cache, slots, final, page_metadata)
+
+    def _forward(self, tokens, positions, cache, slots, final, page_metadata):
         batch = tokens.shape[0] if tokens.ndim == 2 else 1
         length = tokens.numel() // batch
         x = self.model.model.embed_tokens(tokens.reshape(-1))
@@ -113,15 +116,10 @@ class Model:
                         return None
                     q = q[:, :, -1:]
                     residual = residual.reshape(batch, length, -1)[:, -1]
-                backend = sdpa_kernel(SDPBackend.FLASH_ATTENTION) if self.variant == "flash2" else nullcontext()
-                with backend:
-                    x = F.scaled_dot_product_attention(
-                        q,
-                        k,
-                        v,
-                        attn_mask=causal_lower_right(q.shape[2], k.shape[2]),
-                        enable_gqa=True,
-                    )
+                x = F.scaled_dot_product_attention(
+                    q, k, v, attn_mask=causal_lower_right(q.shape[2], k.shape[2]),
+                    enable_gqa=True,
+                )
                 x = x.transpose(1, 2).reshape(-1, self.hq * self.d)
             else:
                 q = kernels.rope_store(
@@ -135,13 +133,14 @@ class Model:
                     cache[i, 0],
                     cache[i, 1],
                 )
-                if self.variant == "flash2":
-                    x = paged_decode(self.flash_forward, q, *cache[i].unbind(0),
+                if page_metadata is not None:
+                    from vllm.vllm_flash_attn import flash_attn_varlen_func
+                    x = paged_decode(flash_attn_varlen_func, q, *cache[i].unbind(0),
                                      page_metadata).reshape(-1, self.hq * self.d)
                 else:
                     attention = (
                         kernels.grouped_attention
-                        if self.variant == "gqa"
+                        if self.variant in ("gqa", "flash2")
                         else kernels.attention
                     )
                     x = attention(q, cache[i, 0], cache[i, 1], positions, slots).reshape(
@@ -186,9 +185,11 @@ class DecodeBatch:
             cfg.num_key_value_heads,
             cfg.head_dim,
         )
-        # Fixed contiguous pages per slot preserve assignment admission and eviction.
-        # The flash path uses token-major storage so each paged-cache view is zero-copy.
-        if variant == "flash2":
+        # One group per row and KV head. The A100 crossover favored grouped
+        # attention through four waves of groups. Dispatch is fixed at capture.
+        sm_count = torch.cuda.get_device_properties(device).multi_processor_count
+        self.max_grouped_rows = 4 * sm_count // self.hk
+        if variant == "flash2" and max_slots > self.max_grouped_rows:
             self.page_size = 256
             pages = (max_seq_len + self.page_size - 1) // self.page_size
             storage = torch.empty(
@@ -254,7 +255,7 @@ class DecodeBatch:
 
     def forward(self, tokens, positions, slots):
         metadata = None
-        if self.variant == "flash2":
+        if self.variant == "flash2" and tokens.numel() > self.max_grouped_rows:
             # Graph padding rows read slot zero and never write its KV.
             metadata = (self.page_table[slots.clamp_min(0)], (positions + 1).int(),
                         self.cu_q[:tokens.numel()+1], self.page_size)

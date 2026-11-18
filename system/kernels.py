@@ -204,6 +204,9 @@ def _attention_grouped(
     PART,
     LSE,
     S: tl.constexpr,
+    SLOT_STRIDE: tl.constexpr,
+    HEAD_STRIDE: tl.constexpr,
+    TOKEN_STRIDE: tl.constexpr,
     HQ: tl.constexpr,
     HK: tl.constexpr,
     D: tl.constexpr,
@@ -221,16 +224,16 @@ def _attention_grouped(
     q = tl.load(
         Q + (b * HQ + heads[:, None]) * D + d[None, :], r[:, None] < (HQ // HK), 0
     )
-    base = (tl.maximum(slot, 0) * HK + h) * S * D
+    base = tl.maximum(slot, 0) * SLOT_STRIDE + h * HEAD_STRIDE
     valid = (t < length) & (t < S) & (slot >= 0)
-    k = tl.load(K + base + t[None, :] * D + d[:, None], valid[None, :], 0)
+    k = tl.load(K + base + t[None, :] * TOKEN_STRIDE + d[:, None], valid[None, :], 0)
     score = tl.dot(q, k) * (D**-0.5)
     score = tl.where(valid[None, :], score, -float("inf"))
     m = tl.max(score, 1)
     m_safe = tl.where(m == -float("inf"), 0.0, m)
     p = tl.exp(score - m_safe[:, None])
     denom = tl.sum(p, 1)
-    v = tl.load(V + base + t[:, None] * D + d[None, :], valid[:, None], 0)
+    v = tl.load(V + base + t[:, None] * TOKEN_STRIDE + d[None, :], valid[:, None], 0)
     acc = tl.dot(p.to(v.dtype), v) / tl.maximum(denom[:, None], 1e-20)
     dest = ((b * HQ + heads[:, None]) * SPLITS + split) * D + d[None, :]
     tl.store(PART + dest, acc, r[:, None] < (HQ // HK))
@@ -251,6 +254,9 @@ def _attention_pipelined(
     PART,
     LSE,
     S: tl.constexpr,
+    SLOT_STRIDE: tl.constexpr,
+    HEAD_STRIDE: tl.constexpr,
+    TOKEN_STRIDE: tl.constexpr,
     HQ: tl.constexpr,
     HK: tl.constexpr,
     D: tl.constexpr,
@@ -267,14 +273,17 @@ def _attention_pipelined(
     q = tl.load(
         Q + (b * HQ + heads[:, None]) * D + d[None, :], r[:, None] < (HQ // HK), 0
     )
-    base = (tl.maximum(slot, 0) * HK + h) * S * D
+    base = tl.maximum(slot, 0) * SLOT_STRIDE + h * HEAD_STRIDE
     maximum = tl.full((16,), -float("inf"), tl.float32)
     denominator = tl.zeros((16,), tl.float32)
     acc = tl.zeros((16, D), tl.float32)
-    for block in range(TILE // 64):
+    # A slot can reserve thousands of tokens while its current context is short.
+    remaining = tl.where(slot >= 0, length - split * TILE, 0)
+    blocks = tl.cdiv(tl.maximum(0, tl.minimum(remaining, TILE)), 64)
+    for block in range(blocks):
         t = split * TILE + block * 64 + tl.arange(0, 64)
         valid = (t < length) & (t < S) & (slot >= 0)
-        k = tl.load(K + base + t[None, :] * D + d[:, None], valid[None, :], 0)
+        k = tl.load(K + base + t[None, :] * TOKEN_STRIDE + d[:, None], valid[None, :], 0)
         score = tl.dot(q, k) * (D**-0.5)
         score = tl.where(valid[None, :], score, -float("inf"))
         updated = tl.maximum(maximum, tl.max(score, 1))
@@ -282,7 +291,7 @@ def _attention_pipelined(
         alpha = tl.exp(maximum - safe)
         p = tl.exp(score - safe[:, None])
         denominator = denominator * alpha + tl.sum(p, 1)
-        v = tl.load(V + base + t[:, None] * D + d[None, :], valid[:, None], 0)
+        v = tl.load(V + base + t[:, None] * TOKEN_STRIDE + d[None, :], valid[:, None], 0)
         acc = acc * alpha[:, None] + tl.dot(p.to(v.dtype), v)
         maximum = updated
     acc = acc / tl.maximum(denominator[:, None], 1e-20)
@@ -322,6 +331,7 @@ def grouped_attention(q, kc, vc, positions, slots, chunk=None, pipeline=None, wa
         part,
         lse,
         kc.shape[2],
+        *kc.stride()[:3],
         h,
         kc.shape[1],
         d,
