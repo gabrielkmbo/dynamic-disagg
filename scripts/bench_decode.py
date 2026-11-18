@@ -25,6 +25,7 @@ def main():
     ap.add_argument("--prompt-len", type=int, help="override the workload's input length")
     ap.add_argument("--out-dir", type=Path, default=Path("experiments/01-decode"))
     ap.add_argument("--batches", type=int, nargs="+", default=[1, 8, 24])
+    ap.add_argument("--prefill-batches", type=int, nargs="+", default=[1, 2, 4])
     ap.add_argument("--steps", type=int, default=16)
     ap.add_argument("--profile", action="store_true")
     tuning = ap.add_mutually_exclusive_group()
@@ -40,7 +41,7 @@ def main():
         choices=["all", "split", "grouped"],
     )
     args = ap.parse_args()
-    if any(n < 1 for n in [*args.batches, args.steps]) or (
+    if any(n < 1 for n in [*args.batches, *args.prefill_batches, args.steps]) or (
         args.prompt_len is not None and args.prompt_len < 1
     ):
         ap.error("batch sizes, steps and prompt length must be positive")
@@ -159,7 +160,7 @@ def main():
         runner = None if variant == "hf" else Model(engine.model, capacity, variant)
         engine.runner = runner
         if variant in ["hf", "fused", "flash2"]:
-            for count in [1, 2, 4]:
+            for count in args.prefill_batches:
                 prompts = [make_prompt(length, 1234 + i) for i in range(count)]
                 outputs = engine.prefill_batch(prompts)
                 del outputs
@@ -171,7 +172,7 @@ def main():
                     del outputs
                 times.sort()
                 prefills.append(
-                    dict(engine=variant, trace=args.trace, batch=count, p50_ms=times[2])
+                    dict(engine=variant, trace=args.trace, prompt_len=length, batch=count, p50_ms=times[2])
                 )
                 print("prefill", json.dumps(prefills[-1]), flush=True)
         for size in args.batches:
