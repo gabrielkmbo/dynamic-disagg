@@ -9,6 +9,12 @@ Use one full BF16 replica per A100-SXM4-40GB or v6e chip. Both backends use revi
 
 GPU GEMMs accounted for 81% of prefill kernel time at B2×722 and 79% of decode at B16×722. On TPU, aligned Splash tiles cut B64×722 prefill from 2.80 to 1.90 s. Contiguous GQA cut decode from 135.65 to about 64 ms. XProf attributed 902 ms of the prefill saving to attention. At B64, the frozen A100 measured **2.925 s prefill / 19.59 ms decode** with 722-token rows. TPU measured **1.901 s / 64.11 ms** with 716–722 valid tokens. [GPU code](../../system/fast.py) · [TPU code](../../backends/tpu/engine.py) · [Ampere](https://images.nvidia.com/aem-dam/en-zz/Solutions/data-center/nvidia-ampere-architecture-whitepaper.pdf) · [FA2](https://github.com/Dao-AILab/flash-attention) · [v6e](https://docs.cloud.google.com/tpu/docs/v6e) · [Pallas](https://docs.jax.dev/en/latest/pallas/tpu/details.html)
 
+## From Assignment 2 to the frozen engine
+
+Experiment 01 added fixed KV slots, fused Qwen3 operations, CUDA graph replay and grouped-query decode to the Assignment 2 GPU engine. Both `--engine gqa` and the frozen `--engine flash2` use that model and slot manager. Flash2 selects flash SDPA for prefill and paged FlashAttention-2 for decode. The TPU implements the same checkpoint and KV handoff with JAX and Pallas. [GPU model and decode batch](../../system/fast.py) · [TPU engine](../../backends/tpu/engine.py)
+
+At 24 active requests, the original GPU optimizations reduced median decode step time from 55.04 to 15.62 ms for chat, 93.72 to 17.99 ms for summarize, and 188.25 to 23.62 ms for extract. The full ablations, raw runs and workload-split study are available at their measured revisions. [Assignment 2 summary](assignment2_summary.md) · [Assignment 2 measurements](assignment2_metrics.csv) · [Experiment 01 results](https://github.com/gabrielkmbo/dynamic-disagg/blob/4ba87999ce0adfd809f37c233e3059bc59fbbd75/experiments/01-decode/results.md) · [Workload-split study](https://github.com/gabrielkmbo/dynamic-disagg/blob/86e01069a0dc6264969af826e17a99050cb534f5/experiments/02-workload-split/summary.md)
+
 ## Run from /home/team2/gabe/dynamic-disagg
 
 The GPU project uses PyTorch 2.13.0+cu132, Triton 3.7.1, vLLM 0.30.0’s FA2 wrapper and a Transformers 4.51.3 overlay. The independent reference uses vLLM 0.33.0. The TPU uses JAX/jaxlib 0.7.1 and libtpu 0.0.20.
@@ -64,6 +70,8 @@ For every nondominated joint threshold pair, run the evaluator. Missing and part
 python experiments/03-frozen-baseline/attainment.py --ttft-ms 203.4 --tpot-ms 97.2 \
   jsonl results/chat_2p2d_r8.jsonl --offered 64
 ```
+
+For the original Experiment 01 runs, `archive TAG [TAG ...]` reads the measured CSVs from Git history. With a shallow checkout, pass local copies using `--serving` and `--requests`.
 
 ## KV handoff
 

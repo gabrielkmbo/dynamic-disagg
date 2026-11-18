@@ -1,6 +1,8 @@
 """
 Control plane: length-prefixed JSON over TCP.
 
+PROVIDED -- do not modify.
+
 This is the CPU-side channel that carries request metadata, handoff notices,
 and completion reports. It is deliberately separate from the NCCL data plane
 that carries KV tensors; see the handout, Appendix A.1, for why.

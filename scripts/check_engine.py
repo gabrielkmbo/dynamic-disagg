@@ -19,7 +19,8 @@ def main():
     ap.add_argument(
         "--engine", choices=["static", "fused", "graph", "gqa", "flash2"], default="gqa"
     )
-    ap.add_argument("--out-dir", type=Path, help="directory for the correctness report")
+    ap.add_argument("--out-dir", type=Path, default=Path("results"),
+                    help="directory for the correctness report")
     args = ap.parse_args()
     torch.manual_seed(1234)
     torch.set_num_threads(1)
@@ -212,9 +213,8 @@ def main():
     assert engine.batch.is_empty and len(set(engine.batch.free)) == 4
     report = dict(engine=args.engine, checks="PASS", model=stats)
     print(json.dumps(report, indent=2), flush=True)
-    out_dir = args.out_dir or Path("results" if args.engine == "flash2" else "experiments/01-decode")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / f"correctness_{args.engine}.json").write_text(
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    (args.out_dir / f"correctness_{args.engine}.json").write_text(
         json.dumps(report, indent=2) + "\n"
     )
 

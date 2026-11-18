@@ -23,7 +23,7 @@ def main():
     variants = ["hf", "static", "fused", "graph", "gqa"]
     ap.add_argument("--engine", choices=[*variants, "flash2"], help="benchmark one engine")
     ap.add_argument("--prompt-len", type=int, help="override the workload's input length")
-    ap.add_argument("--out-dir", type=Path, default=Path("experiments/01-decode"))
+    ap.add_argument("--out-dir", type=Path, default=Path("results"))
     ap.add_argument("--batches", type=int, nargs="+", default=[1, 8, 24])
     ap.add_argument("--prefill-batches", type=int, nargs="+", default=[1, 2, 4])
     ap.add_argument("--steps", type=int, default=16)
@@ -140,9 +140,8 @@ def main():
                     print(json.dumps(row), flush=True)
                     del graph, output
         if args.attention_tuning:
-            Path(
-                f"experiments/01-decode/attention_tuning_{args.attention_tuning}.json"
-            ).write_text(json.dumps(rows, indent=2) + "\n")
+            path = args.out_dir / f"attention_tuning_{args.attention_tuning}.json"
+            path.write_text(json.dumps(rows, indent=2) + "\n")
         return
     engine = Engine(Mode.PREFILL_ONLY, device)
     length = args.prompt_len or TRACES[args.trace]["prompt_len"]

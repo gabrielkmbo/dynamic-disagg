@@ -8,9 +8,11 @@ import argparse
 import csv
 import gzip
 import heapq
+import io
 import itertools
 import json
 import math
+import subprocess
 from decimal import Decimal, ROUND_CEILING
 from pathlib import Path
 
@@ -84,8 +86,21 @@ def score(rows, offered, target, ttft_ms, tpot_ms):
     )
 
 
+def archive_csv(path, name):
+    """Open a user-supplied CSV or the measured copy from the Experiment 01 commit."""
+    if path is not None:
+        return gzip.open(path, "rt") if path.suffix == ".gz" else path.open()
+    source = f"4ba87999ce0adfd809f37c233e3059bc59fbbd75:experiments/01-decode/{name}"
+    result = subprocess.run(["git", "show", source], cwd=Path(__file__).resolve().parent,
+                            capture_output=True)
+    if result.returncode:
+        raise ValueError(f"{name} is unavailable in Git history; supply --serving and --requests")
+    data = io.BytesIO(result.stdout)
+    return io.TextIOWrapper(gzip.GzipFile(fileobj=data) if name.endswith(".gz") else data)
+
+
 def read_archive(args):
-    with args.serving.open() as stream:
+    with archive_csv(args.serving, "serving.csv") as stream:
         metadata = {
             row["tag"]: row for row in csv.DictReader(stream) if row["tag"] in args.tags
         }
@@ -96,8 +111,7 @@ def read_archive(args):
         if len(values) != 1 or not next(iter(values)):
             raise ValueError(f"unmatched or missing {key}: {values}")
     records = {tag: [] for tag in args.tags}
-    open_csv = gzip.open if args.requests.suffix == ".gz" else open
-    with open_csv(args.requests, "rt") as stream:
+    with archive_csv(args.requests, "requests.csv.gz") as stream:
         for r in csv.DictReader(stream):
             if r["tag"] in records:
                 if r["completed"] not in ("True", "False"):
@@ -187,11 +201,10 @@ def main():
     parser.add_argument("--target", type=Decimal, default=Decimal(".90"))
     sources = parser.add_subparsers(dest="source", required=True)
     archive = sources.add_parser(
-        "archive", help="score matched tags from the repository CSV archive"
+        "archive", help="score matched tags from the Experiment 01 CSV archive"
     )
-    exp1 = Path(__file__).resolve().parent.parent / "01-decode"
-    archive.add_argument("--requests", type=Path, default=exp1 / "requests.csv.gz")
-    archive.add_argument("--serving", type=Path, default=exp1 / "serving.csv")
+    archive.add_argument("--requests", type=Path, help="override the archived request CSV or CSV.gz")
+    archive.add_argument("--serving", type=Path, help="override the archived serving CSV")
     archive.add_argument("tags", nargs="+")
     for name, help_text in [("jsonl", "GPU request log"), ("tpu", "TPU replay arms")]:
         raw = sources.add_parser(name, help=f"score {help_text}")
