@@ -5,7 +5,7 @@ Use one full BF16 replica per A100-SXM4-40GB or v6e chip. Both backends use revi
 | | Prefill | Decode |
 | --- | --- | --- |
 | A100 · `flash2` | Packed projection GEMMs, CUDA QKV split + Q/K RMSNorm + RoPE, PyTorch flash SDPA and fused SwiGLU | Triton grouped attention or paged FlashAttention-2, fused RoPE/KV writes and bucketed CUDA graphs |
-| v6e | Pallas SplashAttention, 256-token tiles on aligned widths and 128 otherwise, 128-token compute blocks | XLA grouped-query attention, contiguous donated KV buffers and per-row valid lengths |
+| v6e | Pallas SplashAttention with 512-row query tiles, packed GQA heads when needed, and 128-token KV compute blocks | XLA grouped-query attention, contiguous donated KV buffers and per-row valid lengths |
 
 In the paged-only GPU baseline, GEMMs accounted for 81% of prefill kernel time at B2×722 and 79% of decode at B16×722. On TPU, aligned Splash tiles cut B64×722 prefill from 2.80 to 1.90 s. Contiguous GQA cut decode from 135.65 to about 64 ms. XProf attributed 902 ms of the prefill saving to attention. At B64, the paged-only A100 measured **2.925 s prefill / 19.59 ms decode** with 722-token rows. TPU measured **1.901 s / 64.11 ms** with 716–722 valid tokens. [GPU code](../../system/fast.py) · [TPU code](../../backends/tpu/engine.py) · [Ampere](https://images.nvidia.com/aem-dam/en-zz/Solutions/data-center/nvidia-ampere-architecture-whitepaper.pdf) · [FA2](https://github.com/Dao-AILab/flash-attention) · [v6e](https://docs.cloud.google.com/tpu/docs/v6e) · [Pallas](https://docs.jax.dev/en/latest/pallas/tpu/details.html)
 
@@ -50,6 +50,38 @@ On the GPU VM, the measured checkouts, runner, raw request logs and kernel exper
 ```bash
 /home/team2/kvplace/.venv/bin/python run_matrix.py \
   control:chat1234:my_chat native:chat1234:my_chat final:chat1234:my_chat
+```
+
+### TPU Pallas kernel comparison
+
+On v6e, prefill uses ordinary grouped-query SplashAttention when the padded sequence fills a 512-row query tile. Otherwise it packs the four query heads that share a KV head into the query axis. Each packed query keeps its original token position for causal masking. The same rule serves every prompt and batch size. [Engine](../../backends/tpu/engine.py)
+
+| Operation | Paired measurements on one v6e | Decision |
+|---|---|---|
+| Full 36-layer prefill | B4×722 **97.49 → 82.87 ms**, B64×722 **1,880.16 → 1,686.16 ms**, B1×4,000 **240.26 → 152.10 ms**. B1×127 measured 14.46 → 14.55 ms. | Use the new Splash tile layout. |
+| Decode attention and KV append | At B4×722 a custom Pallas contiguous GQA kernel plus an aliased KV append took **17.72 ms** per step vs **18.24 ms** for XLA. At B64×722 it took **60.06 vs 64.05 ms**. Adding it to tiled prefill produced no additional joint passes in the original four-chip workloads. | Keep XLA decode. |
+| QKV, output, gate/up and down GEMMs | XLA beat both Pallas matmul tilings in all 16 prefill-sized projection cases. | Keep XLA GEMMs. |
+| Dense gated MLP | At 768 prefill rows the full MLP took **0.494 ms** with XLA and **0.649 ms** with Pallas. The fused Pallas gate/up candidate increased a B4×722 full decode step from **17.33 to 30.02 ms**. | Keep the XLA SwiGLU path. |
+
+These four-chip replays use the same weights, prompts, arrivals, output lengths, KV transfer and replica scheduling in both versions. Each cell gives marginal p90 TTFT / TPOT in ms. Joint passes use the workload's original thresholds. One-output requests have no TPOT.
+
+| Workload | Placement | Previous JAX engine | New prefill | Joint passes, previous → new |
+|---|---|---:|---:|---:|
+| Mixed trace, 8 requests | 4 colocated | 16.51 / 15.37 | 16.37 / 15.19 | 8 → 8 of 8 |
+| Mixed trace, 8 requests | 1P/3D | 30.91 / 14.94 | 30.75 / 14.81 | 8 → 8 of 8 |
+| Chat, 4 every 0.95 s | 4 colocated | 98.61 / 18.49 | 84.02 / 18.49 | 36 → 36 of 36 |
+| Chat, 4 every 0.95 s | 1P/3D | 98.40 / 23.78 | 83.91 / 23.80 | 36 → 36 of 36 |
+| Chat, 4 every 0.55 s | 4 colocated | 3,871.51 / 18.47 | 3,835.02 / 18.47 | 16 → 16 of 64 |
+| Chat, 4 every 0.55 s | 1P/3D | 1,725.42 / 51.45 | 1,696.20 / 51.57 | 44 → 44 of 64 |
+| Rerank, 4,000 → 1 | 1P/3D | 568.95 / — | 307.19 / — | 32 → 32 of 32 |
+
+The full logits and KV matched bitwise at B4×722, B64×722 and B1×4,000. A ragged B3×1,073 holdout matched KV and first-token IDs with a small logit difference. At two tile boundaries, decode from transferred KV matched independent full-prefill top tokens for all eight rows. The TPU also resumed the A100's 737,280-byte KV fixture with tokens `264, 3146, 304`.
+
+On the TPU VM, `/home/team2/gabe/results/tpu/pallas-review-SdvPtswq` contains the raw request records, paired engine sources, XProf capture and `tpu-pallas-kernel-experiments.zip` with the candidate kernels and single-chip timings. In that directory, run the following to reproduce the old and new four-chip chat measurements with a fresh output tag.
+
+```bash
+/home/team2/gabe/.tpu-venv/bin/python run_suite.py \
+  control:moderate:my_chat hybrid:moderate:my_chat
 ```
 
 ### Selecting the A100 decode kernel

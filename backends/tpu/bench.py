@@ -69,7 +69,10 @@ def run(src_model, dst_model, src, dst, batch, length, samples, profile):
     for start in range(0, batch, 4):
         lens = lengths[start : start + 4]
         extended = np.zeros((len(lens), engine.bucket(length + 1)), dtype=np.int32)
-        extended[:, :width] = ids[start : start + 4]
+        # Change the right padding as well, so a visible padded key fails the oracle.
+        extended[:, :width] = np.where(
+            np.arange(width) < lens[:, None], ids[start : start + 4], 0
+        )
         extended[np.arange(len(lens)), lens] = first[start : start + 4]
         out, oracle_cache = engine.prefill(
             src_model, *jax.device_put((extended, lens + 1), src)
@@ -81,7 +84,7 @@ def run(src_model, dst_model, src, dst, batch, length, samples, profile):
     row_rel = np.linalg.norm(observed - ref, axis=1) / np.linalg.norm(ref, axis=1)
     disagrees = observed.argmax(1) != ref.argmax(1)
     top_two = np.partition(ref[disagrees], -2, axis=1)[:, -2:]
-    if row_rel.max() > 0.035:
+    if not np.isfinite(row_rel).all() or row_rel.max() > 0.035:
         raise RuntimeError(
             f"incremental decoding differs from full prefill: max row rel L2 {row_rel.max()}"
         )

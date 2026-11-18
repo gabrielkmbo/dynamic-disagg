@@ -26,6 +26,18 @@ class Cohort(NamedTuple):
     offset: float
 
 
+PLACEMENTS = {"4-colocated": 4, "1P3D": 1, "2P2D": 2, "3P1D": 3}
+
+
+def placement(i, output, arm):
+    """Assign round-robin replicas. Single-output jobs finish on prefill."""
+    count = PLACEMENTS[arm]
+    src = i % count
+    if count == 4 or output == 1:
+        return src, src
+    return src, count + i % (4 - count)
+
+
 def workload(a):
     if a.trace is None:
         rng = np.random.default_rng(20261117)
@@ -83,6 +95,13 @@ def main():
     p.add_argument("--output", type=int, default=185)
     p.add_argument("--batches", type=int, default=9)
     p.add_argument("--batch", type=int, default=4)
+    p.add_argument(
+        "--placements",
+        nargs="+",
+        choices=PLACEMENTS,
+        default=["4-colocated", "1P3D"],
+        help="four-chip placements to replay on the same inputs",
+    )
     p.add_argument(
         "--interval",
         type=float,
@@ -187,18 +206,13 @@ def main():
             tokens=hashlib.sha256(np.stack(tokens).tobytes()).hexdigest(),
         )
 
-    def placement(i, split):
-        if not split:
-            return i % 4, i % 4
-        return 0, 0 if jobs[i].output == 1 else 1 + i % 3
-
     # Exact valid extents specialize the copy/pad. Decode compiles only once
     # per destination and capacity bucket, with no full-generation warmups.
     routes, decoders = set(), set()
     for i, job in enumerate(jobs):
         capacity = engine.bucket(job.prompt + job.output) if job.output > 1 else 0
-        for split in (False, True):
-            src, dst = placement(i, split)
+        for arm in a.placements:
+            src, dst = placement(i, job.output, arm)
             route = src, dst, job.prompt, capacity
             if route in routes:
                 continue
@@ -208,7 +222,8 @@ def main():
             consume(produce(i, src, dst), dst, job, steps)
             decoders.add(key)
 
-    def replay(split):
+    def replay(arm):
+        split = arm != "4-colocated"
         pools = [ThreadPoolExecutor(max_workers=1) for _ in chips]
         pending = threading.Semaphore(8)
 
@@ -232,7 +247,7 @@ def main():
         for i, job in enumerate(jobs):
             due = origin + job.offset
             time.sleep(max(0, due - time.monotonic()))
-            src, dst = placement(i, split)
+            src, dst = placement(i, job.output, arm)
             if src != dst:
                 fut = pools[src].submit(producer, i, src, dst)
                 fut = pools[dst].submit(consumer, fut, dst, job)
@@ -271,8 +286,9 @@ def main():
             pool.shutdown()
         ttft = np.array([r["ttft_s"] for r in rows])
         tpot = np.array([r["tpot_s"] for r in rows])
+        multi_token = tpot[[job.output > 1 for job in jobs]]
         result = {
-            "arm": "1P3D" if split else "4-colocated",
+            "arm": arm,
             "batch": len(jobs[0].ids),
             "cohorts": len(jobs),
             "interval_s": None if a.trace else a.interval,
@@ -287,7 +303,9 @@ def main():
             ),
             **metadata,
             "ttft_p90_ms": float(np.percentile(ttft, 90) * 1000),
-            "tpot_p90_ms": float(np.percentile(tpot, 90) * 1000),
+            "tpot_p90_ms": (
+                float(np.percentile(multi_token, 90) * 1000) if multi_token.size else None
+            ),
             "ttft_slo": a.ttft_slo,
             "tpot_slo": a.tpot_slo,
             "joint_attainment": float(
@@ -298,10 +316,10 @@ def main():
         print(json.dumps(result), flush=True)
         return [r["token_digest"] for r in rows]
 
-    colocated = replay(False)
-    split = replay(True)
-    if colocated != split:
-        raise RuntimeError("output token sequences differ between placements")
+    first = replay(a.placements[0])
+    for arm in a.placements[1:]:
+        if replay(arm) != first:
+            raise RuntimeError("output token sequences differ between placements")
 
 
 if __name__ == "__main__":

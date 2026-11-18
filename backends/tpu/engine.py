@@ -80,15 +80,19 @@ def feedforward(x, attention, w):
     return x + (jax.nn.silu(gate) * up) @ w["down"]
 
 
-def splash(width):
-    tile = math.gcd(width, 256)  # v6e MXU width with a smaller aligned tail bucket
-    mask = splash_attention.CausalMask((width, width))
+def splash(width, group=1):
+    mask = splash_attention.CausalMask((width * group, width))
+    if group > 1:
+        # Queries sharing a KV head have the same causal time coordinate.
+        mask.q_sequence = np.repeat(np.arange(width, dtype=np.int32), group)
     return splash_attention.make_splash_mha(
-        splash_attention.MultiHeadMask([mask] * HEADS),
+        splash_attention.MultiHeadMask([mask] * (HEADS // group)),
         head_shards=1,
         q_seq_shards=1,
         block_sizes=splash_attention.BlockSizes(
-            block_q=tile, block_kv=tile, block_kv_compute=TILE
+            block_q=math.gcd(width * group, 512),
+            block_kv=math.gcd(width, 512),
+            block_kv_compute=TILE,
         ),
     )
 
@@ -108,11 +112,24 @@ def prefill(model, token_ids, lengths):
 
     def layer(x, w):
         q, k, v = qkv(x, w, positions)
-        q, k, v = [a.swapaxes(1, 2) for a in (q, k, v)]
+        # Pack GQA heads into the query axis when the sequence alone cannot fill
+        # a 512-row tile. This keeps contiguous KV heads and avoids KV replication.
+        group = 1 if seq % 512 == 0 else HEADS // KV_HEADS
+        b = x.shape[0]
+        if group > 1:
+            q = q.reshape(b, seq, KV_HEADS, group, D).transpose(0, 2, 1, 3, 4)
+            q = q.reshape(b, KV_HEADS, seq * group, D)
+        else:
+            q = q.swapaxes(1, 2)
+        k, v = k.swapaxes(1, 2), v.swapaxes(1, 2)
         # SplashAttention expects pre-scaled queries; causal masking makes
         # right padding invisible to all real tokens.
-        a = jax.vmap(splash(seq))(q * (D**-0.5), k, v)
-        return feedforward(x, a.swapaxes(1, 2), w), (k, v)
+        a = jax.vmap(splash(seq, group))(q * (D**-0.5), k, v)
+        if group > 1:
+            a = a.reshape(b, KV_HEADS, seq, group, D).transpose(0, 2, 1, 3, 4)
+        else:
+            a = a.swapaxes(1, 2)
+        return feedforward(x, a, w), (k, v)
 
     x, cache = lax.scan(layer, model["embed"][token_ids], model["layers"])
     last = x[jnp.arange(x.shape[0]), lengths - 1]
