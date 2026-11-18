@@ -4,7 +4,7 @@ Use one full BF16 replica per A100-SXM4-40GB or v6e chip. Both backends use revi
 
 | | Prefill | Decode |
 | --- | --- | --- |
-| A100 · `flash2` | Native flash SDPA, packed QKV and gate/up GEMMs, fused norm and SwiGLU | Experiment 01 grouped attention or paged FlashAttention-2, fused RoPE/KV writes and bucketed CUDA graphs |
+| A100 · `flash2` | Packed projection GEMMs, CUDA QKV split + Q/K RMSNorm + RoPE, PyTorch flash SDPA and fused SwiGLU | Triton grouped attention or paged FlashAttention-2, fused RoPE/KV writes and bucketed CUDA graphs |
 | v6e | Pallas SplashAttention, 256-token tiles on aligned widths and 128 otherwise, 128-token compute blocks | XLA grouped-query attention, contiguous donated KV buffers and per-row valid lengths |
 
 In the paged-only GPU baseline, GEMMs accounted for 81% of prefill kernel time at B2×722 and 79% of decode at B16×722. On TPU, aligned Splash tiles cut B64×722 prefill from 2.80 to 1.90 s. Contiguous GQA cut decode from 135.65 to about 64 ms. XProf attributed 902 ms of the prefill saving to attention. At B64, the paged-only A100 measured **2.925 s prefill / 19.59 ms decode** with 722-token rows. TPU measured **1.901 s / 64.11 ms** with 716–722 valid tokens. [GPU code](../../system/fast.py) · [TPU code](../../backends/tpu/engine.py) · [Ampere](https://images.nvidia.com/aem-dam/en-zz/Solutions/data-center/nvidia-ampere-architecture-whitepaper.pdf) · [FA2](https://github.com/Dao-AILab/flash-attention) · [v6e](https://docs.cloud.google.com/tpu/docs/v6e) · [Pallas](https://docs.jax.dev/en/latest/pallas/tpu/details.html)
@@ -15,6 +15,43 @@ Experiment 01 added fixed KV slots, fused Qwen3 operations, CUDA graph replay an
 
 At 24 active requests, the original GPU optimizations reduced median decode step time from 55.04 to 15.62 ms for chat, 93.72 to 17.99 ms for summarize, and 188.25 to 23.62 ms for extract. The full ablations, raw runs and workload-split study are available at their measured revisions. [Assignment 2 summary](assignment2_summary.md) · [Assignment 2 measurements](assignment2_metrics.csv) · [Experiment 01 results](https://github.com/gabrielkmbo/dynamic-disagg/blob/4ba87999ce0adfd809f37c233e3059bc59fbbd75/experiments/01-decode/results.md) · [Workload-split study](https://github.com/gabrielkmbo/dynamic-disagg/blob/86e01069a0dc6264969af826e17a99050cb534f5/experiments/02-workload-split/summary.md)
 
+### Native CUDA kernel comparison
+
+The A100 prefill path fuses the packed QKV split, Q/K RMSNorm and rotary embedding into one CUDA launch per layer. Each warp handles one head and preserves the BF16 rounding of the frozen implementation. PyTorch flash SDPA handles the attention itself, including the lower-right causal mask for chunked prompts. On one warmed A100, full-model prefill latency fell from **56.37 to 51.17 ms** for one 722-token prompt, **101.84 to 94.02 ms** for two, **113.34 to 103.97 ms** for one 1,651-token prompt, and **285.84 to 266.31 ms** for one 4,000-token prompt. All logits and every layer’s KV tensors matched bit-for-bit on nine shapes spanning 14 prompt rows. Four chunked schedules also matched their frozen controls. [CUDA source](../../system/prefill_qkv.cu) · [Hardware check](../../scripts/check_engine.py)
+
+| Component | Paired A100 result | Frozen choice |
+|---|---|---|
+| Prefill attention | Direct vLLM variable-length FlashAttention-2 cut full prefill time by 0.15–1.33% in seven shapes. Its first token matched the control on 10/11 prompt rows. | PyTorch flash SDPA with the bitwise-checked CUDA QKV preparation |
+| Grouped-query decode | At 16 rows, Triton / native CUDA WMMA took **45.41 / 53.79 µs** for chat, **82.37 / 99.79 µs** for summarize, and **183.17 / 226.94 µs** for extract. CUDA won 1/18 initial shapes and 3/16 additional low-occupancy shapes, all with sparse, oversized caches. | Triton grouped decode, paged FlashAttention-2 for large graphs |
+| Dense GEMMs and MLP | Direct cuBLASLt matched all 48 reference projection outputs. Native CUDA SwiGLU matched across all 12 shapes and changed median full-MLP latency by +0.04%. A CUTLASS gate/up replacement took full-model extract prefill from 266.68 to 273.59 ms. | Packed PyTorch/vendor GEMMs and Triton SwiGLU |
+| Residual fusion | Fusing residual adds into the GEMMs cut full-model decode 0.6–2.0% on six shapes, but changed free-running greedy sequences on two. | Existing BF16 rounding |
+
+Qwen3-8B uses 32 query heads and eight KV heads for attention. Its feed-forward block is a dense gated MLP. Native decode tests used both head-major and token-major KV, padded slots, ragged lengths and CUDA graph replay.
+
+The three serving arms change one component at a time. Cells give p90 TTFT / TPOT in milliseconds and joint SLO passes. The 28/s test uses the historical 96-slot setting and one NCCL channel. The other rows use their frozen per-trace settings.
+
+| Four-A100 workload | Previous engine | Native CUDA decode trial | Selected CUDA prefill |
+|---|---:|---:|---:|
+| Chat 8/s, 2P/2D, seed 1234 | 69.61 / 15.02 · 64/64 | 71.97 / 15.55 · 64/64 | 64.75 / 14.99 · 64/64 |
+| Summarize 8/s, 3P/1D | 134.68 / 19.95 · 64/64 | 137.58 / 21.86 · 64/64 | 122.36 / 20.03 · 64/64 |
+| Extract 6/s, 3P/1D | 519.02 / 16.40 · 64/64 | 518.36 / 17.46 · 64/64 | 456.21 / 16.58 · 64/64 |
+| Azure conversation, 2P/2D | 172.25 / 15.01 · 59/64 | 172.52 / 14.72 · 59/64 | 158.10 / 15.13 · 59/64 |
+| Azure code, 2P/2D | 628.56 / 17.62 · 22/48 | 627.61 / 17.25 · 22/48 | 552.53 / 17.07 · 23/48 |
+| Chat 28/s, 2P/2D | 171.37 / 20.99 · 1908/2000 | 169.65 / 21.08 · 1912/2000 | 137.02 / 21.00 · 1992/2000 |
+
+The native grouped decoder reduced p90 TPOT on the first Azure conversation and code replays by 0.29 and 0.37 ms, respectively. It gained no joint passes on either trace.
+
+At 28/s, p90 arrival-to-prefill-start fell from 78.30 to 49.36 ms and p90 prefill execution from 104.18 to 95.43 ms. All failures in this run exceeded TTFT. On a second replay of the same 28/s seed, joint passes were **1,911/2,000** and **1,992/2,000** for the previous and selected engines. Azure code repeated at 22/48 and 23/48.
+
+Across the 12 primary workloads, the selected engine completed all 2,696 requests. It matched the previous engine on 2,693 first tokens and 2,237 full greedy sequences. Serving can change which requests share a batch. The bitwise prefill comparison holds shape and inputs fixed. [All workloads and repeats](https://github.com/gabrielkmbo/dynamic-disagg/pull/1)
+
+On the GPU VM, the measured checkouts, runner, raw request logs and kernel experiment bundle are under `/home/team2/gabe/benchmarks/native-kernels-mSurC0Fl`. Run this command from that directory to replay a matched case.
+
+```bash
+/home/team2/kvplace/.venv/bin/python run_matrix.py \
+  control:chat1234:my_chat native:chat1234:my_chat final:chat1234:my_chat
+```
+
 ### Selecting the A100 decode kernel
 
 The frozen rule uses grouped attention when the CUDA graph’s padded row count multiplied by the number of KV heads fits within four groups per GPU streaming multiprocessor. Larger graphs use paged FlashAttention-2. The grouped kernel stops its 64-token loop at each request’s valid length. Pools that can use both kernels hold one copy of KV in token-major pages. The choice depends only on graph geometry and hardware. [Measured implementation](https://github.com/gabrielkmbo/dynamic-disagg/commit/89b03315e6b04d053d8a3c0880131234bfbf5e00)
@@ -23,7 +60,7 @@ We compared the exact Experiment 01 revision (`4ba8799`), the previous paged-onl
 
 We froze the rule and tested seven new shapes on three A100s, spanning 2–61 active rows and 251–1,507 prompt tokens. The update measured 0.1–7.2% faster than Experiment 01 on decode. It beat paged-only on five shapes by 2.4–10.0%. On the two larger graphs it selected the same paged kernel and differed by less than 0.005 ms. Experiment 01 retained a small advantage on some short prefills (35.16 vs 36.27 ms for one 273-token prompt) and on end-to-end extract TPOT (0.16 ms/token). Its automatic SDPA selection and grouped decode remain available together via `--engine gqa`.
 
-### Matched four-A100 serving runs
+### Matched four-A100 serving runs at `89b0331`
 
 Cells give marginal p90 TTFT / TPOT in milliseconds. The final column counts offered requests meeting both fixed thresholds. Each row holds inputs, arrival policy, seed, placement, slot cap and NCCL channels fixed across engines. The two Azure rows use the exact Experiment 01 model and kernel sources in the newer driver to preserve recorded arrival offsets.
 
@@ -55,11 +92,13 @@ Raw runs on the project VMs are under `/home/team2/gabe/benchmarks/engine-review
 
 ## Run from /home/team2/gabe/dynamic-disagg
 
-The GPU project uses PyTorch 2.13.0+cu132, Triton 3.7.1, vLLM 0.30.0’s FA2 wrapper and a Transformers 4.51.3 overlay. The independent reference uses vLLM 0.33.0. The TPU uses JAX/jaxlib 0.7.1 and libtpu 0.0.20.
+The measured GPU environment uses PyTorch 2.13.0+cu132, Triton 3.7.1, vLLM 0.30.0’s FA2 wrapper and a Transformers 4.51.3 overlay. The native prefill extension requires a CUDA toolkit with `nvcc`, a C++ compiler and Ninja on the first run. The VM uses CUDA Toolkit 12.9. PyTorch caches the compiled extension across runs. The independent reference uses vLLM 0.33.0. The TPU uses JAX/jaxlib 0.7.1 and libtpu 0.0.20.
 
 ```bash
 # GPU. Keep four NCCL channels for every placement and for --engine gqa comparisons.
-source ../gpu_env.sh
+export PATH="/home/team2/kvplace/.venv/bin:/usr/local/cuda/bin:$PATH"
+export PYTHONPATH="$PWD:/home/team2/gabe/gpu-runtime"
+export HF_HUB_OFFLINE=1 CUDA_HOME=/usr/local/cuda TORCH_CUDA_ARCH_LIST=8.0
 export NCCL_MAX_P2P_NCHANNELS=4
 python -m scripts.check_engine --engine flash2
 torchrun --standalone --nproc_per_node=4 -m scripts.run_experiment \
