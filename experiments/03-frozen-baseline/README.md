@@ -74,6 +74,12 @@ These four-chip replays use the same weights, prompts, arrivals, output lengths,
 | Chat, 4 every 0.55 s | 4 colocated | 3,871.51 / 18.47 | 3,835.02 / 18.47 | 16 → 16 of 64 |
 | Chat, 4 every 0.55 s | 1P/3D | 1,725.42 / 51.45 | 1,696.20 / 51.57 | 44 → 44 of 64 |
 | Rerank, 4,000 → 1 | 1P/3D | 568.95 / — | 307.19 / — | 32 → 32 of 32 |
+| Azure conversation | 2P/2D | 18,390.84 / 178.26 | 18,300.85 / 178.65 | 22 → 23 of 64 |
+| Azure code | 2P/2D | 2,000.17 / 209.34 | 635.73 / 177.23 | 8 → 24 of 48 |
+
+In the Azure code pair, p90 prefill execution fell from 854.8 to 381.9 ms and p90 queueing from 1,529.0 to 337.3 ms. All eight requests that passed previously still passed, and another 16 met both thresholds. With the run order reversed, Azure code again passed **8/48 → 24/48** (2,000.83 / 209.28 → 635.71 / 177.00 ms). Azure conversation repeated at **22/64 → 23/64**. On a second B4 chat replay at 0.95 s, colocated TTFT was 98.62 → 84.03 ms and 1P/3D TTFT was 98.50 → 83.92 ms. Both passed 36/36 again.
+
+Across the 12 trace workloads, all 2,696 complete output sequences matched the old engine. At 28 chat requests/s with 2P/2D, both passed **8/2,000**. The 2,000 arrivals spanned 72.4 s, while each TPU replay took about 45 minutes to drain. This trace path decodes one request at a time on each replica. p90 TTFT was **39.34 → 39.30 minutes** and TPOT was **58.74 → 58.66 ms**. [Full TPU results and repeats](https://github.com/gabrielkmbo/dynamic-disagg/pull/1)
 
 The full logits and KV matched bitwise at B4×722, B64×722 and B1×4,000. A ragged B3×1,073 holdout matched KV and first-token IDs with a small logit difference. At two tile boundaries, decode from transferred KV matched independent full-prefill top tokens for all eight rows. The TPU also resumed the A100's 737,280-byte KV fixture with tokens `264, 3146, 304`.
 
