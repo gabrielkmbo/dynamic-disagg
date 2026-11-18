@@ -236,7 +236,7 @@ def main() -> None:
                 torch.distributed.barrier()
         del probe
     root = Path(__file__).resolve().parents[1]
-    sources = sorted([*root.glob('system/*.py'), root/'transfer.py',
+    sources = sorted([*root.glob('system/*.py'), *root.glob('system/*.cu'), root/'transfer.py',
                       root/'constants.py', Path(__file__).resolve()])
     source_hash = hashlib.sha256(b''.join(
         str(p.relative_to(root)).encode() + b'\0' + p.read_bytes() for p in sources)).hexdigest()

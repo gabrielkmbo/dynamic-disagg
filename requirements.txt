@@ -13,6 +13,7 @@
 --extra-index-url https://download.pytorch.org/whl/cu130
 
 torch==2.13.0+cu130
+ninja
 transformers==4.51.3
 accelerate>=0.30.0
 safetensors>=0.4.0

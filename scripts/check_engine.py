@@ -43,6 +43,18 @@ def main():
     sin = torch.randn_like(cos)
     pos = torch.tensor([0, 900, 3], device=device)
     slots = torch.tensor([-1, 3, 1], device=device)
+    if args.engine == "flash2":
+        packed = torch.cat([q.flatten(1), k.flatten(1), v.flatten(1)], dim=1)
+        weights = q[0, 0], k[1, 0]
+        fused_q, fused_k, fused_v = kernels.native_prefill()(
+            packed, *weights, cos, sin, pos, q.size(1), k.size(1), 1e-6
+        )
+        for x, weight, observed in zip((q, k), weights, (fused_q, fused_k)):
+            normed = kernels.norm(x, weight)
+            rotated = torch.cat([-normed[..., 64:], normed[..., :64]], -1)
+            expected = normed * cos[pos, None] + rotated * sin[pos, None]
+            torch.testing.assert_close(observed, expected, rtol=0, atol=0)
+        torch.testing.assert_close(fused_v, v, rtol=0, atol=0)
     kc = torch.zeros(4, 8, 1024, 128, device=device, dtype=torch.bfloat16)
     vc = torch.zeros_like(kc)
     actual = kernels.rope_store(q, k, v, cos, sin, pos, slots, kc, vc)

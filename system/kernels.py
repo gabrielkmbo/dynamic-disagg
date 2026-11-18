@@ -1,8 +1,21 @@
-"""Small Ampere-compatible Triton kernels; no Hopper-only instructions."""
+"""Ampere kernels for Qwen3 prefill and decode."""
+
+from functools import cache
+from pathlib import Path
 
 import torch
 import triton as tr
 import triton.language as tl
+
+
+@cache
+def native_prefill():
+    """Load once during worker warmup, before timed prefill calls."""
+    from torch.utils.cpp_extension import load
+
+    load(name="cs349e_prefill_qkv", sources=[str(Path(__file__).with_name("prefill_qkv.cu"))],
+         extra_cuda_cflags=["-O3"], is_python_module=False)
+    return torch.ops.cs349e_prefill.qkv.default
 
 
 @tr.jit

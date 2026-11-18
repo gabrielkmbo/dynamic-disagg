@@ -63,6 +63,27 @@ class Model:
                     m.gate_up_weight[cfg.intermediate_size :], requires_grad=False
                 )
 
+    def _project_qkv(self, x, a, positions, prefill):
+        if self.variant == "static":
+            q, k, v = a.q_proj(x), a.k_proj(x), a.v_proj(x)
+        else:
+            packed = F.linear(x, a.qkv_weight)
+            if prefill and self.variant == "flash2" and self.d == 128:
+                return kernels.native_prefill()(packed, a.q_norm.weight, a.k_norm.weight,
+                                                self.cos, self.sin, positions, self.hq, self.hk, 1e-6)
+            q, k, v = packed.split([self.hq * self.d, self.hk * self.d, self.hk * self.d], dim=-1)
+        q, k, v = (q.reshape(-1, self.hq, self.d), k.reshape(-1, self.hk, self.d),
+                   v.reshape(-1, self.hk, self.d).contiguous())
+        if self.variant == "static":
+            q, k = a.q_norm(q), a.k_norm(k)
+        else:
+            q, k = kernels.norm(q, a.q_norm.weight), kernels.norm(k, a.k_norm.weight)
+        if prefill:
+            c, s = self.cos[positions, None], self.sin[positions, None]
+            q = q * c + torch.cat([-q[..., self.d // 2 :], q[..., : self.d // 2]], -1) * s
+            k = k * c + torch.cat([-k[..., self.d // 2 :], k[..., : self.d // 2]], -1) * s
+        return q, k, v
+
     def forward(self, tokens, positions, cache, slots=None, final=True, page_metadata=None):
         backend = (sdpa_kernel(SDPBackend.FLASH_ATTENTION)
                    if slots is None and self.variant == "flash2" else nullcontext())
@@ -82,29 +103,8 @@ class Model:
                 if fused
                 else layer.input_layernorm(x)
             )
-            if fused:
-                q, k, v = F.linear(x, a.qkv_weight).split(
-                    [self.hq * self.d, self.hk * self.d, self.hk * self.d], dim=-1
-                )
-            else:
-                q, k, v = a.q_proj(x), a.k_proj(x), a.v_proj(x)
-            q, k, v = (
-                q.reshape(-1, self.hq, self.d),
-                k.reshape(-1, self.hk, self.d),
-                v.reshape(-1, self.hk, self.d).contiguous(),
-            )
-            q = kernels.norm(q, a.q_norm.weight) if fused else a.q_norm(q)
-            k = kernels.norm(k, a.k_norm.weight) if fused else a.k_norm(k)
+            q, k, v = self._project_qkv(x, a, positions, slots is None)
             if slots is None:
-                c, s = self.cos[positions, None], self.sin[positions, None]
-                q = (
-                    q * c
-                    + torch.cat([-q[..., self.d // 2 :], q[..., : self.d // 2]], -1) * s
-                )
-                k = (
-                    k * c
-                    + torch.cat([-k[..., self.d // 2 :], k[..., : self.d // 2]], -1) * s
-                )
                 q, k, v = (
                     t.reshape(batch, length, -1, self.d).transpose(1, 2)
                     for t in (q, k, v)
@@ -116,10 +116,15 @@ class Model:
                         return None
                     q = q[:, :, -1:]
                     residual = residual.reshape(batch, length, -1)[:, -1]
-                x = F.scaled_dot_product_attention(
-                    q, k, v, attn_mask=causal_lower_right(q.shape[2], k.shape[2]),
-                    enable_gqa=True,
-                )
+                q_len, kv_len = q.shape[2], k.shape[2]
+                # A final single query sees the entire prefix. Only chunked prompts
+                # need the lower-right causal mask when query and KV lengths differ.
+                if self.variant == "flash2" and q_len in (1, kv_len):
+                    x = F.scaled_dot_product_attention(q, k, v, is_causal=q_len == kv_len,
+                                                       enable_gqa=True)
+                else:
+                    x = F.scaled_dot_product_attention(q, k, v, attn_mask=causal_lower_right(q_len, kv_len),
+                                                       enable_gqa=True)
                 x = x.transpose(1, 2).reshape(-1, self.hq * self.d)
             else:
                 q = kernels.rope_store(
