@@ -3,7 +3,7 @@ Controller: request admission, dispatch, handoff relay, and metric collection.
 
 Runs on rank 0 in a thread of its own, alongside that rank's worker. It:
 
-  1. replays a trace as a Poisson arrival process at a target rate,
+  1. replays recorded arrival offsets or samples seeded Poisson arrivals,
   2. dispatches each arrival to a prefill worker (round robin),
   3. relays HANDOFF messages from prefill workers to the assigned decode
      worker,
@@ -16,6 +16,7 @@ You do not implement dispatch in this assignment.
 
 from __future__ import annotations
 
+import math
 import random
 import threading
 import time
@@ -26,11 +27,26 @@ from system.comms import ControlServer
 from system.metrics import MetricStore
 
 
+def recorded_arrivals(trace: List[Dict[str, Any]]) -> Optional[List[float]]:
+    """Read per-request seconds from replay start, preserving simultaneous arrivals."""
+    if not any("arrival_s" in row for row in trace):
+        return None
+    offsets = []
+    for row in trace:
+        t = row.get("arrival_s")
+        if type(t) not in (float, int) or not math.isfinite(t) or t < 0:
+            raise ValueError("every timed trace row needs a finite nonnegative arrival_s")
+        if offsets and t < offsets[-1]:
+            raise ValueError("arrival_s must be nondecreasing in file order")
+        offsets.append(t)
+    return offsets
+
+
 class Controller:
     def __init__(
         self,
         trace: List[Dict[str, Any]],
-        rate: float,
+        rate: Optional[float],
         prefill_ranks: List[int],
         decode_ranks: List[int],
         colocated: bool,
@@ -55,9 +71,10 @@ class Controller:
     # -- arrival generation -------------------------------------------------
 
     def _arrival_times(self) -> List[float]:
-        """Poisson process at `self.rate`, independent of the trace's own
-        timestamps. Fixed seed so that two configurations see the identical
-        arrival pattern and the comparison is apples to apples."""
+        """Replay the supplied schedule or use the assignment's seeded Poisson process."""
+        offsets = recorded_arrivals(self.trace)
+        if offsets is not None:
+            return offsets
         rng = random.Random(self.seed)
         t = 0.0
         out = []
@@ -90,6 +107,8 @@ class Controller:
 
         arrivals = self._arrival_times()
         t0 = time.time()
+        # An intentionally quiet interval on a recorded trace is not a hung worker.
+        drain_after = t0 + arrivals[-1] if self.trace and "arrival_s" in self.trace[0] else t0
 
         dispatcher = threading.Thread(
             target=self._dispatch_loop, args=(arrivals, t0), daemon=True
@@ -100,7 +119,7 @@ class Controller:
         while self._n_done < len(self.trace):
             msg = self.server.poll(timeout=0.05)
             if msg is None:
-                if time.time() - last_progress > drain_timeout:
+                if time.time() - max(last_progress, drain_after) > drain_timeout:
                     print(f"[controller] draining timed out with "
                           f"{self._n_done}/{len(self.trace)} complete")
                     break
@@ -122,7 +141,9 @@ class Controller:
             if target > now:
                 time.sleep(target - now)
 
-            arrival_t = time.time()
+            dispatch_t = time.time()
+            # Recorded arrivals are offered even if a burst delays this dispatcher.
+            arrival_t = target if "arrival_s" in req else dispatch_t
             self.metrics.create(
                 rid, req["prompt_len"], req["output_len"], arrival_t
             )
@@ -144,7 +165,7 @@ class Controller:
                 self._rr_decode += 1
 
             rec = self.metrics.get(rid)
-            rec.dispatch_t = arrival_t
+            rec.dispatch_t = dispatch_t
             rec.prefill_rank = worker
             rec.decode_rank = decode_rank
 
@@ -188,6 +209,9 @@ class Controller:
 
         elif kind == "DONE":
             if rec is not None:
+                if "prefill_end_t" in msg:
+                    rec.prefill_start_t = msg["prefill_start_t"]
+                    rec.prefill_end_t = msg["prefill_end_t"]
                 rec.token_times = msg.get("token_times", [])
                 rec.tokens = msg.get("tokens", [])
                 rec.done_t = msg.get("done_t", 0.0)

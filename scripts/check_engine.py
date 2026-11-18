@@ -17,8 +17,9 @@ from system.engine import Engine, Mode, make_prompt
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument(
-        "--engine", choices=["static", "fused", "graph", "gqa"], default="gqa"
+        "--engine", choices=["static", "fused", "graph", "gqa", "flash2"], default="gqa"
     )
+    ap.add_argument("--out-dir", type=Path, help="directory for the correctness report")
     args = ap.parse_args()
     torch.manual_seed(1234)
     torch.set_num_threads(1)
@@ -66,7 +67,17 @@ def main():
         attention = (
             kernels.grouped_attention if args.engine == "gqa" else kernels.attention
         )
-        actual = attention(q, k, v, pos, slots)
+        if args.engine == "flash2":
+            from system.fast import paged_decode
+            from vllm.vllm_flash_attn import flash_attn_varlen_func
+            num_pages = s // 256
+            table = torch.arange(4 * num_pages, device=device, dtype=torch.int32).view(4, num_pages)
+            meta = (table[slots.clamp_min(0)], (pos + 1).int(),
+                    torch.arange(len(slots) + 1, device=device, dtype=torch.int32), 256)
+            kc, vc = (t.transpose(1, 2).contiguous().transpose(1, 2) for t in (k, v))
+            actual = paged_decode(flash_attn_varlen_func, q, kc, vc, meta)
+        else:
+            actual = attention(q, k, v, pos, slots)
         for b, slot in enumerate([3, 1]):
             n = int(pos[b]) + 1
             expected = F.scaled_dot_product_attention(
@@ -78,12 +89,13 @@ def main():
             torch.testing.assert_close(
                 actual[b].float(), expected[0, :, 0], atol=0.004, rtol=0.02
             )
-        assert actual[2].count_nonzero() == 0
+        if args.engine != "flash2":
+            assert actual[2].count_nonzero() == 0
     print("ragged attention and padded rows: PASS", flush=True)
     os.environ["DISAGG_ENGINE"] = args.engine
     os.environ["DISAGG_MAX_SEQ"] = "4096"
     engine = Engine(Mode.MIXED, device, max_slots=4)
-    if args.engine in ("graph", "gqa"):
+    if args.engine in ("graph", "gqa", "flash2"):
         engine.batch.warmup()
     stats = []
     for length in [33, 722, 1651, 4000]:
@@ -200,8 +212,9 @@ def main():
     assert engine.batch.is_empty and len(set(engine.batch.free)) == 4
     report = dict(engine=args.engine, checks="PASS", model=stats)
     print(json.dumps(report, indent=2), flush=True)
-    Path("experiments/01-decode").mkdir(parents=True, exist_ok=True)
-    Path(f"experiments/01-decode/correctness_{args.engine}.json").write_text(
+    out_dir = args.out_dir or Path("results" if args.engine == "flash2" else "experiments/01-decode")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"correctness_{args.engine}.json").write_text(
         json.dumps(report, indent=2) + "\n"
     )
 

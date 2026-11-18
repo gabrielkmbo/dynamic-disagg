@@ -54,7 +54,9 @@ def _rope_store(
     QC,
     KC,
     VC,
-    S: tl.constexpr,
+    SLOT_STRIDE: tl.constexpr,
+    HEAD_STRIDE: tl.constexpr,
+    TOKEN_STRIDE: tl.constexpr,
     D: tl.constexpr,
     HQ: tl.constexpr,
     HK: tl.constexpr,
@@ -78,7 +80,7 @@ def _rope_store(
         ka = (k * c).to(K.dtype.element_ty).to(tl.float32)
         kz = (kr * s).to(K.dtype.element_ty).to(tl.float32)
         v = tl.load(V + (b * HK + h) * D + d)
-        dest = ((slot * HK + h) * S + pos) * D + d
+        dest = slot * SLOT_STRIDE + h * HEAD_STRIDE + pos * TOKEN_STRIDE + d
         tl.store(KC + dest, ka + kz, slot >= 0)
         tl.store(VC + dest, v, slot >= 0)
 
@@ -96,7 +98,7 @@ def rope_store(q, k, v, cos, sin, positions, slots, kc, vc):
         out,
         kc,
         vc,
-        kc.shape[2],
+        *kc.stride()[:3],
         q.shape[2],
         q.shape[1],
         k.shape[1],

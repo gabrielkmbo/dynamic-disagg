@@ -1,11 +1,25 @@
 """Qwen3 prefill/decode with stable KV slots, fused kernels, and CUDA graphs."""
 
+from contextlib import nullcontext
+
 import torch
 import torch.nn.functional as F
+from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.nn.attention.bias import causal_lower_right
 
 from constants import MAX_SEQ_LEN
 from system import kernels
+
+
+def paged_decode(flash_forward, q, k, v, page_metadata):
+    """FlashAttention-2 over fixed per-slot pages; all views are zero-copy."""
+    blocks, lengths, cu_q, page_size = page_metadata
+    _, kv_heads, capacity, head_dim = k.shape
+    pages = (t.transpose(1, 2).view(-1, page_size, kv_heads, head_dim) for t in (k, v))
+    return flash_forward(
+        q, *pages, max_seqlen_q=1, cu_seqlens_q=cu_q, max_seqlen_k=capacity,
+        seqused_k=lengths, block_table=blocks, causal=False, fa_version=2,
+    )
 
 
 class Model:
@@ -25,6 +39,9 @@ class Model:
             torch.empty(1, dtype=torch.bfloat16, device=model.device), positions
         )
         self.cos, self.sin = cos[0].contiguous(), sin[0].contiguous()
+        if variant == "flash2":
+            from vllm.vllm_flash_attn import flash_attn_varlen_func
+            self.flash_forward = flash_attn_varlen_func
         if variant != "static":
             # Rebind HF weights to views of the packed storage: no second model copy.
             for layer in model.model.layers:
@@ -49,7 +66,7 @@ class Model:
                     m.gate_up_weight[cfg.intermediate_size :], requires_grad=False
                 )
 
-    def forward(self, tokens, positions, cache, slots=None, final=True):
+    def forward(self, tokens, positions, cache, slots=None, final=True, page_metadata=None):
         batch = tokens.shape[0] if tokens.ndim == 2 else 1
         length = tokens.numel() // batch
         x = self.model.model.embed_tokens(tokens.reshape(-1))
@@ -96,14 +113,15 @@ class Model:
                         return None
                     q = q[:, :, -1:]
                     residual = residual.reshape(batch, length, -1)[:, -1]
-                # Let PyTorch choose its Ampere flash SDPA kernel, keeping GQA native.
-                x = F.scaled_dot_product_attention(
-                    q,
-                    k,
-                    v,
-                    attn_mask=causal_lower_right(q.shape[2], k.shape[2]),
-                    enable_gqa=True,
-                )
+                backend = sdpa_kernel(SDPBackend.FLASH_ATTENTION) if self.variant == "flash2" else nullcontext()
+                with backend:
+                    x = F.scaled_dot_product_attention(
+                        q,
+                        k,
+                        v,
+                        attn_mask=causal_lower_right(q.shape[2], k.shape[2]),
+                        enable_gqa=True,
+                    )
                 x = x.transpose(1, 2).reshape(-1, self.hq * self.d)
             else:
                 q = kernels.rope_store(
@@ -117,14 +135,18 @@ class Model:
                     cache[i, 0],
                     cache[i, 1],
                 )
-                attention = (
-                    kernels.grouped_attention
-                    if self.variant == "gqa"
-                    else kernels.attention
-                )
-                x = attention(q, cache[i, 0], cache[i, 1], positions, slots).reshape(
-                    -1, self.hq * self.d
-                )
+                if self.variant == "flash2":
+                    x = paged_decode(self.flash_forward, q, *cache[i].unbind(0),
+                                     page_metadata).reshape(-1, self.hq * self.d)
+                else:
+                    attention = (
+                        kernels.grouped_attention
+                        if self.variant == "gqa"
+                        else kernels.attention
+                    )
+                    x = attention(q, cache[i, 0], cache[i, 1], positions, slots).reshape(
+                        -1, self.hq * self.d
+                    )
             x = a.o_proj(x) + residual
             residual = x
             x = (
@@ -164,11 +186,25 @@ class DecodeBatch:
             cfg.num_key_value_heads,
             cfg.head_dim,
         )
-        self.kv = torch.empty(
-            (cfg.num_hidden_layers, 2, max_slots, self.hk, max_seq_len, self.d),
-            dtype=torch.bfloat16,
-            device=device,
-        )
+        # Fixed contiguous pages per slot preserve assignment admission and eviction.
+        # The flash path uses token-major storage so each paged-cache view is zero-copy.
+        if variant == "flash2":
+            self.page_size = 256
+            pages = (max_seq_len + self.page_size - 1) // self.page_size
+            storage = torch.empty(
+                cfg.num_hidden_layers, 2, max_slots, pages * self.page_size,
+                self.hk, self.d, device=device, dtype=torch.bfloat16,
+            )
+            self.kv = storage.transpose(3, 4)
+            self.page_table = torch.arange(max_slots * pages, device=device,
+                                           dtype=torch.int32).view(max_slots, pages)
+            self.cu_q = torch.arange(max_slots + 1, device=device, dtype=torch.int32)
+        else:
+            self.kv = torch.empty(
+                (cfg.num_hidden_layers, 2, max_slots, self.hk, max_seq_len, self.d),
+                dtype=torch.bfloat16,
+                device=device,
+            )
         # rid -> [physical slot, true length, last token, remaining outputs]
         self.requests = {}
         self.free = list(reversed(range(max_slots)))
@@ -217,12 +253,17 @@ class DecodeBatch:
             self.free.append(self.requests.pop(rid)[0])
 
     def forward(self, tokens, positions, slots):
-        return self.runner.forward(tokens, positions, self.kv, slots)
+        metadata = None
+        if self.variant == "flash2":
+            # Graph padding rows read slot zero and never write its KV.
+            metadata = (self.page_table[slots.clamp_min(0)], (positions + 1).int(),
+                        self.cu_q[:tokens.numel()+1], self.page_size)
+        return self.runner.forward(tokens, positions, self.kv, slots, page_metadata=metadata)
 
     @torch.inference_mode()
     def warmup(self):
         # Capture before READY; never charge compilation/capture to a request.
-        if self.variant not in ("graph", "gqa"):
+        if self.variant not in ("graph", "gqa", "flash2"):
             return
         stream = torch.cuda.Stream(device=self.device)
         stream.wait_stream(torch.cuda.current_stream())
@@ -248,7 +289,7 @@ class DecodeBatch:
         b = len(rows)
         bucket = (
             next(x for x in self.buckets if x >= b)
-            if self.variant in ("graph", "gqa")
+            if self.variant in ("graph", "gqa", "flash2")
             else b
         )
         meta = torch.tensor(
@@ -260,7 +301,7 @@ class DecodeBatch:
             dtype=torch.long,
             device=self.device,
         )
-        if self.variant in ("graph", "gqa"):
+        if self.variant in ("graph", "gqa", "flash2"):
             graph, tokens, positions, slots, output = self.graphs[bucket]
             tokens.copy_(meta[0])
             positions.copy_(meta[1])

@@ -24,6 +24,13 @@ from system.comms import ControlClient
 from system.engine import Engine, Mode, make_prompt, synthetic_cache
 
 
+def _finish_after_prefill(client, rid, first_token, start, end):
+    """One-token requests finish on P and never occupy a decode slot."""
+    client.send({"type": "DONE", "rid": rid, "decode_rank": -1,
+                 "tokens": [first_token], "token_times": [end], "done_t": end,
+                 "prefill_start_t": start, "prefill_end_t": end})
+
+
 # ---------------------------------------------------------------------------
 # Prefill-only
 # ---------------------------------------------------------------------------
@@ -82,7 +89,8 @@ def run_prefill_worker(rank: int, engine: Engine,
             while (requests and len(group) < prefill_batch
                    and requests[0]['prompt_len'] == group[0]['prompt_len']):
                 group.append(requests.pop(0))
-            while len(pending_sends) + len(group) > MAX_PENDING_SENDS:
+            transfers_needed = sum(r['max_new'] > 1 for r in group)
+            while len(pending_sends) + transfers_needed > MAX_PENDING_SENDS:
                 time.sleep(0.001)
                 _flush_completed()
             prompts = [make_prompt(r['prompt_len'], r['seed']) for r in group]
@@ -93,6 +101,10 @@ def run_prefill_worker(rank: int, engine: Engine,
             t_prefill_end = time.time()
             for msg, (first_token, cache) in zip(group, outputs):
                 rid, seq_len = msg['rid'], msg['prompt_len']
+                if msg['max_new'] == 1:
+                    _finish_after_prefill(client, rid, first_token, t_start, t_prefill_end)
+                    del cache
+                    continue
                 payload = transfer.pack_kv(cache, rid, seq_len)
                 # Metadata must precede the send so the receiver can post irecv.
                 client.send({'type': 'HANDOFF', 'rid': rid, 'seq_len': seq_len,
@@ -253,8 +265,10 @@ def run_mixed_worker(rank: int, engine: Engine,
             if msg["type"] == "REQ_META":
                 queue.append(msg)
 
-        if prefilling is None and queue and engine.batch.has_room:
-            count = min(prefill_batch if not chunk_size else 1, engine.batch.max_slots-len(engine.batch))
+        if prefilling is None and queue and (engine.batch.has_room or queue[0]['max_new'] == 1):
+            # A prefill-only request may run even when all decode slots are busy.
+            free = engine.batch.max_slots - len(engine.batch)
+            count = min(prefill_batch if not chunk_size else 1, max(1, free))
             prefilling = [queue.pop(0)]
             while queue and len(prefilling) < count and queue[0]['prompt_len'] == prefilling[0]['prompt_len']:
                 prefilling.append(queue.pop(0))
@@ -278,6 +292,9 @@ def run_mixed_worker(rank: int, engine: Engine,
             if final:
                 for req, (first_token, cache) in zip(prefilling, outputs):
                     rid = req['rid']
+                    if req['max_new'] == 1:
+                        _finish_after_prefill(client, rid, first_token, t_start, t_end)
+                        continue
                     engine.admit(rid, cache.to_legacy_cache(), first_token, req["max_new"])
                     token_log[rid] = {'token_times': [t_end], 'tokens': [first_token]}
                     client.send({'type': 'ADMITTED', 'rid': rid, 'admit_t': t_end,

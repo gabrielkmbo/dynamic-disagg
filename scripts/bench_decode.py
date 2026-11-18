@@ -20,6 +20,10 @@ from system import kernels
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--trace", choices=list(TRACES), default="chat")
+    variants = ["hf", "static", "fused", "graph", "gqa"]
+    ap.add_argument("--engine", choices=[*variants, "flash2"], help="benchmark one engine")
+    ap.add_argument("--prompt-len", type=int, help="override the workload's input length")
+    ap.add_argument("--out-dir", type=Path, default=Path("experiments/01-decode"))
     ap.add_argument("--batches", type=int, nargs="+", default=[1, 8, 24])
     ap.add_argument("--steps", type=int, default=16)
     ap.add_argument("--profile", action="store_true")
@@ -36,6 +40,11 @@ def main():
         choices=["all", "split", "grouped"],
     )
     args = ap.parse_args()
+    if any(n < 1 for n in [*args.batches, args.steps]) or (
+        args.prompt_len is not None and args.prompt_len < 1
+    ):
+        ap.error("batch sizes, steps and prompt length must be positive")
+    args.out_dir.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(1)
     os.environ["DISAGG_ENGINE"] = "hf"
     device = torch.device("cuda:0")
@@ -135,7 +144,7 @@ def main():
             ).write_text(json.dumps(rows, indent=2) + "\n")
         return
     engine = Engine(Mode.PREFILL_ONLY, device)
-    length = TRACES[args.trace]["prompt_len"]
+    length = args.prompt_len or TRACES[args.trace]["prompt_len"]
     capacity = (
         (length + max(TRACES[args.trace]["output_len"], args.steps + 10) + 255)
         // 256
@@ -146,10 +155,10 @@ def main():
     legacy = cache.to_legacy_cache()
     results = []
     prefills = []
-    for variant in ["hf", "static", "fused", "graph", "gqa"]:
+    for variant in [args.engine] if args.engine else variants:
         runner = None if variant == "hf" else Model(engine.model, capacity, variant)
         engine.runner = runner
-        if variant in ["hf", "fused"]:
+        if variant in ["hf", "fused", "flash2"]:
             for count in [1, 2, 4]:
                 prompts = [make_prompt(length, 1234 + i) for i in range(count)]
                 outputs = engine.prefill_batch(prompts)
@@ -171,7 +180,7 @@ def main():
                 if variant == "hf"
                 else FastBatch(runner, device, size, capacity, variant)
             )
-            if variant in ("graph", "gqa"):
+            if variant in ("graph", "gqa", "flash2"):
                 batch.warmup()
             for rid in range(size):
                 batch.admit(rid, legacy, first, args.steps + 10)
@@ -188,6 +197,7 @@ def main():
             row = dict(
                 engine=variant,
                 trace=args.trace,
+                prompt_len=length,
                 batch=size,
                 cache_capacity=capacity,
                 p50_ms=samples[len(samples) // 2],
@@ -214,18 +224,16 @@ def main():
                     dict(name=k, count_per_step=v[0] / 2, gpu_us_per_step=v[1])
                     for k, v in sorted(grouped.items(), key=lambda x: -x[1][1])
                 ]
-                path = Path(
-                    f"experiments/01-decode/profile_{args.trace}_{variant}_b{size}.json"
-                )
+                path = args.out_dir / f"profile_{args.trace}_{variant}_b{size}.json"
                 path.write_text(json.dumps(kernel_rows, indent=2) + "\n")
             del batch
             gc.collect()
             torch.cuda.empty_cache()
         del runner
     suffix = "_profile" if args.profile else ""
-    path = Path(f"experiments/01-decode/decode_{args.trace}{suffix}.json")
+    path = args.out_dir / f"decode_{args.trace}{suffix}.json"
     path.write_text(json.dumps(results, indent=2) + "\n")
-    Path(f"experiments/01-decode/prefill_{args.trace}.json").write_text(
+    (args.out_dir / f"prefill_{args.trace}.json").write_text(
         json.dumps(prefills, indent=2) + "\n"
     )
 

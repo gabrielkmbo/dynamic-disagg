@@ -1,6 +1,9 @@
 # dynamic-disagg
 
-Prefill/decode disaggregation experiments on four A100-SXM4 40 GB GPUs.
+Prefill/decode disaggregation experiments on four A100-SXM4 40 GB GPUs and a four-chip TPU v6e slice.
+
+The [frozen baseline](experiments/03-frozen-baseline/README.md) documents the
+GPU and TPU kernels, KV handoff checks, profiler commands and four-A100 vLLM comparison.
 
 Built from the completed CS349E assignment 2 system at
 `gabrielkmbo/cs349e-assignment2` commit `dadb391`. The Poisson workloads,
