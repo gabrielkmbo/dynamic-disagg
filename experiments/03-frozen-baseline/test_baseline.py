@@ -13,6 +13,14 @@ from system.controller import Controller, recorded_arrivals
 
 
 class AttainmentTest(unittest.TestCase):
+    def test_input_count_in_header_includes_missing_rows(self):
+        path = Mock()
+        path.open.return_value = io.StringIO(json.dumps(
+            {"_type": "header", "config": {"n_requests": 10}}
+        ))
+        with self.assertRaisesRegex(ValueError, "offered count"):
+            read_jsonl(path, 8)
+
     def test_tpu_cohorts_expand_to_offered_requests(self):
         arm = dict(arm="1P3D", batch=4, cohorts=2, osl=1,
                    rows=[dict(ttft_s=.125, tpot_s=0, token_digest="digest")])

@@ -130,6 +130,8 @@ def read_jsonl(path, offered):
             r = json.loads(line)
             if r.get("_type") == "header":
                 metadata = r.get("config", {})
+                if "n_requests" in metadata and metadata["n_requests"] != offered:
+                    raise ValueError("offered count differs from the run's input count")
             if r.get("_type") != "record":
                 continue
             times = r["token_times"]
