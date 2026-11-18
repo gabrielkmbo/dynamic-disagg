@@ -4,16 +4,54 @@ Use one full BF16 replica per A100-SXM4-40GB or v6e chip. Both backends use revi
 
 | | Prefill | Decode |
 | --- | --- | --- |
-| A100 · `flash2` | Native flash SDPA, packed QKV and gate/up GEMMs, fused norm and SwiGLU | vLLM FlashAttention-2, 256-token pages, fused RoPE/KV writes and bucketed CUDA graphs |
+| A100 · `flash2` | Native flash SDPA, packed QKV and gate/up GEMMs, fused norm and SwiGLU | Experiment 01 grouped attention or paged FlashAttention-2, fused RoPE/KV writes and bucketed CUDA graphs |
 | v6e | Pallas SplashAttention, 256-token tiles on aligned widths and 128 otherwise, 128-token compute blocks | XLA grouped-query attention, contiguous donated KV buffers and per-row valid lengths |
 
-GPU GEMMs accounted for 81% of prefill kernel time at B2×722 and 79% of decode at B16×722. On TPU, aligned Splash tiles cut B64×722 prefill from 2.80 to 1.90 s. Contiguous GQA cut decode from 135.65 to about 64 ms. XProf attributed 902 ms of the prefill saving to attention. At B64, the frozen A100 measured **2.925 s prefill / 19.59 ms decode** with 722-token rows. TPU measured **1.901 s / 64.11 ms** with 716–722 valid tokens. [GPU code](../../system/fast.py) · [TPU code](../../backends/tpu/engine.py) · [Ampere](https://images.nvidia.com/aem-dam/en-zz/Solutions/data-center/nvidia-ampere-architecture-whitepaper.pdf) · [FA2](https://github.com/Dao-AILab/flash-attention) · [v6e](https://docs.cloud.google.com/tpu/docs/v6e) · [Pallas](https://docs.jax.dev/en/latest/pallas/tpu/details.html)
+In the paged-only GPU baseline, GEMMs accounted for 81% of prefill kernel time at B2×722 and 79% of decode at B16×722. On TPU, aligned Splash tiles cut B64×722 prefill from 2.80 to 1.90 s. Contiguous GQA cut decode from 135.65 to about 64 ms. XProf attributed 902 ms of the prefill saving to attention. At B64, the paged-only A100 measured **2.925 s prefill / 19.59 ms decode** with 722-token rows. TPU measured **1.901 s / 64.11 ms** with 716–722 valid tokens. [GPU code](../../system/fast.py) · [TPU code](../../backends/tpu/engine.py) · [Ampere](https://images.nvidia.com/aem-dam/en-zz/Solutions/data-center/nvidia-ampere-architecture-whitepaper.pdf) · [FA2](https://github.com/Dao-AILab/flash-attention) · [v6e](https://docs.cloud.google.com/tpu/docs/v6e) · [Pallas](https://docs.jax.dev/en/latest/pallas/tpu/details.html)
 
 ## From Assignment 2 to the frozen engine
 
-Experiment 01 added fixed KV slots, fused Qwen3 operations, CUDA graph replay and grouped-query decode to the Assignment 2 GPU engine. Both `--engine gqa` and the frozen `--engine flash2` use that model and slot manager. Flash2 selects flash SDPA for prefill and paged FlashAttention-2 for decode. The TPU implements the same checkpoint and KV handoff with JAX and Pallas. [GPU model and decode batch](../../system/fast.py) · [TPU engine](../../backends/tpu/engine.py)
+Experiment 01 added fixed KV slots, fused Qwen3 operations, CUDA graph replay and grouped-query decode to the Assignment 2 GPU engine. The default GPU serving engine (`flash2`) reuses that model and slot manager. Prefill selects native flash SDPA once per forward pass. Decode selects a kernel at CUDA graph capture, and both kernels can read the same KV allocation across admission and eviction. The TPU implements the same checkpoint and KV handoff with JAX and Pallas. [GPU model and decode batch](../../system/fast.py) · [TPU engine](../../backends/tpu/engine.py)
 
 At 24 active requests, the original GPU optimizations reduced median decode step time from 55.04 to 15.62 ms for chat, 93.72 to 17.99 ms for summarize, and 188.25 to 23.62 ms for extract. The full ablations, raw runs and workload-split study are available at their measured revisions. [Assignment 2 summary](assignment2_summary.md) · [Assignment 2 measurements](assignment2_metrics.csv) · [Experiment 01 results](https://github.com/gabrielkmbo/dynamic-disagg/blob/4ba87999ce0adfd809f37c233e3059bc59fbbd75/experiments/01-decode/results.md) · [Workload-split study](https://github.com/gabrielkmbo/dynamic-disagg/blob/86e01069a0dc6264969af826e17a99050cb534f5/experiments/02-workload-split/summary.md)
+
+### Selecting the A100 decode kernel
+
+The frozen rule uses grouped attention when the CUDA graph’s padded row count multiplied by the number of KV heads fits within four groups per GPU streaming multiprocessor. Larger graphs use paged FlashAttention-2. The grouped kernel stops its 64-token loop at each request’s valid length. Pools that can use both kernels hold one copy of KV in token-major pages. The choice depends only on graph geometry and hardware. [Measured implementation](https://github.com/gabrielkmbo/dynamic-disagg/commit/89b03315e6b04d053d8a3c0880131234bfbf5e00)
+
+We compared the exact Experiment 01 revision (`4ba8799`), the previous paged-only revision (`f20f3d9`) and the updated engine. In a 12-shape crossover on four A100s, 32 active rows with 2,143-token prompts took **23.83 / 22.95 / 21.22 ms** per decode step, respectively. At 49 active rows and 1,001-token prompts the same engines took **24.13 / 19.90 / 19.91 ms**. These are medians of per-GPU warmed, full-model step medians.
+
+We froze the rule and tested seven new shapes on three A100s, spanning 2–61 active rows and 251–1,507 prompt tokens. The update measured 0.1–7.2% faster than Experiment 01 on decode. It beat paged-only on five shapes by 2.4–10.0%. On the two larger graphs it selected the same paged kernel and differed by less than 0.005 ms. Experiment 01 retained a small advantage on some short prefills (35.16 vs 36.27 ms for one 273-token prompt) and on end-to-end extract TPOT (0.16 ms/token). Its automatic SDPA selection and grouped decode remain available together via `--engine gqa`.
+
+### Matched four-A100 serving runs
+
+Cells give marginal p90 TTFT / TPOT in milliseconds. The final column counts offered requests meeting both fixed thresholds. Each row holds inputs, arrival policy, seed, placement, slot cap and NCCL channels fixed across engines. The two Azure rows use the exact Experiment 01 model and kernel sources in the newer driver to preserve recorded arrival offsets.
+
+| Workload | Experiment 01 GQA | Previous paged-only | Updated default | Joint passes in each run |
+|---|---:|---:|---:|---:|
+| Chat, 8/s, 2P/2D | 71.28 / 15.00 | 71.36 / 15.91 | 71.00 / 14.93 | 64/64 |
+| Summarize, 8/s, 3P/1D | 137.12 / 20.16 | 135.02 / 21.49 | 136.94 / 19.94 | 64/64 |
+| Extract, 6/s, 3P/1D | 517.64 / 16.33 | 519.54 / 16.98 | 519.53 / 16.49 | 64/64 |
+| Azure conversation, 2P/2D | 171.89 / 15.43 | 171.93 / 15.19 | 172.12 / 14.76 | 59/64 |
+| Azure code, 2P/2D | 628.63 / 17.48 | 627.38 / 17.36 | 623.90 / 17.74 | 22/48 |
+
+Seed 1234 used 16 slots per decoder for the assignment workloads, eight for Azure and four NCCL channels throughout this table. Chat and Azure used 203.4/97.2 ms SLOs. Summarize used 423.9/96.8 ms and extract used 1,086.5/97.3 ms. Across all three 8/s chat seeds, the updated 2P/2D engine passed **320/320** with p90 TPOT of **14.64–14.93 ms**, compared with **15.16–15.91 ms** on the paged-only rerun.
+
+Azure code again passed 22/48 on a second run of both frozen revisions. The updated p90 TTFT/TPOT was 631.81/17.25 ms versus 626.01/17.36 ms paged-only, reversing the small timing differences in the table. Against the saved four-replica vLLM reference, the update's joint 90% bounds were 1.9–3.2% lower across the three chat seeds and Azure conversation, and 8.8% higher on Azure code.
+
+At Experiment 01’s original high-load setting, Experiment 01 passed **1,912/2,000** (168.33 / 21.32 ms), paged-only passed **1,908/2,000** (170.52 / 20.99 ms) and the update passed **1,922/2,000** (167.36 / 20.90 ms). This is one paired seed at 28 chat requests/s. To repeat it in each checkout, source the GPU environment and run the following command. Use `--engine gqa` at `4ba8799` and `--engine flash2` at `f20f3d9` and `89b0331`.
+
+```bash
+NCCL_MAX_P2P_NCHANNELS=1 torchrun --standalone --nproc_per_node=4 -m scripts.run_experiment \
+  --engine flash2 --prefill 0,1 --decode 2,3 --trace chat --rate 28 --seed 1234 \
+  --n-requests 2000 --max-slots 96 --prefill-batch 2 --name chat28
+```
+
+The unchanged controls reproduced the saved joint pass counts in all 15 GPU, TPU and vLLM comparisons when counting chat seeds separately. On the eight-request mixed trace, colocated vLLM p90 TTFT moved from 53.17 to 45.23 ms. The colocated project engine measured 60.64/15.51 ms paged-only and 58.93/15.21 ms updated, with 8/8 passes in all runs. On TPU, 0.95-second chat cohorts again passed 36/36 in both placements. At 0.55 seconds the repeats passed 16/64 colocated and 44/64 at 1P/3D. Every TPU output digest matched the saved run.
+
+The updated GPU matched all four HF prefill top tokens and 30/32 teacher-forced decode top tokens (maximum KL 0.00166). Against the paged-only rerun it matched the first token on all 560 requests across the eight A100 serving cases and the entire greedy sequence on 321/560. The serving comparisons fix the requested output length. Pin the engine revision for experiments that depend on generated text. The real GPU↔TPU cache fixture resumed with `264, 3146, 304` in both directions.
+
+Raw runs on the project VMs are under `/home/team2/gabe/benchmarks/engine-review-4YmjH8UW/{old,frozen,updated}/results` on GPU and `/home/team2/gabe/results/tpu/engine-review-17eM6oPs` on TPU.
 
 ## Run from /home/team2/gabe/dynamic-disagg
 
@@ -46,9 +84,9 @@ python backends/tpu/replay.py --weights ../checkpoints/Qwen3-8B --prompt 722 --o
 
 Use `--colocated 0,1,2,3` for the GPU placement control. Both backends accept `--trace PATH` for rows like `{"prompt_len":513,"output_len":9,"arrival_s":0.02}`. Omit `--rate` for recorded offsets. Untimed traces use seeded Poisson arrivals. Custom GPU SLO flags take seconds. Assignment chat, summarize and extract use 722→185, 1,651→90 and 4,000→25. Assignment 3 route and rerank use 722→1 and 4,000→1. Azure traces preserve observed lengths and arrival gaps with synthetic prompt IDs. [Assignment constants](../../constants.py) · [Assignment 3](https://github.com/gabrielkmbo/cs349e-assignment3/tree/main/traces) · [Azure dataset](https://github.com/Azure/AzurePublicDataset/blob/master/AzureLLMInferenceDataset2023.md)
 
-## Serving results
+## Production comparison at the paged-only revision
 
-Each pair below is one **joint 90% TTFT / TPOT** operating point, in milliseconds. Scale the reference’s marginal p90 pair by the smallest common factor that covers 90% of offered requests in each arm. vLLM measures host-streamed token delivery and the project measures worker token readiness. Both exclude HTTP.
+These measurements used the paged-only `flash2` engine at `e970369`. Each pair is one **joint 90% TTFT / TPOT** operating point, in milliseconds. Scale the reference’s marginal p90 pair by the smallest common factor that covers 90% of offered requests in each arm. vLLM measures host-streamed token delivery and the project measures worker token readiness. Both exclude HTTP.
 
 | Four-A100 workload | Requests | Four colocated vLLM replicas | Frozen 2P/2D |
 | --- | ---: | ---: | ---: |
