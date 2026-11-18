@@ -7,6 +7,31 @@ lengths, seed 1234, TTFT SLO from `slo.py`, **TPOT SLO 26 ms**. Nothing else fro
 
 Budget: about **7.5 h of exclusive 4×A100 time** (round 1 runs alone take 5.5–7.3 h), plus about 1 h of setup and checks.
 
+## Before you start (operating rules)
+
+- **Starting point.** Branch `jan/04-workload-split-flash2` at `e90aa8c` or later, on host `ee339-team-wu-yu-sun`, repo
+  `/home/team/jan/dynamic-disagg`. Run `git log --oneline -1` first. If the tip is `4a90530`, the branch hasn't been moved to
+  the rebased stack: stop and ask. Work only in `experiments/04-workload-split-flash2/`.
+- **Python.** 02's `stage.py` hardcodes `ROOT/.venv/bin/python` and `ROOT/.venv/bin/torchrun` (lines 22 and 109). This repo has
+  no `.venv`. Make both read `PY = os.environ.get("EXP_PY", …)` and `TORCHRUN = os.environ.get("EXP_TORCHRUN", …)`, and run with
+  `EXP_PY=/home/team/kvplace/.venv/bin/python EXP_TORCHRUN=/home/team/kvplace/.venv/bin/torchrun`. Don't symlink or modify the kvplace venv.
+  For the overlay (§2), use `/home/team/kvplace/.venv/bin/pip install --no-deps --target <job dir>/overlay transformers==4.51.3`, which leaves the venv itself untouched.
+- **Weights.** `~/.cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d…` is present. Run with `HF_HUB_OFFLINE=1`, with no downloads.
+- **GPUs are shared.** Never kill or signal another user's process. Before each launch, if
+  `nvidia-smi --query-compute-apps=pid --format=csv,noheader` is non-empty, wait (check every 10 min) and log the wait to `PROGRESS.md`.
+  `stage.py` uses `--master_port=29620`; if it's taken, use another port instead of waiting.
+- **Budget.** Stop starting new GPU work after 10 h of GPU time (the estimate is 7.5 h). If you're stopped short, analyze what exists and report the unbracketed cells.
+- **Stop and ask (don't improvise)** when:
+  - any §1 setting can't be matched (e.g. the Transformers 4.51.3 overlay won't import);
+  - `check_engine` fails;
+  - a step 1 gate is out of range;
+  - a cell is still unbracketed after round 2;
+  - a run crashes twice.
+
+  Everything else in this file is decided. Don't re-plan it.
+- **Git.** Commit to this branch as you go: code port, calibration, then results. This host has no GitHub credentials, so don't push. `raw/` stays uncommitted.
+- **Log.** `PROGRESS.md` in 02's style: a UTC timestamp per launch and per decision, plus the numbers behind each gate.
+
 ## How experiment 2 produced the 26 ms figure (and how this run differs)
 
 In 02 every run was configured at TPOT 97.2 ms: early stop, ladder stop and the recorded config. The 26 ms figure is a
