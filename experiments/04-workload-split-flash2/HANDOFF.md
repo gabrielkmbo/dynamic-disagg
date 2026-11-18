@@ -1,7 +1,7 @@
 # Experiment 4: workload split at TPOT 26 ms on the frozen engine (`flash2`)
 
 **Goal:** reproduce `tpot_rescore/tpot26/goodput_abs_causes_logosl.png` from experiment 2 (`86e0106`,
-`experiments/02-workload-split/`) with the frozen GPU engine of `gabe/frozen-engines` (`6968ee9`) in place
+`experiments/02-workload-split/`) with the frozen GPU engine of `gabe/frozen-engines` (`6fa1b75`, which adds the native CUDA prefill kernel) in place
 of `gqa`. Same 52 cells (13 workloads with `ISL + OSL = 2048` × colocated, 1P3D, 2P2D, 3P1D), same per-cell run
 lengths, seed 1234, TTFT SLO from `slo.py`, **TPOT SLO 26 ms**. Nothing else from experiment 2 is redone (§5).
 
@@ -32,7 +32,8 @@ values. Change them in the restored code, never in `system/`, `scripts/`, `trans
 |---|---|---|---|
 | Engine | `gqa` | `flash2` | `run.py` (`DISAGG_ENGINE` and `engine=` in config), `calibrate.py` (same two), `stage.py` (`engine=` in `pending`) |
 | NCCL P2P channels | 1 | **4** | `stage.py` `env()` hardcodes `"1"`; `run.py` `setdefault("…", "1")`. Both become `"4"`. Assert `os.environ["NCCL_MAX_P2P_NCHANNELS"] == "4"` in `run.py` after setup. |
-| Engine source | branch `experiments/02-workload-split` | `system/` at `6968ee9`, unmodified | Run from this branch. `source_sha256` in each header pins it. |
+| Engine source | branch `experiments/02-workload-split` | `system/` at `6fa1b75`, unmodified | Run from this branch. `source_sha256` in each header pins it. 02's `run.py` hashes only `system/*.py`; add `system/*.cu`, as `scripts/run_experiment.py` now does. |
+| Prefill QKV preparation | PyTorch split, Triton RMSNorm, PyTorch RoPE | native CUDA kernel `system/prefill_qkv.cu`: QKV split, Q/K RMSNorm and RoPE in one launch per layer (bitwise equal to the old path), plus `is_causal` SDPA for whole prompts | Automatic for `flash2`. It compiles with `torch.utils.cpp_extension` on first use (§2). |
 | Model | Qwen3-8B @ `b968826d…` | same, BF16 weights and BF16 KV | Assert `config.model_revision == constants.MODEL_REVISION` in `run.py`. |
 | Software stack | as recorded in 02 | PyTorch 2.13.0+cu132, Triton 3.7.1, vLLM 0.30.0 FA2 wrapper, **Transformers 4.51.3** | See §2. |
 | Decode kernel choice | grouped GQA always | frozen rule: grouped while padded rows × 8 KV heads ≤ 4 × SMs (≤ 54 rows on A100), paged FA2 above | Automatic in `system/fast.py`; nothing to set. With 64 slots the KV is allocated paged (256-token pages), the same 18 GiB as before. |
@@ -45,13 +46,21 @@ assignment traces. The 64-slot cap is experiment 2's policy and is kept, which i
 
 ## 2. Environment
 
-- `/home/team/kvplace/.venv` matches the frozen PyTorch, Triton and vLLM versions, but has Transformers 5.21.0.
-  Don't modify it, since another team uses it.
-- The frozen setup is `source /home/team2/gabe/gpu_env.sh`, which adds a Transformers 4.51.3 overlay.
-  It isn't readable from `/home/team`. Ask Gabe for a copy, or rebuild the overlay:
-  `pip install --no-deps --target $OVERLAY transformers==4.51.3` (plus `tokenizers`/`huggingface_hub`
-  if its import fails), then `PYTHONPATH=$OVERLAY:$ROOT`. `stage.py env()` sets `PYTHONPATH=ROOT`,
-  so add the overlay there too.
+- The frozen setup, from `experiments/03-frozen-baseline/README.md` at `6fa1b75`:
+  ```bash
+  export PATH="/home/team2/kvplace/.venv/bin:/usr/local/cuda/bin:$PATH"
+  export PYTHONPATH="$PWD:/home/team2/gabe/gpu-runtime"      # Transformers 4.51.3 overlay
+  export HF_HUB_OFFLINE=1 CUDA_HOME=/usr/local/cuda TORCH_CUDA_ARCH_LIST=8.0
+  export NCCL_MAX_P2P_NCHANNELS=4
+  ```
+  From `/home/team`, use `/home/team/kvplace/.venv`. It has PyTorch 2.13.0+cu132, Triton 3.7.1, vLLM 0.30.0 and Ninja, but
+  Transformers 5.21.0. Don't modify it, since another team uses it. `/home/team2/gabe/gpu-runtime` isn't readable from `/home/team`. Ask Gabe for
+  a copy, or rebuild the overlay with `pip install --no-deps --target $OVERLAY transformers==4.51.3` (plus `tokenizers`/`huggingface_hub`
+  if its import fails) and put `$OVERLAY` where `gpu-runtime` is. `stage.py env()` overwrites `PYTHONPATH` with `ROOT`, so add the overlay there,
+  along with `CUDA_HOME`, `TORCH_CUDA_ARCH_LIST` and the CUDA `PATH`.
+- Native prefill toolchain (checked on this host): `/usr/local/cuda` → CUDA 12.9 `nvcc`, Ninja in the kvplace venv, `/usr/bin/g++`.
+  The extension compiles once and is cached in `~/.cache/torch_extensions`. Compile it with `check_engine` (step 1) before the first torchrun,
+  so four ranks don't build it concurrently during warmup.
 - `../dynamic-disagg-realistic/.venv` (torch 2.14, vLLM 0.33) is the vLLM reference env. **Don't use it for this run.**
 - `export OMP_NUM_THREADS=1 NCCL_NET=Socket HF_HUB_OFFLINE=1`.
 - **The GPUs are shared.** team2 (`kvplace`) runs `flash2` jobs on all four A100s, about 17 GiB each. This
@@ -81,14 +90,16 @@ assignment traces. The 64-slot cap is experiment 2's policy and is kept, which i
 5. Dry check: `python stage.py repro --dry` should list 52 entries, 26 of them longer than 60 s.
 
 **Step 1. Gates (about 20 min of GPU time).**
-1. `python -m scripts.check_engine --engine flash2` passes in the §2 environment.
+1. `python -m scripts.check_engine --engine flash2` passes in the §2 environment. It builds the native prefill extension and checks it bit for bit.
 2. `python calibrate.py` (1 GPU) writes `calibration.json`. Required: the 64-slot and ISL-2000 prefill memory check fits
    (02 recorded a peak of 33.74 of 39.49 GiB). Then `calibrate_extra`, and `calibrate.py --decode-only --batches 1 2 4 8 16`
    writes `calibration_decode_small.json`. Compare against `86e0106`:
    - **Decode step at B=48 and 64, all four contexts.** This matters most here. In 02 these steps (22–28 ms) sit right at the
      26 ms SLO, so TPOT-limited cells move by much more than the step does. A shift above about 5% means round 2 is likely.
      Report it before step 2.
-   - Prefill within about 5% of 39.5–142.3 ms.
+   - **Prefill should be faster** than 02's 39.5–142.3 ms. The native kernel measured 7–9% lower full-model prefill on one A100
+     (56.37 → 51.17 ms at 722 tokens, 113.34 → 103.97 ms at 1,651). If it's not faster, or more than about 15% faster, check that the
+     native path ran (`variant == "flash2"`, `head_dim == 128`) before going on. TTFT-limited cells (18 of 52 at 26 ms) should gain about as much.
    - The batch-1 step (02: 12.9–13.0 ms) gives the course-rule SLO for `flash2`. Record it. The SLO stays 26 ms.
 3. Smoke: one 2P2D launch at ISL 1728, rates {7, 14}, 30 s. Check that the header shows `engine=flash2` and
    `nccl_max_p2p_nchannels=4`, that every request completes at 7 rps, and that `attainment_ladder_planned_pct` is written.
@@ -134,6 +145,9 @@ Experiment 2 took about 14.5 h of GPU time and 419 runs. This run takes about 7.
 - **The SLO is close to the decode step.** At 26 ms, TPOT-limited cells sit where the B≈64 decode step (22–28 ms on `gqa`) almost equals
   the SLO. So a few percent of engine speed, or a few ms of handoff gap from the 4 channels, moves those crossings disproportionately.
   The ladders are 0.8–1.2× and round 2 reaches 0.6× and 1.5×. Step 1 gives the warning.
+- **Faster prefill shifts TTFT-limited cells upward.** The TTFT SLO is fixed by `slo.py`, so the native prefill kernel's 7–9% gain
+  goes straight into those crossings, and the frozen 28/s chat test gained even more from shorter queues. Most should still land inside the 1.2× rung;
+  round 2 covers the rest.
 - **Long-cell selection carried over.** Cells were picked for long runs from `gqa` 60 s data: steady-state decode batch ≥ 0.85 × 64, or
   output length ≥ 450. Most of that depends on output length, so `flash2` should select the same cells. A 60 s cell with a late-run decode batch of
   ≥ 54 under `flash2` (`decode_mean_batch_late` in `serving.csv`) breaks this assumption. List such cells in `results.md` instead of rerunning them.
