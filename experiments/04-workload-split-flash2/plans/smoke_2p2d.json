@@ -1,0 +1,16 @@
+{
+  "layout": "2p2d",
+  "stage": "smoke",
+  "entries": [
+    {
+      "trace": "/home/team/jan/dynamic-disagg/experiments/04-workload-split-flash2/traces/s2048_i1728.jsonl",
+      "rates": [
+        7,
+        14
+      ]
+    }
+  ],
+  "run_seconds": 30,
+  "ladder_stop": false,
+  "ladder_tpot_slo_s": 0.026
+}

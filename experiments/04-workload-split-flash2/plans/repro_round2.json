@@ -1,0 +1,337 @@
+{
+  "factors": {
+    "below": [
+      0.6,
+      0.7
+    ],
+    "above": [
+      1.35,
+      1.5
+    ]
+  },
+  "tpot_slo_s": 0.026,
+  "cells": [
+    {
+      "layout": "1p3d",
+      "isl": 1136,
+      "osl": 912,
+      "run_seconds": 120,
+      "g26_gqa": 6.6669,
+      "fail_cause26_gqa": "TPOT",
+      "g97_gqa": 7.3178,
+      "rates": [
+        9.0,
+        10.0
+      ],
+      "round1_kind": ">=",
+      "round1_rates": [
+        5.3,
+        6.0,
+        6.7,
+        7.3,
+        8.0
+      ],
+      "round1_attainments26": "100.0 99.7 99.1 97.9 94.4",
+      "side": "above"
+    },
+    {
+      "layout": "1p3d",
+      "isl": 1648,
+      "osl": 400,
+      "run_seconds": 60,
+      "g26_gqa": 5.7362,
+      "fail_cause26_gqa": "TTFT",
+      "g97_gqa": 5.7362,
+      "rates": [
+        7.7,
+        8.6
+      ],
+      "round1_kind": ">=",
+      "round1_rates": [
+        4.6,
+        5.2,
+        5.7,
+        6.3,
+        6.9
+      ],
+      "round1_attainments26": "97.8 96.5 96.2 95.0 91.5",
+      "side": "above"
+    },
+    {
+      "layout": "1p3d",
+      "isl": 1728,
+      "osl": 320,
+      "run_seconds": 60,
+      "g26_gqa": 4.9109,
+      "fail_cause26_gqa": "TTFT",
+      "g97_gqa": 4.9109,
+      "rates": [
+        6.6,
+        7.4
+      ],
+      "round1_kind": ">=",
+      "round1_rates": [
+        3.9,
+        4.4,
+        4.9,
+        5.4,
+        5.9
+      ],
+      "round1_attainments26": "97.9 95.5 94.9 92.3 90.7",
+      "side": "above"
+    },
+    {
+      "layout": "1p3d",
+      "isl": 1840,
+      "osl": 208,
+      "run_seconds": 60,
+      "g26_gqa": 4.5488,
+      "fail_cause26_gqa": "TTFT",
+      "g97_gqa": 4.5488,
+      "rates": [
+        6.1,
+        6.8
+      ],
+      "round1_kind": ">=",
+      "round1_rates": [
+        3.6,
+        4.1,
+        4.5,
+        5.0,
+        5.5
+      ],
+      "round1_attainments26": "98.6 95.5 95.2 94.0 91.5",
+      "side": "above"
+    },
+    {
+      "layout": "1p3d",
+      "isl": 1888,
+      "osl": 160,
+      "run_seconds": 60,
+      "g26_gqa": 4.7008,
+      "fail_cause26_gqa": "TTFT",
+      "g97_gqa": 4.7008,
+      "rates": [
+        6.3,
+        7.1
+      ],
+      "round1_kind": ">=",
+      "round1_rates": [
+        3.8,
+        4.2,
+        4.7,
+        5.2,
+        5.6
+      ],
+      "round1_attainments26": "97.4 95.6 95.4 93.3 91.4",
+      "side": "above"
+    },
+    {
+      "layout": "1p3d",
+      "isl": 1920,
+      "osl": 128,
+      "run_seconds": 60,
+      "g26_gqa": 4.4824,
+      "fail_cause26_gqa": "TTFT",
+      "g97_gqa": 4.4824,
+      "rates": [
+        6.1,
+        6.7
+      ],
+      "round1_kind": ">=",
+      "round1_rates": [
+        3.6,
+        4.0,
+        4.5,
+        4.9,
+        5.4
+      ],
+      "round1_attainments26": "98.6 97.1 95.2 94.9 92.3",
+      "side": "above"
+    },
+    {
+      "layout": "1p3d",
+      "isl": 1984,
+      "osl": 64,
+      "run_seconds": 60,
+      "g26_gqa": 4.2648,
+      "fail_cause26_gqa": "TTFT",
+      "g97_gqa": 4.2648,
+      "rates": [
+        5.8,
+        6.4
+      ],
+      "round1_kind": ">=",
+      "round1_rates": [
+        3.4,
+        3.8,
+        4.3,
+        4.7,
+        5.1
+      ],
+      "round1_attainments26": "98.5 96.9 95.0 94.7 91.8",
+      "side": "above"
+    },
+    {
+      "layout": "1p3d",
+      "isl": 2016,
+      "osl": 32,
+      "run_seconds": 60,
+      "g26_gqa": 4.4112,
+      "fail_cause26_gqa": "TTFT",
+      "g97_gqa": 4.4112,
+      "rates": [
+        6.0,
+        6.6
+      ],
+      "round1_kind": ">=",
+      "round1_rates": [
+        3.5,
+        4.0,
+        4.4,
+        4.9,
+        5.3
+      ],
+      "round1_attainments26": "98.6 96.2 95.1 93.9 91.5",
+      "side": "above"
+    },
+    {
+      "layout": "2p2d",
+      "isl": 1136,
+      "osl": 912,
+      "run_seconds": 120,
+      "g26_gqa": 4.5276,
+      "fail_cause26_gqa": "TPOT",
+      "g97_gqa": 5.7026,
+      "rates": [
+        6.1,
+        6.8
+      ],
+      "round1_kind": ">=",
+      "round1_rates": [
+        3.6,
+        4.1,
+        4.5,
+        5.0,
+        5.4
+      ],
+      "round1_attainments26": "100.0 100.0 100.0 100.0 100.0",
+      "side": "above"
+    },
+    {
+      "layout": "2p2d",
+      "isl": 1840,
+      "osl": 208,
+      "run_seconds": 60,
+      "g26_gqa": 11.1398,
+      "fail_cause26_gqa": "TTFT",
+      "g97_gqa": 11.1398,
+      "rates": [
+        15.0,
+        17.0
+      ],
+      "round1_kind": ">=",
+      "round1_rates": [
+        8.9,
+        10.0,
+        11.0,
+        12.0,
+        13.0
+      ],
+      "round1_attainments26": "100.0 100.0 99.7 97.2 91.4",
+      "side": "above"
+    },
+    {
+      "layout": "2p2d",
+      "isl": 1888,
+      "osl": 160,
+      "run_seconds": 60,
+      "g26_gqa": 11.1181,
+      "fail_cause26_gqa": "TTFT",
+      "g97_gqa": 11.1181,
+      "rates": [
+        15.0,
+        17.0
+      ],
+      "round1_kind": ">=",
+      "round1_rates": [
+        8.9,
+        10.0,
+        11.0,
+        12.0,
+        13.0
+      ],
+      "round1_attainments26": "100.0 100.0 99.7 97.2 91.5",
+      "side": "above"
+    },
+    {
+      "layout": "2p2d",
+      "isl": 1920,
+      "osl": 128,
+      "run_seconds": 60,
+      "g26_gqa": 11.1461,
+      "fail_cause26_gqa": "TTFT",
+      "g97_gqa": 11.1461,
+      "rates": [
+        15.0,
+        17.0
+      ],
+      "round1_kind": ">=",
+      "round1_rates": [
+        8.9,
+        10.0,
+        11.0,
+        12.0,
+        13.0
+      ],
+      "round1_attainments26": "100.0 100.0 99.7 97.4 92.2",
+      "side": "above"
+    },
+    {
+      "layout": "2p2d",
+      "isl": 1984,
+      "osl": 64,
+      "run_seconds": 60,
+      "g26_gqa": 10.2075,
+      "fail_cause26_gqa": "TTFT",
+      "g97_gqa": 10.2075,
+      "rates": [
+        14.0,
+        15.0
+      ],
+      "round1_kind": ">=",
+      "round1_rates": [
+        8.2,
+        9.2,
+        10.0,
+        11.0,
+        12.0
+      ],
+      "round1_attainments26": "100.0 100.0 100.0 98.6 95.1",
+      "side": "above"
+    },
+    {
+      "layout": "2p2d",
+      "isl": 2016,
+      "osl": 32,
+      "run_seconds": 60,
+      "g26_gqa": 10.1979,
+      "fail_cause26_gqa": "TTFT",
+      "g97_gqa": 10.1979,
+      "rates": [
+        14.0,
+        15.0
+      ],
+      "round1_kind": ">=",
+      "round1_rates": [
+        8.2,
+        9.2,
+        10.0,
+        11.0,
+        12.0
+      ],
+      "round1_attainments26": "100.0 100.0 100.0 98.6 95.1",
+      "side": "above"
+    }
+  ]
+}

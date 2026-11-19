@@ -38,3 +38,22 @@ tokenizers 0.23.3 / hub 2.3.0). Run with EXP_PY, EXP_TORCHRUN, EXP_OVERLAY set.
   2050220–2050223 alive afterwards, raw/repro_2p2d.log still being written (22:00:26).
 - 22:02 plans/repro_cells.json: coloc and 3p1d rates = sorted({sig2(f · g26_gqa)}) for f in 0.9/1.0/1.1/1.2/1.35
   (stage.py sig2); 1p3d/2p2d unchanged; note in `note_round1_shift`. Original is committed at c38453a. No *.py edited.
+- 23:39 repro/2p2d torchrun 2050201 exited (not our child after the parent stop, so no exit code); 63 DONE, 2 SKIP, 0 Traceback in raw/repro_2p2d.log
+- 23:40 GPUs free; starting stage.py repro --layouts coloc 3p1d (shifted ladders, cc67100)
+- 23:40 repro round 1 start
+- 23:40 repro/coloc launch: 65 rates (65+ not yet done), timeout 251 min
+- 23:58 **User override:** don't stop at the 10 h GPU budget (HANDOFF operating rules); run round 2 to completion.
+- 01:12 repro/coloc exit 0
+- 01:12 repro/3p1d launch: 65 rates (65+ not yet done), timeout 307 min
+- 03:29 repro/3p1d exit 0
+- 03:29 repro round 1 end: exit codes {'coloc': 0, '3p1d': 0}
+- 03:31 round 1 done: 229 runs, one source_sha256 (5f3499aa), 0 tracebacks, 0 incomplete non-early-stopped. At 26 ms: coloc 13/13 and 3p1d 13/13 bracketed; 1p3d 8 and 2p2d 6 cells still >= 90% at 1.2x (all '>=').
+- 03:31 repro round 2: 14 unbracketed cells at 26 ms: 1p3d@1136(>= -> [9.0, 10.0]), 1p3d@1648(>= -> [7.7, 8.6]), 1p3d@1728(>= -> [6.6, 7.4]), 1p3d@1840(>= -> [6.1, 6.8]), 1p3d@1888(>= -> [6.3, 7.1]), 1p3d@1920(>= -> [6.1, 6.7]), 1p3d@1984(>= -> [5.8, 6.4]), 1p3d@2016(>= -> [6.0, 6.6]), 2p2d@1136(>= -> [6.1, 6.8]), 2p2d@1840(>= -> [15.0, 17.0]), 2p2d@1888(>= -> [15.0, 17.0]), 2p2d@1920(>= -> [15.0, 17.0]), 2p2d@1984(>= -> [14.0, 15.0]), 2p2d@2016(>= -> [14.0, 15.0])
+- 03:31 repro round 2 start
+- 03:31 repro/1p3d launch: 16 rates (16+ not yet done), timeout 50 min
+- 03:35 repro/1p3d exit 0
+- 03:35 repro/2p2d launch: 12 rates (12+ not yet done), timeout 40 min
+- 03:39 repro/2p2d exit 0
+- 03:39 repro round 2 end: exit codes {'1p3d': 0, '2p2d': 0}
+- 03:40 round 2 done (03:31–03:39): 14 runs at 1.35×, all early-stopped at 2.6–50.7% (TTFT cliff), 14 ladder skips at 1.5×; 0 tracebacks.
+- 03:45 step 4/5: analyze.py --tpot-slo-ms 26 --out-dir tpot26 (52/52 '~'), plain analyze.py for serving.csv; results.md written. matplotlib via a separate --no-deps plot overlay.
