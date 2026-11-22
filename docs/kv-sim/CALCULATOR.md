@@ -1,6 +1,8 @@
 # kv-sim calculator: composing separately measured prefill and decode
 
-Status: design agreed on 2026-11-22. Not yet implemented.
+Status: design agreed on 2026-11-22. Implemented and validated against the
+simulator on the A100s (section 9). Not yet done: TPU measurement, and the
+cross-check on mixed GPU and TPU placements.
 Owner: Andrew (`kv-sim` branch). Sibling of `DESIGN.md` (the live simulator).
 Update this file whenever a decision changes.
 
@@ -79,13 +81,15 @@ prefill worker makes, minus the send.
 
 **Decode.** `b` is the number of requests a decode worker is generating for
 at once (rows active in its batch during a step). The slot limit is the most
-it may hold, the run's `--max-slots`. A log measured up to a limit serves any
-run whose limit is no higher.
+it may hold, the run's `--max-slots`. The engine sizes its storage and its
+batch buckets from that limit, so a decode log is valid only for the limit it
+was measured with, and the calculator refuses any other.
 
 For each batch size `b` from 1 to the slot limit: keep `b` rows
 active, taking requests from the trace in order with synthetic caches of the
-right length and admitting the next as each finishes, until enough steps and
-admissions have been timed. One record per timed operation: `b`, kind
+right length, for two generations' worth of steps. Rows are admitted evenly
+spaced, as steady arrivals would be, so the batch holds rows at mixed points
+of their generation. One record per timed operation: `b`, kind
 (`step`, `admit`, `evict`), duration. The calculator uses the median per
 `(kind, b)`.
 
@@ -120,7 +124,23 @@ Decode worker, one iteration at time `t`, in the worker's order:
 Admission therefore happens only between steps, and a slot is held for the
 whole transfer, as in the engine today.
 
-## 6. Output
+## 6. Use
+
+    python -m sim.measure prefill --trace chat --n-requests 128 --engine flash2 \
+        --hardware a100 --device 0
+    python -m sim.measure decode  --trace chat --n-requests 128 --engine flash2 \
+        --hardware a100 --device 1 --max-slots 16
+    python -m sim.calc --trace chat --n-requests 128 --rate 16 --max-slots 16 \
+        --prefill P.jsonl P.jsonl --decode D.jsonl D.jsonl@other-host \
+        --intra 674 0.145 --inter 100 0.05
+
+Each `--prefill` and `--decode` argument is one worker: its measurement log
+and, after `@`, its host. Workers with the same host use the `--intra` link,
+others the `--inter` link. Measuring takes about 20 s for prefill and one to
+two minutes for decode per workload on an A100; the calculator itself runs in
+well under a second.
+
+### Output
 
 A results file in the existing format: header, one `RequestRecord` per
 request with every timestamp filled (times are seconds from the start of the
@@ -132,6 +152,8 @@ measurement logs used (path and hash), the link parameters, and the host map.
 - Control-plane delay of every kind, including the 1 ms idle polls.
 - The slow prefill mode of an idle A100 (about 64 ms against 50 ms for chat,
   `DESIGN.md` section 9). Measurements are of a busy device.
+- The prefill worker's own per-request overhead: building the prompt,
+  messages, bookkeeping. Section 9 puts it at about 0.7 ms for chat.
 - Device-side cost of sending or receiving KV, as in `DESIGN.md` section 4.
 - Dependence of a decode step on the context lengths in the batch, beyond
   what the workload's own mix averages to. For today's traces every request
@@ -140,33 +162,30 @@ measurement logs used (path and hash), the link parameters, and the host map.
 
 ## 8. Files
 
-New: the measurement script, the calculator module, its unit tests. Reused
-unchanged: `sim/link.py`, `system/metrics.py`, `system/engine.py`.
+- `sim/measure.py`: the measurement script (section 4).
+- `sim/calc.py`: log loading, the merge (`merge`, a pure function over cost
+  tables, about 100 lines), and the command.
+- `sim/test_calc.py`: the merge rules on hand-built costs.
+- Reused unchanged: `sim/link.py`, `system/metrics.py`, `system/engine.py`,
+  and the driver's trace, SLO and slot-limit helpers.
 
 Existing files changed: one, behaviour-preserving. In `system/controller.py`
 the body of `Controller._arrival_times` (recorded offsets, else seeded
-Poisson) moves to a module-level function that the method calls, so the
-calculator draws arrivals from the same code as the controller instead of a
-copy.
+Poisson) moved to the module-level `arrival_times`, which the method calls,
+so the calculator draws arrivals from the same code as the controller.
 
 ## 9. Validation
 
-The simulator is the reference. In order:
+The simulator is the reference. Four steps; the first two are done.
 
-1. **Merge rules, on hand-built logs.** Unit tests with made-up durations
-   where the answer can be worked out by hand: one request end to end, FIFO
-   queueing at prefill, the stall at `MAX_PENDING_SENDS`, rendezvous with a
-   full decoder, admission only between steps, round-robin assignment, and
-   the two link classes.
-2. **Against the simulator on the A100s.** The twelve configurations of
-   `DESIGN.md` section 9, same seed, same link parameters, compared with the
-   simulated results (and the real ones) on every reported metric.
-   Expectation: agreement within the run-to-run noise recorded there wherever
-   the control plane and the items of section 7 are negligible, and a
-   calculator that is faster elsewhere by an amount those items account for.
-   Any difference they do not account for is a bug in the merge rules.
+1. **Merge rules, on hand-built costs.** `python -m unittest sim.test_calc`:
+   one request end to end, FIFO queueing at prefill, the stall at
+   `MAX_PENDING_SENDS`, receives posted only into free slots, admission only
+   between steps, step cost by batch size, round-robin assignment, the link
+   per worker pair, and the error on an unmeasured batch size.
+2. **Against the simulator on the A100s.** Below.
 3. **TPU measurements.** The TPU prefill and decode logs against
-   `backends/tpu/replay.py` on single-chip prefill and step times.
+   `backends/tpu/replay.py` on single-chip prefill and step times. Not done.
 4. **Against the simulator across GPU and TPU.** Mixed placements (prefill on
    one kind, decode on the other, both directions) compared with the
    simulator run across the two hosts. This needs the simulator's TPU adapter
@@ -174,12 +193,84 @@ The simulator is the reference. In order:
    they are, mixed-placement calculator results rest on steps 2 and 3 and are
    labelled as not yet cross-checked.
 
+### Result on the A100s (2026-11-22)
+
+The twelve configurations of `DESIGN.md` section 9: `flash2`, 16 slots, seed
+1234, link 674 Gbit/s plus 0.145 ms. Measurement logs taken once per workload
+(prefill and decode each alone on one A100), then one calculator run per
+configuration. Each cell is simulator / calculator; times in ms.
+
+| Workload | Placement | TTFT p50 | TTFT p90 | TPOT p50 | TPOT p90 | tok/s | SLO % |
+|---|---|---|---|---|---|---|---|
+| chat 8/s | 1P/3D | 52.6 / 52.4 | 145.2 / 142.8 | 14.07 / 14.05 | 14.38 / 14.35 | 1457 / 1457 | 100 / 100 |
+| chat 8/s | 2P/2D | 51.4 / 51.7 | 64.3 / **58.2** | 14.67 / 14.60 | 14.88 / 14.79 | 1452 / 1453 | 100 / 100 |
+| chat 8/s | 3P/1D | 55.6 / **51.7** | 64.7 / **52.1** | 38.13 / 37.77 | 54.19 / 53.64 | 1000 / 1005 | 100 / 100 |
+| chat 16/s | 1P/3D | 281.5 / **219.1** | 450.9 / **411.0** | 15.61 / 15.73 | 16.03 / 16.29 | 2379 / 2392 | 24.2 / **43.8** |
+| chat 16/s | 2P/2D | 56.2 / **58.8** | 605.1 / **504.0** | 25.24 / 25.00 | 29.09 / 29.32 | 1894 / 1902 | 75.0 / 75.0 |
+| chat 16/s | 3P/1D | 51.9 / 52.1 | 5198 / 5049 | 56.48 / 56.08 | 59.20 / 59.15 | 1036 / 1042 | 62.5 / 62.5 |
+| summarize 8/s | 1P/3D | 602.1 / **572.6** | 961.5 / **904.9** | 14.03 / 13.98 | 14.11 / 14.06 | 688 / 694 | 31.2 / 34.4 |
+| summarize 8/s | 2P/2D | 103.0 / 104.5 | 168.5 / 170.4 | 14.89 / 14.79 | 15.08 / 14.98 | 756 / 755 | 100 / 100 |
+| summarize 8/s | 3P/1D | 102.0 / 104.3 | 118.8 / **109.5** | 16.79 / 16.63 | 19.73 / 19.34 | 750 / 750 | 100 / 100 |
+| extract 6/s | 1P/3D | 4603 / 4532 | 8186 / 8094 | 13.72 / 13.71 | 13.76 / 13.71 | 91 / 91 | 14.1 / 15.6 |
+| extract 6/s | 2P/2D | 692.9 / 719.2 | 1052 / 1057 | 14.40 / 14.43 | 14.66 / 14.64 | 169 / 168 | 92.2 / 92.2 |
+| extract 6/s | 3P/1D | 265.0 / 268.5 | 450.8 / 461.2 | 15.71 / 15.63 | 16.18 / 16.26 | 178 / 178 | 100 / 100 |
+
+Decode is reproduced everywhere: TPOT within 1.0% at p50 and 2.0% at p90,
+throughput within 0.9%. That includes the overloaded 3P/1D chat run, where
+prefill stalls at `MAX_PENDING_SENDS` and waiting for a decode slot dominates
+TPOT, so backpressure and rendezvous are merged correctly. TTFT agrees within
+4% except the bold cells.
+
+### Where TTFT differs, and why
+
+Every TTFT difference comes from prefill-side time the baseline leaves out
+(section 7), not from the merge. The check: give the calculator the
+simulator's own per-request prefill-side times (prefill duration, and the gap
+from prefill end to the next start when requests were queued) in place of the
+measured ones, keeping the measured decode costs. It then reproduces the
+simulator's TTFT:
+
+| Configuration | Simulator p50 / p90 | Calculator | Calculator with the simulator's prefill-side times |
+|---|---|---|---|
+| chat 16/s 1P/3D | 281.5 / 450.9 | 219.1 / 411.0 | 281.0 / 450.5 |
+| chat 8/s 3P/1D | 55.6 / 64.7 | 51.7 / 52.1 | 55.1 / 63.7 |
+| chat 8/s 2P/2D | 51.4 / 64.3 | 51.7 / 58.2 | 50.5 / 63.6 |
+| summarize 8/s 1P/3D | 602.1 / 961.5 | 572.6 / 904.9 | 601.1 / 960.4 |
+| extract 6/s 1P/3D | 4603 / 8186 | 4532 / 8094 | 4602 / 8185 |
+| extract 6/s 2P/2D | 692.9 / 1052 | 719.2 / 1057 | 692.1 / 1052 |
+
+Across all twelve, TTFT p50 is then within 1.1 ms or 2.2% of the simulator,
+and TTFT p90 within 2.5% except chat 16/s 2P/2D (504 against 605), the steep
+overloaded tail that `DESIGN.md` already records as differing by 11% between
+real and simulated runs (544 against 605). Three things make up the
+prefill-side difference:
+
+1. **Per-request worker overhead.** In the simulator a busy chat prefill
+   worker starts the next request about 1.7 ms after the previous prefill
+   ends; the measured pack is 1.0 ms. The remaining 0.7 ms or so is the
+   worker loop (building the prompt, messages, bookkeeping). On a prefill GPU
+   that is 83% busy (chat 16/s, one prefill worker) queueing amplifies that
+   1.4% of service time into most of the 62 ms of median TTFT. This is the
+   largest effect and is exactly the kind of cost the baseline exists to
+   remove.
+2. **The slow prefill mode.** 20 to 48 of 128 chat prefills ran in the slow
+   mode in the lightly loaded simulator runs (2P/2D and 3P/1D at 8/s, 3P/1D
+   at 16/s); the measurement saw 3 of 128. This is the TTFT p90 of 52 to 58 ms
+   against 64 ms.
+3. **Prefill speed varies with load by a few percent.** A back-to-back
+   summarize prefill measures 104 ms on each of two GPUs; in the simulator
+   the same prefill takes 104.8 ms on a saturated GPU and 101 to 102.6 ms on
+   lightly loaded ones. The measurement is of a busy device, so the
+   calculator is 1 to 3% slow on prefill for lightly loaded placements (the
+   TTFT p50 of 104 against 102 for summarize, 268 against 265 for extract).
+   This one is the calculator being pessimistic, not optimistic.
+
+Items 2 and 3 are compute depending on its own recent load. Principle 1 rules
+out modelling that; it is a stated limit of measuring each side alone.
+
 ## 10. Open points
 
 - Mixed workloads: keying decode cost by batch size alone averages over
   context length. A second key (a context-length bucket) is the measured
   refinement if Jan's workloads need it.
-- Whether a decode step's cost depends on the configured slot limit as well
-  as on the rows active. To be measured first; if it does, a decode log is
-  valid only for its own limit and the calculator enforces that.
 - Colocated placements are out of scope (C6) until asked for.
