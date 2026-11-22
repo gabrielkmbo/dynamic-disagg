@@ -135,6 +135,8 @@ def main() -> None:
                      help='simulate every handoff; bandwidth and latency of the same-host link')
     sim.add_argument('--sim-inter', type=float, nargs=2, metavar=('GBPS', 'MS'),
                      help='bandwidth and latency of the cross-host link (default: same as --sim-intra)')
+    sim.add_argument('--sim-remote', type=str, default='',
+                     help='ranks running on the other host, started there by sim.tpu')
     sim.add_argument('--sim-lag-ms', type=float, default=40.0,
                      help='how far decode clocks run behind prefill clocks')
     sim.add_argument('--sim-lead-ms', type=float, default=100.0,
@@ -167,7 +169,8 @@ def main() -> None:
         from sim.link import Link, SimConfig
         intra, inter = (Link(gbps, ms / 1e3) for gbps, ms in
                         (args.sim_intra, args.sim_inter or args.sim_intra))
-        sim = SimConfig(intra, inter, args.sim_lag_ms / 1e3, args.sim_lead_ms / 1e3)
+        sim = SimConfig(intra, inter, args.sim_lag_ms / 1e3, args.sim_lead_ms / 1e3,
+                        {r: 'remote' for r in parse_ranks(args.sim_remote)})
 
     rank = int(os.environ.get("RANK", -1))
     world = int(os.environ.get("WORLD_SIZE", -1))
@@ -240,7 +243,7 @@ def main() -> None:
             for count in sorted({1, args.prefill_batch}):
                 engine.prefill_batch([prompt] * count)
         torch.cuda.synchronize()
-    if not colocated:
+    if not colocated and sim is None:
         # Initialize each NCCL peer connection before timing requests.
         probe = torch.zeros(1, dtype=torch.bfloat16, device=device)
         for src in prefill_ranks:
