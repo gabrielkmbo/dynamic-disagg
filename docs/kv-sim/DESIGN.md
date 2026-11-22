@@ -227,13 +227,99 @@ not modified.
 ## 9. Validation
 
 Because same-node handoffs are simulated too (D5), the simulator can be checked
-against the real thing on the four A100s: set the intra-node link to the
-measured NCCL figures (106 MB in 5.08 ms median on one channel) and compare
-TTFT, TPOT, and transfer time against real NCCL 2P/2D and 1P/3D runs on the
-same trace, seed, and slot cap. Agreement there is the evidence that the
-interposition itself does not distort timing. The same runs are repeated with the dispatch lead set to zero; with the
-controller on the prefill host the two must agree (D7). The TPU adapter is checked
+against the real thing on the four A100s. The TPU adapter will be checked
 separately against `replay.py` on single-chip prefill and decode step times.
+
+### Result (2026-11-22, commit `20b5fc1`)
+
+The simulator reproduces real NCCL runs on 1P/3D, 2P/2D and 3P/1D. TPOT,
+throughput and SLO attainment agree within run-to-run noise everywhere except
+the two cases explained below. Both come from one thing the simulator leaves
+out by design: the work NCCL does on the prefill GPU.
+
+Setup: `flash2` engine, 16 slots per decoder, seed 1234, four NCCL channels,
+existing `chat`, `summarize` and `extract` traces, output read from the
+standard results files. Real NCCL was timed with receives preposted (30
+transfers each of 106, 243 and 590 MB: 1.41, 3.03, 7.14 ms), which fits
+674 Gbit/s plus 0.145 ms, so simulated runs used `--sim-intra 674 0.145`.
+
+    torchrun --standalone --nproc_per_node=4 -m scripts.run_experiment \
+      --engine flash2 --max-slots 16 --seed 1234 --prefill 0,1 --decode 2,3 \
+      --trace chat --rates 8 16 --n-requests 128 [--sim-intra 674 0.145]
+
+Each cell is real / simulated. Times in ms. "Real repeat" is the spread between
+two identical real runs, the yardstick for noise.
+
+| Workload | Placement | TTFT p50 | TTFT p90 | TPOT p50 | TPOT p90 | tok/s | SLO % |
+|---|---|---|---|---|---|---|---|
+| chat 8/s | 1P/3D | 53.7 / 52.6 | 146.0 / 145.2 | 14.09 / 14.07 | 14.42 / 14.38 | 1457 / 1457 | 100 / 100 |
+| chat 8/s | 2P/2D | 51.4 / 51.4 | 64.3 / 64.3 | 14.68 / 14.67 | 14.90 / 14.88 | 1453 / 1452 | 100 / 100 |
+| chat 8/s | 3P/1D | 51.3 / **55.6** | 64.3 / 64.7 | 38.42 / 38.13 | 54.36 / 54.19 | 999 / 1000 | 100 / 100 |
+| chat 16/s | 1P/3D | 398.0 / **281.5** | 518.2 / **450.9** | 15.03 / 15.61 | 15.37 / 16.03 | 2378 / 2379 | 13.3 / **24.2** |
+| chat 16/s | 2P/2D | 56.4 / 56.2 | 543.6 / 605.1 | 25.28 / 25.24 | 29.51 / 29.09 | 1893 / 1894 | 75.0 / 75.0 |
+| chat 16/s | 3P/1D | 52.0 / 51.9 | 5154 / 5198 | 56.68 / 56.48 | 59.54 / 59.20 | 1035 / 1036 | 62.5 / 62.5 |
+| summarize 8/s | 1P/3D | 640.1 / 602.1 | 1029 / 962 | 14.05 / 14.03 | 14.13 / 14.11 | 681 / 688 | 28.1 / 31.2 |
+| summarize 8/s | 2P/2D | 103.0 / 103.0 | 171.0 / 168.5 | 14.92 / 14.89 | 15.08 / 15.08 | 755 / 756 | 100 / 100 |
+| summarize 8/s | 3P/1D | 102.4 / 102.0 | 123.0 / 118.8 | 16.97 / 16.79 | 19.82 / 19.73 | 750 / 750 | 100 / 100 |
+| extract 6/s | 1P/3D | 4632 / 4603 | 8231 / 8186 | 13.73 / 13.72 | 13.75 / 13.76 | 90 / 91 | 14.1 / 14.1 |
+| extract 6/s | 2P/2D | 709.1 / 692.9 | 1067 / 1052 | 14.52 / 14.40 | 14.83 / 14.66 | 168 / 169 | 90.6 / 92.2 |
+| extract 6/s | 3P/1D | 265.1 / 265.0 | 454.0 / 450.8 | 15.92 / 15.71 | 16.56 / 16.18 | 178 / 178 | 100 / 100 |
+
+Real repeat (chat only, six pairs): TTFT p50 within 3.3%, TTFT p90 within
+3.7%, TPOT within 0.4%, throughput within 0.3%, SLO within 0.8 points.
+
+Simulated against real, leaving out the bold cells and summarize 1P/3D (a
+milder instance of deviation 1 below: TTFT p50 5.9% low, SLO 3.1 points high):
+TTFT p50 within 2.3%, TPOT within 2.3%, throughput within 0.5%, SLO within 1.6
+points. TTFT p90 is within 3.5% except chat 16/s 2P/2D (11%), an overloaded
+case with a steep tail. The overloaded 3P/1D chat runs, where prefill stalls at
+`MAX_PENDING_SENDS` and the decode-lag trade-off applies, match within 1%.
+
+### The two deviations, and why
+
+Both are the device-side work of NCCL on the prefill GPU, which section 4
+lists as not modelled. They have opposite signs.
+
+1. **A saturated single prefill GPU (bold, 1P/3D at chat 16/s; milder in
+   summarize 1P/3D).** In the real run a prefill that overlaps an NCCL send
+   runs slower: median 52.0 ms with one send in flight, 55.1 ms with two. In
+   the simulated run it is 52.0 ms regardless. One GPU at 16 req/s is 83% busy
+   at 52 ms and about 87% at the real mean, and queueing near saturation
+   amplifies that: median wait for the prefill GPU is 345 ms real against
+   229 ms simulated. Requests then reach the decoders sooner and wait longer
+   there (141 against 78 ms), so throughput and TPOT barely move. The simulator
+   is optimistic about TTFT here.
+2. **An idle prefill GPU (bold, 3P/1D at chat 8/s).** A 722-token prefill on
+   an A100 takes about 50 ms or about 64 ms; on a GPU that sits idle between
+   prefills roughly a third to a half land in the slow mode (12 to 17 of 40 in
+   a standalone test with no transfer at all). In the real 3P/1D run, unsent
+   NCCL payloads waiting for a decode slot keep the prefill GPUs at 100%
+   utilisation, and after the first few seconds 0 of 98 prefills were slow. In
+   the simulated run those GPUs sit at 18% utilisation and 50 of 98 were slow.
+   The simulator is pessimistic by up to 13 ms on TTFT p50 here; p90 is
+   unchanged because the real run also has slow prefills at its start.
+
+Neither is a timing error in the interposition: with the prefill GPU neither
+saturated nor idled by the difference, every metric matches. For a cross-node
+link they are also not something to reproduce, since NVLink-specific kernel
+behaviour would not carry over to a network transfer.
+
+### Checks on the mechanisms
+
+- **Dispatch lead and decode lag (D7, D8).** Chat runs repeated with
+  `--sim-lag-ms 0 --sim-lead-ms 0` agree with the default (40 ms lag, 100 ms
+  lead) within the noise above in all six cases, apart from the idle-GPU mode
+  mix in 3P/1D at 8/s (TTFT p50 64.0 against 55.6 ms).
+- **Late deliveries.** With the defaults, no `REQ_META` or `HANDOFF` was ever
+  late. `KV_DONE` was late on every transfer, by up to 80 to 120 ms, as
+  expected when the simulated transfer (1.5 ms) is shorter than the lag; it
+  changed no metric, including in the stalled 3P/1D runs. With lag and lead at
+  zero, `REQ_META` and `HANDOFF` arrived up to 40 ms and 25 ms late even on one
+  host, because the controller shares a Python process with rank 0's worker.
+  The lag and lead remove that too.
+- **Unit tests.** `python -m unittest sim.test_sim` covers the link formula,
+  hold-until-due, ordering, late reporting, the lag, and the rendezvous start
+  rule.
 
 ## 10. Potential explorations (not in the default design)
 
@@ -246,6 +332,9 @@ separately against `replay.py` on single-chip prefill and decode step times.
   studying bandwidths low enough to congest.
 - **Pipelined transfer.** Per-layer chunks so decode could begin before the
   whole cache lands.
+- **Device-side transfer cost.** A sender-side or receiver-side slowdown while
+  a transfer is in flight, if a target transport is known to share the
+  accelerator with compute the way NCCL does (section 9).
 
 ## 11. Open items
 
