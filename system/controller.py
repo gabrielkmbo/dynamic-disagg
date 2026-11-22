@@ -42,6 +42,21 @@ def recorded_arrivals(trace: List[Dict[str, Any]]) -> Optional[List[float]]:
     return offsets
 
 
+def arrival_times(trace: List[Dict[str, Any]], rate: Optional[float], seed: int
+                  ) -> List[float]:
+    """Replay the supplied schedule or use the assignment's seeded Poisson process."""
+    offsets = recorded_arrivals(trace)
+    if offsets is not None:
+        return offsets
+    rng = random.Random(seed)
+    t = 0.0
+    out = []
+    for _ in trace:
+        t += rng.expovariate(rate)
+        out.append(t)
+    return out
+
+
 class Controller:
     def __init__(
         self,
@@ -75,17 +90,7 @@ class Controller:
     # -- arrival generation -------------------------------------------------
 
     def _arrival_times(self) -> List[float]:
-        """Replay the supplied schedule or use the assignment's seeded Poisson process."""
-        offsets = recorded_arrivals(self.trace)
-        if offsets is not None:
-            return offsets
-        rng = random.Random(self.seed)
-        t = 0.0
-        out = []
-        for _ in self.trace:
-            t += rng.expovariate(self.rate)
-            out.append(t)
-        return out
+        return arrival_times(self.trace, self.rate, self.seed)
 
     # -- main loop ----------------------------------------------------------
 
