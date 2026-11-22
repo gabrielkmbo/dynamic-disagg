@@ -2,11 +2,9 @@
 
 Status: design agreed on 2026-11-22. Implemented and validated on the A100s:
 link model, simulated client and transport, driver flags (section 9). Not yet
-implemented: the TPU adapter and cross-host launch. They are superseded as the
-way to get mixed GPU and TPU results by the calculator (`CALCULATOR.md`, a
-separate mode that merges separately measured prefill and decode), and remain
-planned only as what lets this simulator cross-check the calculator on mixed
-placements.
+implemented: the TPU adapter and cross-host launch (design agreed 2026-11-22,
+decisions D9 to D11). The calculator (`CALCULATOR.md`) is a separate mode that
+merges separately measured prefill and decode; the two modes check each other.
 Owner: Andrew (`kv-sim` branch). Update this file whenever a decision changes.
 
 ## 1. Why
@@ -56,6 +54,9 @@ workers across the four A100s and the four v6e chips.
 | D6 | The TPU gets a thin adapter that gives the JAX engine the interface the shared worker loop expects. | The TPU backend has no worker today; `replay.py` schedules differently and cannot take part in a mixed placement. |
 | D7 | Requests are dispatched ahead of their arrival time and released by the worker at that time. | Needed only when prefill is sharded across the GPU and TPU hosts at once; no effect when the controller shares a host with every prefill worker. See section 5. |
 | D8 | Decode workers run a fixed lag Δ behind prefill workers. | Removes real link latency from the handoff at any simulated bandwidth. This is a deliberate trade-off, stated in section 5. |
+| D9 | TPU decode is continuous batching, as on the GPU: requests are admitted and evicted one row at a time between steps. The batch has a fixed size (the slot limit) and a fixed capacity; admission overwrites a free row in place, every row carries its own length, and empty rows are computed and ignored. | One worker loop and one set of calculator rules for both kinds of device, and a GPU-against-TPU difference then reflects the hardware, not the scheduling. The fixed size is forced by JAX compiling per shape; its consequence is that a part-empty TPU batch costs as much per step as a full one. Gabe's `replay.py` decodes fixed cohorts instead, so its results are not directly comparable. |
+| D10 | What is device-specific about a handoff (packing a cache, the synthetic cache a receiver admits, unpacking) is supplied by the backend: `transfer.py` and a torch buffer on the GPU, the adapter on the TPU. `SimClient` is given that object and stays device-neutral. | The timing logic is identical on both; only these three operations differ. |
+| D11 | A cross-host run has one controller, on the GPU host. TPU workers are threads of one process on the TPU host (one process owns all four chips), each with its own control connection through an SSH forward of the control port. The driver is told which ranks are remote. | Reuses the controller, worker loops and `SimClient` unchanged; sections 5 and 7 already cover the timing. |
 
 ## 4. Transfer model
 
@@ -177,16 +178,22 @@ New code lives in a `sim/` package and one TPU adapter file.
     too.
   - Its clock is wall time minus the worker's lag (Δ for decode workers, zero
     for prefill and colocated workers).
-- **TPU engine adapter.** Presents `prefill_batch`, `admit`, `decode_step`,
-  and the slot-batch queries on top of `backends/tpu/engine.py`, with
-  continuous batching (rows admitted and evicted while the batch runs).
+- **TPU engine adapter (`sim/tpu.py`).** Presents `prefill_batch`, `admit`,
+  `decode_step`, the slot-batch queries and the handoff operations of D10 on
+  top of `backends/tpu/engine.py`, with continuous batching (D9). Every call
+  returns when the chip has finished, so timing needs no separate wait. The
+  same adapter serves the calculator's measurement script. Its module is also
+  the TPU-side entry point: it starts one worker thread per TPU rank.
 - **Driver.** The existing `scripts/run_experiment.py`, with flags
   `--sim-intra GBPS MS`, `--sim-inter GBPS MS`, `--sim-lag-ms`, `--sim-lead-ms`.
   Giving `--sim-intra` turns simulation on. Output is the usual results file;
   its header config gains a `sim` entry with the parameters and the late
   counts per message type. No new output format.
-- **Cross-host launch (not yet built).** Starts the same driver on both hosts
-  with the control port forwarded over SSH, and checks clock sync.
+- **Cross-host launch.** A script on the GPU host copies the code to the TPU
+  host, checks clock sync on both, forwards the control port over SSH, starts
+  the TPU-side workers, then runs the driver with the remote ranks named.
+  The TPU host needs PyTorch importable (CPU only) because the shared worker
+  and prompt code import it; it is installed under `~/andrew`, not system-wide.
 
 ## 7. Message flow for one request (prefill on host A, decode on host B)
 
@@ -219,11 +226,14 @@ Done:
 
 Planned with the TPU adapter:
 
-- `system/worker.py` and `system/engine.py`: the direct torch calls
-  (`torch.cuda...synchronize()`) and prompt construction move behind the engine
-  so the same loops run on the TPU host, which has no PyTorch.
-- `backends/tpu/engine.py`: no change intended. If the adapter needs one, it is
-  recorded here first.
+- `system/engine.py`: `Engine.synchronize()`, the wait for the device that the
+  prefill loop does today with a direct torch call.
+- `system/worker.py`: the prefill loop calls `engine.synchronize()` instead;
+  `run_worker` passes the engine's handoff backend (D10) to `SimClient`.
+- `scripts/run_experiment.py`: a flag naming the remote ranks, which fills the
+  host map; the NCCL warm-up between prefill and decode ranks is skipped when
+  the handoff is simulated, since no NCCL transfer happens.
+- `backends/tpu/engine.py`: no change.
 
 `transfer.py`, `system/comms.py`, `system/metrics.py`, and the GPU kernels are
 not modified.
@@ -342,7 +352,4 @@ behaviour would not carry over to a network transfer.
 
 ## 11. Open items
 
-- TPU continuous batching: JAX compiles per shape, so the adapter needs a
-  fixed or bucketed batch size and capacity. To settle with Gabe's engine in
-  hand before writing the adapter.
 - Default values for the two link classes in the first experiment sweep.

@@ -93,6 +93,10 @@ of their generation. One record per timed operation: `b`, kind
 (`step`, `admit`, `evict`), duration. The calculator uses the median per
 `(kind, b)`.
 
+**TPU.** The same script, with the TPU adapter of `DESIGN.md` (D9) in place
+of the GPU engine. The TPU batch always runs at the slot limit, so its step
+cost is measured at every `b` like the GPU's but is expected to be flat.
+
 Running back to back keeps the device busy, so the measurements are of a warm
 device. That is the intended baseline (see section 7).
 
