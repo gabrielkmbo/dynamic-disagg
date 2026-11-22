@@ -1,6 +1,8 @@
 # kv-sim: simulated KV handoff for cross-node prefill/decode
 
-Status: design agreed in discussion on 2026-11-22, nothing implemented yet.
+Status: design agreed on 2026-11-22. Implemented and validated on the A100s:
+link model, simulated client and transport, driver flags (section 9). Not yet
+implemented: the TPU adapter and cross-host launch.
 Owner: Andrew (`kv-sim` branch). Update this file whenever a decision changes.
 
 ## 1. Why
@@ -71,8 +73,9 @@ decode worker admits has the right shape and dtype but arbitrary contents.
 Decode cost does not depend on the values, and output length is fixed.
 
 Not modelled: bandwidth sharing between concurrent transfers (D3), a separate
-latency for control messages (folded into `latency`), packet loss, and
-layer-by-layer pipelined transfer.
+latency for control messages (folded into `latency`), the work a device does
+to send or receive the bytes (for NCCL, kernels that share the GPU with
+prefill and decode), packet loss, and layer-by-layer pipelined transfer.
 
 ## 5. Keeping the real 33 ms out of the results
 
@@ -154,23 +157,32 @@ New code lives in a `sim/` package and one TPU adapter file.
 
 - **Link model.** Bandwidth and latency per link class, the rank-to-host map,
   and the transfer-time formula of section 4.
-- **Simulated transport.** Same interface as `transfer.py`. `send_kv_async`
-  announces the send to the destination; `recv_kv_async` returns a view of a
-  pre-generated synthetic cache and a handle that completes at `done_t`, and
-  tells the source `done_t` so its send handle completes too.
-- **Simulated control client.** Wraps the existing `ControlClient`. Holds
-  inbound messages until due, routes transport messages to the transport, and
-  counts late deliveries.
-- **Clock.** Wall time minus the worker's lag (Δ for decode workers, zero for
-  prefill and colocated workers).
+- **`sim/link.py`: link model.** Bandwidth and latency per link class, the
+  rank-to-host map, the lag and lead, and the transfer-time formula of
+  section 4.
+- **`sim/client.py`: `SimClient`.** One object that a worker receives in place
+  of both `ControlClient` and the `transfer` module.
+  - As control client it stamps every outgoing message with `deliver_t` (the
+    sender's clock), holds inbound messages until due, and reports each late
+    arrival to the controller as `SIM_LATE`.
+  - As transport it has the interface of `transfer.py`. The time `HANDOFF`
+    left the prefill worker is the send-posted time, so no extra message is
+    needed in that direction. `recv_kv_async` computes `done_t`, returns a view
+    of a pre-generated synthetic cache and a handle that completes at
+    `done_t`, and sends `KV_DONE` to the source so its send handle completes
+    too.
+  - Its clock is wall time minus the worker's lag (Δ for decode workers, zero
+    for prefill and colocated workers).
 - **TPU engine adapter.** Presents `prefill_batch`, `admit`, `decode_step`,
   and the slot-batch queries on top of `backends/tpu/engine.py`, with
   continuous batching (rows admitted and evicted while the batch runs).
-- **Launcher.** Takes a placement such as prefill on `gpu:0,gpu:1` and decode
-  on `tpu:0,tpu:1`, the link parameters, and a trace. Starts the controller and
-  GPU workers locally and the TPU workers over SSH with the control port
-  forwarded, checks clock sync, and writes the usual results file plus the
-  simulation parameters and lateness counts.
+- **Driver.** The existing `scripts/run_experiment.py`, with flags
+  `--sim-intra GBPS MS`, `--sim-inter GBPS MS`, `--sim-lag-ms`, `--sim-lead-ms`.
+  Giving `--sim-intra` turns simulation on. Output is the usual results file;
+  its header config gains a `sim` entry with the parameters and the late
+  counts per message type. No new output format.
+- **Cross-host launch (not yet built).** Starts the same driver on both hosts
+  with the control port forwarded over SSH, and checks clock sync.
 
 ## 7. Message flow for one request (prefill on host A, decode on host B)
 
@@ -189,19 +201,28 @@ New code lives in a `sim/` package and one TPU adapter file.
 
 Kept to these, each behaviour-preserving when simulation is off:
 
-- `system/worker.py`: the transport, control client, and clock are passed in
-  (defaults: `transfer`, `ControlClient`, `time.time`); the direct torch calls
+Done:
+
+- `system/worker.py`: the three loops take the transport and a clock as
+  arguments (defaults: the `transfer` module and `time.time`) and read time
+  through the clock; `run_worker` accepts `sim` and, when given, substitutes
+  `SimClient`. No logic changed.
+- `system/controller.py`: relays any message carrying `to` (before, only
+  `HANDOFF` was relayed); can dispatch `dispatch_lead_s` ahead of arrival
+  (default zero) and sets `deliver_t` on `REQ_META`; tallies `SIM_LATE`.
+- `scripts/run_experiment.py`: the simulation flags, the `sim` config entry,
+  and passing `sim` to the workers and the lead to the controller.
+
+Planned with the TPU adapter:
+
+- `system/worker.py` and `system/engine.py`: the direct torch calls
   (`torch.cuda...synchronize()`) and prompt construction move behind the engine
   so the same loops run on the TPU host, which has no PyTorch.
-- `system/engine.py`: gains the small synchronise hook the worker now calls.
-- `system/controller.py`: relays any message addressed to another rank (today
-  only `HANDOFF` is relayed), and can dispatch a configurable lead time ahead
-  of arrival (default zero).
 - `backends/tpu/engine.py`: no change intended. If the adapter needs one, it is
   recorded here first.
 
-`transfer.py`, `system/comms.py`, `system/metrics.py`, the GPU kernels, and
-`scripts/run_experiment.py` are not modified.
+`transfer.py`, `system/comms.py`, `system/metrics.py`, and the GPU kernels are
+not modified.
 
 ## 9. Validation
 
