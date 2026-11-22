@@ -1,0 +1,234 @@
+# kv-sim: simulated KV handoff for cross-node prefill/decode
+
+Status: design agreed in discussion on 2026-11-22, nothing implemented yet.
+Owner: Andrew (`kv-sim` branch). Update this file whenever a decision changes.
+
+## 1. Why
+
+The A100 host and the TPU host share one weak link: SSH only, about 33 ms round
+trip, about 0.24 Gbit/s per tunnel. A 722-token Qwen3-8B cache is 106 MB
+(147,456 bytes per token), so moving real KV across it takes seconds and says
+nothing about a datacenter link.
+
+We do not need the KV bytes. Request lengths are fixed up front, outputs are
+not inspected, and the quantities we report (TTFT, TPOT, SLO attainment) depend
+only on *when* things happen. So the handoff is simulated: prefill and decode
+run for real on their devices, and the transfer between them is replaced by a
+computed delay. Varying that delay lets us study end-to-end TTFT/TPOT as a
+function of link bandwidth and latency, for any placement of prefill and decode
+workers across the four A100s and the four v6e chips.
+
+## 2. Principles
+
+1. **Minimally intrusive.** The simulator attaches at seams the serving code
+   already has. Worker loops, engines, controller policy, and metrics keep their
+   meaning. Every edit to existing files is listed in section 8.
+2. **One mechanism, not special cases.** GPU or TPU, prefill or decode, same
+   node or cross node: the same transport, the same clock rule, the same worker
+   loop.
+3. **Transparent.** A worker does not know whether its KV transfer is real. In
+   simulation mode it is handed a different transport and control client; its
+   code path is otherwise identical.
+4. **Timestamps, not sleeps.** Simulated time is carried as timestamps on
+   messages. Nothing adds delay on top of the real link; the real delay is
+   hidden inside the simulated one (section 5).
+5. **Self-reporting fidelity.** Whenever the real link was too slow to honour a
+   simulated time, the run counts it and records by how much.
+6. **Default to the original engine's semantics.** Where the simulator must
+   choose a behaviour (flow control, backpressure), it copies what the NCCL
+   path does today. Alternatives are separate, named experiments (section 10).
+
+## 3. Decisions
+
+| # | Decision | Reason |
+|---|---|---|
+| D1 | Interpose at the `transfer.py` boundary (`send_kv_async`, `recv_kv_async`, `finish_recv_kv`, handles with `is_completed()`). | It is the only place KV moves; workers already treat it as opaque. |
+| D2 | Transfer time is `latency + bytes / bandwidth`. Both are run parameters. `latency` is the fixed per-transfer overhead (the TCP vs RDMA knob). | Two parameters cover the experiments we want. |
+| D3 | Transfers are independent: each gets the full bandwidth, no contention. | Aggregate KV traffic (about 24 Gbit/s at 28 chat req/s) is small for a datacenter link. |
+| D4 | Flow control is the original rendezvous: a transfer starts when both the send and the matching receive are posted; decode posts a receive only when it has a free slot; prefill stalls at `MAX_PENDING_SENDS`. No receive buffer. | Matches the existing engine. A receive buffer is an engine feature, tracked as a separate exploration. |
+| D5 | In simulation mode *every* handoff is simulated, including same-node ones. Two link classes: intra-node and inter-node, each with its own bandwidth and latency. | One mechanism for all placements, no NCCL dependency, and it makes the simulator checkable against real NCCL runs. |
+| D6 | The TPU gets a thin adapter that gives the JAX engine the interface the shared worker loop expects. | The TPU backend has no worker today; `replay.py` schedules differently and cannot take part in a mixed placement. |
+| D7 | Requests are dispatched ahead of their arrival time and released by the worker at that time. | Needed only when prefill is sharded across the GPU and TPU hosts at once; no effect when the controller shares a host with every prefill worker. See section 5. |
+| D8 | Decode workers run a fixed lag Δ behind prefill workers. | Removes real link latency from the handoff at any simulated bandwidth. This is a deliberate trade-off, stated in section 5. |
+
+## 4. Transfer model
+
+For a request with prompt length `n`:
+
+    bytes     = 147,456 * n                      (36 layers x 2 x 8 heads x 128 x 2 bytes)
+    start_t   = max(send_posted_t, recv_posted_t)
+    done_t    = start_t + link.latency + bytes * 8 / link.bandwidth
+    link      = intra-node if source and destination share a host, else inter-node
+
+`done_t` is when the decode worker may admit the request and when the prefill
+worker's send handle completes (releasing its packed payload and its place
+under `MAX_PENDING_SENDS`).
+
+What stays real: prefill compute, packing the cache on the prefill device
+(a real system pays it, and the payload occupies memory until the send
+completes), admission, and decode compute. What is synthetic: the cache the
+decode worker admits has the right shape and dtype but arbitrary contents.
+Decode cost does not depend on the values, and output length is fixed.
+
+Not modelled: bandwidth sharing between concurrent transfers (D3), a separate
+latency for control messages (folded into `latency`), packet loss, and
+layer-by-layer pipelined transfer.
+
+## 5. Keeping the real 33 ms out of the results
+
+Workers on the two hosts talk to one controller over an SSH port forward, so
+every control message that crosses hosts takes about 17 ms one way. Left alone,
+that would add to TTFT and to the handoff. Three rules remove it.
+
+**Synchronised clocks.** Both hosts follow Google's time server to within tens
+of microseconds (checked with `chronyc tracking`), so a timestamp taken on one
+host is meaningful on the other. The launcher verifies this before a run.
+
+**Timestamped delivery.** Every control message that drives scheduling carries
+the time at which it takes effect. The receiving client holds it until its own
+clock reaches that time. A message that arrives early is invisible to the
+worker until due; one that arrives late is delivered immediately and counted
+as late, with its lateness.
+
+- Dispatch (D7): arrivals and round-robin assignment are fixed before the run
+  starts, so the controller sends each request a little ahead of time and the
+  worker releases it at its arrival time. Scope of this rule:
+  1. It exists for placements that shard prefill across both hosts at the same
+     time (prefill workers, or colocated workers, on GPUs *and* TPUs). There
+     the controller cannot sit next to all of them, and without dispatch-ahead
+     the remote ones would see about 17 ms added to TTFT.
+  2. When the controller is on the same host as every prefill worker it has no
+     actual impact: a request is released at exactly its arrival time, which is
+     when a local controller would have delivered it anyway. Results with and
+     without it must agree in that case, and section 9 checks that they do.
+- Handoff: the prefill side reports when it posted the send; the decode side
+  computes `done_t` from section 4 and admits at that time.
+
+**Decode lag (D8).** Timestamped delivery only hides the real delay when the
+message has at least 17 ms to spare. A handoff does when the simulated transfer
+takes longer than 17 ms, which fails above roughly 50 Gbit/s for a 722-token
+prompt. So decode workers read a clock that runs Δ behind (default 40 ms, more
+than the worst-case real path through the controller). Every prefill-to-decode
+message then arrives before it is due, at any simulated bandwidth and in
+either direction between hosts. All timestamps a decode worker reports are in
+this lagged time, so TTFT and TPOT come out as if the control plane were
+instantaneous.
+
+This is "run prefill first, then decode" reduced from a whole run to 40 ms,
+which keeps backpressure live.
+
+### The trade-off made by the decode lag (D8)
+
+The lag buys exactness in the forward direction (prefill to decode) by giving
+it up in the backward direction (decode to prefill). This is a choice, not a
+free win.
+
+| | Without lag | With lag Δ = 40 ms |
+|---|---|---|
+| Handoff timing, prefill to decode | Exact only when the simulated transfer takes longer than the real one-way delay (about 17 ms). Faster links are silently stretched to 17 ms. | Exact at every simulated bandwidth and latency. |
+| Backpressure, decode to prefill | Late by up to about 17 ms. | Late by up to about Δ + 17 ms = 57 ms. |
+
+Why we accept it:
+
+- The forward path is on every request's critical path and sets TTFT-to-second
+  -token and TPOT directly. The fast-link regime it protects (RDMA-class
+  bandwidth, short prompts) is one we explicitly want to sweep.
+- The backward path carries one signal: "this transfer completed, release the
+  payload". It changes behaviour only while a prefill worker is stalled at
+  `MAX_PENDING_SENDS`, which happens under sustained overload, where latencies
+  are already far past the SLO and 57 ms is small against them.
+
+What it costs, concretely: under overload a prefill worker resumes up to 57 ms
+later than it would with instant feedback, so prefill queueing delay (and TTFT)
+in that regime is slightly overstated. Runs that never reach the cap are
+unaffected.
+
+How it stays visible: every late delivery is counted, with its lateness, and
+written with the run's results, together with Δ. A run whose late count is
+zero has no artifact from this trade-off. Δ is a parameter; setting it to zero
+gives the "without lag" column.
+
+## 6. Components
+
+New code lives in a `sim/` package and one TPU adapter file.
+
+- **Link model.** Bandwidth and latency per link class, the rank-to-host map,
+  and the transfer-time formula of section 4.
+- **Simulated transport.** Same interface as `transfer.py`. `send_kv_async`
+  announces the send to the destination; `recv_kv_async` returns a view of a
+  pre-generated synthetic cache and a handle that completes at `done_t`, and
+  tells the source `done_t` so its send handle completes too.
+- **Simulated control client.** Wraps the existing `ControlClient`. Holds
+  inbound messages until due, routes transport messages to the transport, and
+  counts late deliveries.
+- **Clock.** Wall time minus the worker's lag (Δ for decode workers, zero for
+  prefill and colocated workers).
+- **TPU engine adapter.** Presents `prefill_batch`, `admit`, `decode_step`,
+  and the slot-batch queries on top of `backends/tpu/engine.py`, with
+  continuous batching (rows admitted and evicted while the batch runs).
+- **Launcher.** Takes a placement such as prefill on `gpu:0,gpu:1` and decode
+  on `tpu:0,tpu:1`, the link parameters, and a trace. Starts the controller and
+  GPU workers locally and the TPU workers over SSH with the control port
+  forwarded, checks clock sync, and writes the usual results file plus the
+  simulation parameters and lateness counts.
+
+## 7. Message flow for one request (prefill on host A, decode on host B)
+
+1. Controller sends `REQ_META` early; the prefill worker releases it at
+   `arrival_t`.
+2. Prefill runs, packs the cache, sends `HANDOFF` (existing message), then
+   posts the send; the transport announces `send_posted_t`.
+3. The decode client releases `HANDOFF` when the decode clock reaches the time
+   it was sent. When a slot is free the worker posts the receive.
+4. The transport computes `done_t`, reports it back to the prefill worker, and
+   completes the receive handle when the decode clock reaches `done_t`.
+5. Decode admits and generates; `ADMITTED` and `DONE` carry decode-clock
+   timestamps to the controller, where latency does not matter.
+
+## 8. Changes to existing files
+
+Kept to these, each behaviour-preserving when simulation is off:
+
+- `system/worker.py`: the transport, control client, and clock are passed in
+  (defaults: `transfer`, `ControlClient`, `time.time`); the direct torch calls
+  (`torch.cuda...synchronize()`) and prompt construction move behind the engine
+  so the same loops run on the TPU host, which has no PyTorch.
+- `system/engine.py`: gains the small synchronise hook the worker now calls.
+- `system/controller.py`: relays any message addressed to another rank (today
+  only `HANDOFF` is relayed), and can dispatch a configurable lead time ahead
+  of arrival (default zero).
+- `backends/tpu/engine.py`: no change intended. If the adapter needs one, it is
+  recorded here first.
+
+`transfer.py`, `system/comms.py`, `system/metrics.py`, the GPU kernels, and
+`scripts/run_experiment.py` are not modified.
+
+## 9. Validation
+
+Because same-node handoffs are simulated too (D5), the simulator can be checked
+against the real thing on the four A100s: set the intra-node link to the
+measured NCCL figures (106 MB in 5.08 ms median on one channel) and compare
+TTFT, TPOT, and transfer time against real NCCL 2P/2D and 1P/3D runs on the
+same trace, seed, and slot cap. Agreement there is the evidence that the
+interposition itself does not distort timing. The same runs are repeated with the dispatch lead set to zero; with the
+controller on the prefill host the two must agree (D7). The TPU adapter is checked
+separately against `replay.py` on single-chip prefill and decode step times.
+
+## 10. Potential explorations (not in the default design)
+
+- **Receive buffer.** Let KV stream to the decode host before a slot is free
+  and admit from the buffer. With rendezvous (D4) a decode slot sits reserved
+  for the whole transfer, which is costly on slow links. Design questions:
+  buffer capacity and where it lives (host or device memory), what backpressure
+  becomes when the buffer is full, and admission order.
+- **Shared-link contention.** A first-come-first-served or fair-share link for
+  studying bandwidths low enough to congest.
+- **Pipelined transfer.** Per-layer chunks so decode could begin before the
+  whole cache lands.
+
+## 11. Open items
+
+- TPU continuous batching: JAX compiles per shape, so the adapter needs a
+  fixed or bucketed batch size and capacity. To settle with Gabe's engine in
+  hand before writing the adapter.
+- Default values for the two link classes in the first experiment sweep.
