@@ -1,8 +1,8 @@
 # kv-sim calculator: composing separately measured prefill and decode
 
-Status: design agreed on 2026-11-22. Implemented and validated against the
-simulator on the A100s (section 9). Not yet done: TPU measurement, and the
-cross-check on mixed GPU and TPU placements.
+Status: design agreed on 2026-11-22. Implemented, and validated against the
+simulator on the A100s, against a live TPU run, and against the simulator on
+mixed GPU and TPU placements (section 9).
 Owner: Andrew (`kv-sim` branch). Sibling of `DESIGN.md` (the live simulator).
 Update this file whenever a decision changes.
 
@@ -166,7 +166,8 @@ measurement logs used (path and hash), the link parameters, and the host map.
 
 ## 8. Files
 
-- `sim/measure.py`: the measurement script (section 4).
+- `sim/measure.py`: the measurement script (section 4), for the GPU engine
+  or, with `--weights`, the TPU adapter (`sim/tpu.py`).
 - `sim/calc.py`: log loading, the merge (`merge`, a pure function over cost
   tables, about 100 lines), and the command.
 - `sim/test_calc.py`: the merge rules on hand-built costs.
@@ -180,7 +181,7 @@ so the calculator draws arrivals from the same code as the controller.
 
 ## 9. Validation
 
-The simulator is the reference. Four steps; the first two are done.
+The simulator is the reference. Four steps, all done.
 
 1. **Merge rules, on hand-built costs.** `python -m unittest sim.test_calc`:
    one request end to end, FIFO queueing at prefill, the stall at
@@ -188,14 +189,8 @@ The simulator is the reference. Four steps; the first two are done.
    between steps, step cost by batch size, round-robin assignment, the link
    per worker pair, and the error on an unmeasured batch size.
 2. **Against the simulator on the A100s.** Below.
-3. **TPU measurements.** The TPU prefill and decode logs against
-   `backends/tpu/replay.py` on single-chip prefill and step times. Not done.
-4. **Against the simulator across GPU and TPU.** Mixed placements (prefill on
-   one kind, decode on the other, both directions) compared with the
-   simulator run across the two hosts. This needs the simulator's TPU adapter
-   and cross-host launch (`DESIGN.md` section 6), which are not built. Until
-   they are, mixed-placement calculator results rest on steps 2 and 3 and are
-   labelled as not yet cross-checked.
+3. **TPU measurements, against a live TPU run.** Below.
+4. **Against the simulator across GPU and TPU.** Below.
 
 ### Result on the A100s (2026-11-22)
 
@@ -272,9 +267,91 @@ prefill-side difference:
 Items 2 and 3 are compute depending on its own recent load. Principle 1 rules
 out modelling that; it is a stated limit of measuring each side alone.
 
+### TPU measurements against a live TPU run (2026-11-22)
+
+`backends/tpu/replay.py` is the live reference on the TPU: real KV moved
+between chips, no simulation. In trace mode it decodes one request at a time
+per chip, which is this design's continuous batching at a slot limit of one,
+so the two are comparable at low load. Chat, 32 requests at 0.2/s, one
+prefill chip and three decode chips; the calculator used TPU logs measured at
+one slot and the 2.1 ms chip-to-chip handoff the live run observed.
+
+| | Live replay | Calculator |
+|---|---|---|
+| TTFT p50 / p90 (ms) | 25.62 / 25.72 | 24.99 / 25.03 |
+| TPOT p50 / p90 (ms) | 14.71 / 14.79 | 14.85 / 14.85 |
+
+Measured on one v6e chip, against one A100:
+
+| | v6e | A100 |
+|---|---|---|
+| Prefill, chat / summarize / extract (ms) | 25.0 / 58.5 / 152.7 | 51.7 / 104.3 / 267.9 |
+| Decode step, chat, 16 slots (ms) | 29.8 at any batch size | 12.9 at 1 row to 14.7 at 16 |
+| Decode step, summarize, 16 slots (ms) | 43.7 at any batch size | 13.0 to 16.2 |
+
+The TPU step cost is flat in batch size because its batch always runs at the
+slot limit (`DESIGN.md`, D9), and grows with the batch's capacity. Extract at
+16 slots does not fit in a v6e chip's memory; it was measured at 8.
+
+### Against the simulator across GPU and TPU (2026-11-22)
+
+Workers on both hosts, simulator run with `scripts/run_cross_host.sh`,
+calculator fed the A100 and v6e logs. Same seed; same-host link 674 Gbit/s
+plus 0.145 ms; cross-host link "fast" 100 Gbit/s plus 0.05 ms or "slow"
+10 Gbit/s plus 1 ms. 16 slots except extract on TPU decode (8). Each cell is
+simulator / calculator; times in ms. G is an A100, T a v6e chip.
+
+| Workload | Prefill → decode | Link | TTFT p50 | TTFT p90 | TPOT p50 | TPOT p90 | tok/s | SLO % |
+|---|---|---|---|---|---|---|---|---|
+| chat 8/s | 2T → 2G | fast | 26.0 / 25.0 | 26.6 / 25.0 | 14.67 / 14.61 | 14.89 / 14.80 | 1455 / 1456 | 100 / 100 |
+| chat 16/s | 2T → 2G | fast | 26.2 / 25.0 | 555.9 / 468.1 | 25.28 / 24.98 | 29.23 / 29.43 | 1897 / 1906 | 75 / 75 |
+| chat 16/s | 1T → 3G | fast | 26.6 / 25.0 | 71.5 / 69.9 | 15.61 / 15.35 | 17.19 / 17.00 | 2451 / 2459 | 100 / 100 |
+| chat 16/s | 2T → 2G | slow | 26.2 / 25.0 | 734.3 / 676.4 | 26.35 / 26.12 | 29.87 / 29.76 | 1857 / 1864 | 75 / 75 |
+| summarize 8/s | 2T → 2G | fast | 59.6 / 58.6 | 74.6 / 73.8 | 15.11 / 14.99 | 15.35 / 15.22 | 762 / 762 | 100 / 100 |
+| extract 6/s | 2T → 2G | fast | 153.9 / 152.7 | 289.4 / 288.5 | 16.48 / 16.38 | 16.93 / 16.84 | 179 / 179 | 100 / 100 |
+| chat 16/s | 1G + 1T → 2G | fast | 51.1 / 51.7 | 591.2 / 499.4 | 25.22 / 24.98 | 29.15 / 29.38 | 1896 / 1906 | 75 / 75 |
+| chat 8/s | 2G → 4T | fast | 51.4 / 51.7 | 64.5 / 58.2 | 30.22 / 30.13 | 30.55 / 30.21 | 1228 / 1228 | 100 / 100 |
+| chat 8/s | 2G → 2T | fast | 51.5 / 51.8 | 1278 / 1076 | 51.25 / 51.02 | 60.18 / 59.71 | 930 / 938 | 75 / 75 |
+| chat 4/s | 2G → 2T | slow | 64.1 / 51.7 | 64.9 / 52.1 | 30.75 / 30.46 | 30.94 / 30.56 | 716 / 717 | 100 / 100 |
+| summarize 4/s | 2G → 2T | fast | 102.1 / 104.3 | 123.9 / 118.8 | 44.71 / 44.80 | 45.07 / 45.02 | 349 / 348 | 100 / 100 |
+| extract 4/s | 2G → 2T | fast | 276.0 / 269.7 | 572.7 / 591.5 | 51.62 / 51.93 | 52.52 / 52.84 | 113 / 113 | 100 / 100 |
+
+TPOT agrees within 1.6% at p50 and 1.2% at p90, throughput within 0.9%, and
+SLO attainment is identical in all twelve. In the split-prefill run the two
+kinds of prefill worker are each reproduced: median TTFT of requests
+prefilled on the A100 is 60.5 / 61.2 ms, on the v6e chip 26.3 / 25.0 ms.
+
+TTFT differences have the causes already found on the A100s, plus one that
+only exists across hosts:
+
+- **TPU prefill is about 1 ms slower in the simulator** (26 against 25 ms):
+  worker-loop overhead, as on the GPU.
+- **The idle A100's slow prefill mode** accounts for chat 4/s (64 against
+  52 ms, both GPUs idle most of the time) and the 64.5 against 58.2 ms p90.
+- **Overloaded tails** (chat 16/s into two GPU decoders, chat 8/s into two
+  TPU decoders): the same steep-tail sensitivity as on the A100s. Step gaps
+  in the simulator are about 1% longer than measured (30.0 against 29.8 ms on
+  the TPU), and an overloaded system turns that into a backlog that grows
+  through the run.
+- **Late backward messages.** In the simulator `KV_DONE` crosses the real
+  link and the decode lag, so a stalled prefill worker resumes up to about
+  90 ms late (`DESIGN.md`, section 5). It matters only in the chat 8/s 2G → 2T
+  run, which stalls at the pending-send cap, and adds to its TTFT p90 gap
+  (1278 against 1076 ms). The calculator has no such delay; this is the
+  synchronisation cost it was built to remove.
+
+What "live" means here: real KV cannot be moved between the two hosts at a
+useful speed (SSH only), so no live mixed run exists to compare with. The
+chain of evidence is live against simulator against calculator on the A100s,
+live against calculator on the TPU, and simulator against calculator across
+the two.
+
 ## 10. Open points
 
 - Mixed workloads: keying decode cost by batch size alone averages over
   context length. A second key (a context-length bucket) is the measured
   refinement if Jan's workloads need it.
 - Colocated placements are out of scope (C6) until asked for.
+- One slot limit per run. A mixed GPU and TPU decode pool that needs
+  different limits (extract: 16 on an A100, 8 on a v6e chip) is not
+  expressible in the driver or the calculator today.

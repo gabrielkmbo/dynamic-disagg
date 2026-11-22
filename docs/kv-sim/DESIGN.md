@@ -1,10 +1,11 @@
 # kv-sim: simulated KV handoff for cross-node prefill/decode
 
-Status: design agreed on 2026-11-22. Implemented and validated on the A100s:
-link model, simulated client and transport, driver flags (section 9). Not yet
-implemented: the TPU adapter and cross-host launch (design agreed 2026-11-22,
-decisions D9 to D11). The calculator (`CALCULATOR.md`) is a separate mode that
-merges separately measured prefill and decode; the two modes check each other.
+Status: design agreed on 2026-11-22. Implemented: link model, simulated client
+and transport, driver flags, TPU adapter, cross-host launch. Validated against
+real NCCL on the A100s (section 9) and run across the GPU and TPU hosts
+(section 9, "Across hosts"). The calculator (`CALCULATOR.md`) is a separate
+mode that merges separately measured prefill and decode; the two modes check
+each other.
 Owner: Andrew (`kv-sim` branch). Update this file whenever a decision changes.
 
 ## 1. Why
@@ -189,7 +190,7 @@ New code lives in a `sim/` package and one TPU adapter file.
   Giving `--sim-intra` turns simulation on. Output is the usual results file;
   its header config gains a `sim` entry with the parameters and the late
   counts per message type. No new output format.
-- **Cross-host launch.** A script on the GPU host copies the code to the TPU
+- **Cross-host launch (`scripts/run_cross_host.sh`).** A script on the GPU host copies the code to the TPU
   host, checks clock sync on both, forwards the control port over SSH, starts
   the TPU-side workers, then runs the driver with the remote ranks named.
   The TPU host needs PyTorch importable (CPU only) because the shared worker
@@ -224,13 +225,13 @@ Done:
 - `scripts/run_experiment.py`: the simulation flags, the `sim` config entry,
   and passing `sim` to the workers and the lead to the controller.
 
-Planned with the TPU adapter:
+Done with the TPU adapter:
 
 - `system/engine.py`: `Engine.synchronize()`, the wait for the device that the
   prefill loop does today with a direct torch call.
 - `system/worker.py`: the prefill loop calls `engine.synchronize()` instead;
   `run_worker` passes the engine's handoff backend (D10) to `SimClient`.
-- `scripts/run_experiment.py`: a flag naming the remote ranks, which fills the
+- `scripts/run_experiment.py`: `--sim-remote`, naming the remote ranks, which fills the
   host map; the NCCL warm-up between prefill and decode ranks is skipped when
   the handoff is simulated, since no NCCL transfer happens.
 - `backends/tpu/engine.py`: no change.
@@ -334,6 +335,34 @@ behaviour would not carry over to a network transfer.
 - **Unit tests.** `python -m unittest sim.test_sim` covers the link formula,
   hold-until-due, ordering, late reporting, the lag, and the rendezvous start
   rule.
+
+### Across hosts (2026-11-22)
+
+    source ~/andrew/gpu_env.sh
+    scripts/run_cross_host.sh 2 "2:prefill:0 3:prefill:1" --prefill 2,3 --decode 0,1 \
+        --trace chat --rate 16 --n-requests 128 --max-slots 16 --engine flash2 \
+        --sim-intra 674 0.145 --sim-inter 100 0.05
+
+Twelve runs with workers on both hosts: TPU prefill into GPU decode, GPU
+prefill into TPU decode, prefill split across both hosts, two cross-host
+links (100 Gbit/s plus 0.05 ms, 10 Gbit/s plus 1 ms), all three workloads.
+Results and the comparison with the calculator are in `CALCULATOR.md`,
+section 9. What they show about the mechanisms of section 5:
+
+- **Forward path.** Across about 1,300 requests no `REQ_META` was late, and
+  one `HANDOFF` was late (by 22 ms), although every one of them crossed the
+  real 17 ms link. The dispatch lead and decode lag hide the real link as
+  designed, including when prefill is split across the two hosts.
+- **Backward path.** `KV_DONE` was late on nearly every transfer, by up to
+  127 ms, as the decode-lag trade-off predicts. Its effect is visible only in
+  the overloaded GPU-prefill, two-TPU-decoder run, where prefill stalls at the
+  cap: TTFT p90 is 1278 ms against the calculator's 1076 ms.
+- **Clocks.** The launcher checks each host's offset from its time source and
+  refuses to run above 0.5 ms; every run passed.
+
+The TPU decodes at a fixed batch of the slot limit (D9): a chat step takes
+29.8 ms whether 1 or 16 rows are active, against 12.9 to 14.7 ms on an A100.
+Extract at 16 slots does not fit in a v6e chip's memory; 8 slots does.
 
 ## 10. Potential explorations (not in the default design)
 
