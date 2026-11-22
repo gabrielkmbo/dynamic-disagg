@@ -2,7 +2,11 @@
 
 Status: design agreed on 2026-11-22. Implemented and validated on the A100s:
 link model, simulated client and transport, driver flags (section 9). Not yet
-implemented: the TPU adapter and cross-host launch.
+implemented: the TPU adapter and cross-host launch. They are superseded as the
+way to get mixed GPU and TPU results by the calculator (`CALCULATOR.md`, a
+separate mode that merges separately measured prefill and decode), and remain
+planned only as what lets this simulator cross-check the calculator on mixed
+placements.
 Owner: Andrew (`kv-sim` branch). Update this file whenever a decision changes.
 
 ## 1. Why
