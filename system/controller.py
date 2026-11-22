@@ -52,6 +52,7 @@ class Controller:
         colocated: bool,
         config: Dict[str, Any],
         seed: int = 1234,
+        dispatch_lead_s: float = 0.0,
     ):
         self.trace = trace
         self.rate = rate
@@ -59,6 +60,9 @@ class Controller:
         self.decode_ranks = decode_ranks
         self.colocated = colocated
         self.seed = seed
+        # Simulation only (docs/kv-sim/DESIGN.md, D7): send each request this
+        # long before its arrival; the worker releases it at `deliver_t`.
+        self.lead = dispatch_lead_s
 
         n_workers = len(set(prefill_ranks) | set(decode_ranks))
         self.server = ControlServer(CONTROLLER_HOST, CONTROLLER_PORT, n_workers)
@@ -106,7 +110,7 @@ class Controller:
                 ready += 1
 
         arrivals = self._arrival_times()
-        t0 = time.time()
+        t0 = time.time() + self.lead
         # An intentionally quiet interval on a recorded trace is not a hung worker.
         drain_after = t0 + arrivals[-1] if self.trace and "arrival_s" in self.trace[0] else t0
 
@@ -138,12 +142,12 @@ class Controller:
         for rid, (req, offset) in enumerate(zip(self.trace, arrivals)):
             target = t0 + offset
             now = time.time()
-            if target > now:
-                time.sleep(target - now)
+            if target - self.lead > now:
+                time.sleep(target - self.lead - now)
 
             dispatch_t = time.time()
             # Recorded arrivals are offered even if a burst delays this dispatcher.
-            arrival_t = target if "arrival_s" in req else dispatch_t
+            arrival_t = target if "arrival_s" in req or self.lead else dispatch_t
             self.metrics.create(
                 rid, req["prompt_len"], req["output_len"], arrival_t
             )
@@ -177,10 +181,22 @@ class Controller:
                 "seed": self.seed + rid,
                 "decode_rank": decode_rank,
                 "arrival_t": arrival_t,
+                "deliver_t": arrival_t,
             })
 
     def _handle(self, msg: Dict[str, Any]) -> None:
         kind = msg.get("type")
+        if "to" in msg:
+            # Worker-to-worker message; the star topology routes it through here.
+            self.server.send_to(msg["to"], msg)
+            return
+        if kind == "SIM_LATE":
+            # A message reached a simulated worker after it was due.
+            late = self.metrics.config["sim"]["late"].setdefault(
+                msg["of"], {"count": 0, "max_s": 0.0})
+            late["count"] += 1
+            late["max_s"] = max(late["max_s"], msg["late_s"])
+            return
         rid = msg.get("rid")
         rec = self.metrics.get(rid) if rid is not None else None
 

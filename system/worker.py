@@ -35,8 +35,8 @@ def _finish_after_prefill(client, rid, first_token, start, end):
 # Prefill-only
 # ---------------------------------------------------------------------------
 
-def run_prefill_worker(rank: int, engine: Engine,
-                       client: ControlClient) -> None:
+def run_prefill_worker(rank: int, engine: Engine, client: ControlClient,
+                       transfer=transfer, clock=time.time) -> None:
     """Pull requests, prefill them, ship the KV cache to a decode rank.
 
     Note the ordering in the handoff below. HANDOFF goes out over the control
@@ -94,11 +94,11 @@ def run_prefill_worker(rank: int, engine: Engine,
                 time.sleep(0.001)
                 _flush_completed()
             prompts = [make_prompt(r['prompt_len'], r['seed']) for r in group]
-            t_start = time.time()
+            t_start = clock()
             outputs = engine.prefill_batch(prompts)
             # Waiting only for compute preserves overlap with older NCCL sends.
             torch.cuda.current_stream().synchronize()
-            t_prefill_end = time.time()
+            t_prefill_end = clock()
             for msg, (first_token, cache) in zip(group, outputs):
                 rid, seq_len = msg['rid'], msg['prompt_len']
                 if msg['max_new'] == 1:
@@ -111,7 +111,7 @@ def run_prefill_worker(rank: int, engine: Engine,
                              'first_token': first_token, 'src_rank': rank,
                              'max_new': msg['max_new'], 'prefill_start_t': t_start,
                              'prefill_end_t': t_prefill_end})
-                t_xfer_start = time.time()
+                t_xfer_start = clock()
                 handles = transfer.send_kv_async(payload, rid, msg['decode_rank'])
                 pending_sends.append({'rid': rid, 'payload': payload,
                     'handles': handles, 't_xfer_start': t_xfer_start})
@@ -125,8 +125,8 @@ def run_prefill_worker(rank: int, engine: Engine,
 # Decode-only
 # ---------------------------------------------------------------------------
 
-def run_decode_worker(rank: int, engine: Engine,
-                      client: ControlClient) -> None:
+def run_decode_worker(rank: int, engine: Engine, client: ControlClient,
+                      transfer=transfer, clock=time.time) -> None:
     """Receive KV caches, admit them into the batch, decode until done.
 
     Handoffs from a given source rank arrive in the order that rank sent
@@ -159,7 +159,7 @@ def run_decode_worker(rank: int, engine: Engine,
                 # Observed transfer completion, before unpacking/admission.
                 # The duration includes waiting for a slot and the delay
                 # until this worker polls after its previous decode step.
-                transfer_end_t = time.time()
+                transfer_end_t = clock()
                 # No synchronize() needed: is_completed() is true only once
                 # the receive has finished on the GPU (on NCCL's stream), and
                 # the work below is launched after that, so it cannot read
@@ -173,7 +173,7 @@ def run_decode_worker(rank: int, engine: Engine,
                 # an entire batch's KV storage during admission.
                 del legacy
                 del r["buffers"], r["handles"]
-                now = time.time()
+                now = clock()
                 token_log[r["rid"]] = {
                     "token_times": [r["prefill_end_t"]],
                     "tokens": [r["first_token"]],
@@ -221,7 +221,7 @@ def run_decode_worker(rank: int, engine: Engine,
             continue
 
         new_tokens = engine.decode_step()
-        now = time.time()
+        now = clock()
         for rid, tok in new_tokens.items():
             token_log[rid]["token_times"].append(now)
             token_log[rid]["tokens"].append(tok)
@@ -235,7 +235,7 @@ def run_decode_worker(rank: int, engine: Engine,
                 "decode_rank": rank,
                 "token_times": log["token_times"],
                 "tokens": log["tokens"],
-                "done_t": time.time(),
+                "done_t": clock(),
             })
 
 
@@ -243,8 +243,8 @@ def run_decode_worker(rank: int, engine: Engine,
 # Mixed (the colocated baseline)
 # ---------------------------------------------------------------------------
 
-def run_mixed_worker(rank: int, engine: Engine,
-                     client: ControlClient) -> None:
+def run_mixed_worker(rank: int, engine: Engine, client: ControlClient,
+                     clock=time.time) -> None:
     """Prefill and decode on the same GPU. No KV ever leaves this process.
 
     This is the conventional architecture and the baseline you are measuring
@@ -276,7 +276,7 @@ def run_mixed_worker(rank: int, engine: Engine,
             prompt = prompts[0]
             offset = 0
             cache = None
-            t_start = time.time()
+            t_start = clock()
 
         if prefilling is not None:
             end = min(len(prompt), offset + (chunk_size or len(prompt)))
@@ -287,7 +287,7 @@ def run_mixed_worker(rank: int, engine: Engine,
                 first_token, cache = engine.prefill(prompt[offset:end], cache=cache, final=final)
                 outputs = [(first_token, cache)]
             torch.cuda.synchronize()
-            t_end = time.time()
+            t_end = clock()
             offset = end
             if final:
                 for req, (first_token, cache) in zip(prefilling, outputs):
@@ -313,7 +313,7 @@ def run_mixed_worker(rank: int, engine: Engine,
             continue
 
         new_tokens = engine.decode_step()
-        now = time.time()
+        now = clock()
         for rid, tok in new_tokens.items():
             token_log[rid]["token_times"].append(now)
             token_log[rid]["tokens"].append(tok)
@@ -327,7 +327,7 @@ def run_mixed_worker(rank: int, engine: Engine,
                 "decode_rank": rank,
                 "token_times": log["token_times"],
                 "tokens": log["tokens"],
-                "done_t": time.time(),
+                "done_t": clock(),
             })
 
 
@@ -363,8 +363,13 @@ def _warmup(engine: Engine, mode: Mode) -> None:
 # ---------------------------------------------------------------------------
 
 def run_worker(rank: int, role: str, device: torch.device,
-               max_slots: int, engine=None) -> None:
-    """Construct the engine for this rank's role and enter its loop."""
+               max_slots: int, engine=None, sim=None) -> None:
+    """Construct the engine for this rank's role and enter its loop.
+
+    With `sim` (a sim.link.SimConfig) the worker runs unchanged but is handed
+    the simulator's control client, KV transport and clock in place of the
+    real ones. See docs/kv-sim/DESIGN.md.
+    """
     engine_mode = {
         "prefill": Mode.PREFILL_ONLY,
         "decode": Mode.DECODE_ONLY,
@@ -375,14 +380,19 @@ def run_worker(rank: int, role: str, device: torch.device,
         engine = Engine(engine_mode, device, max_slots=max_slots)
         _warmup(engine, engine_mode)
     client = ControlClient(CONTROLLER_HOST, CONTROLLER_PORT, rank)
+    kv, clock = transfer, time.time
+    if sim is not None:
+        from sim.client import SimClient
+        client = kv = SimClient(client, rank, role, sim)
+        clock = client.now
     client.send({"type": "READY", "rank": rank, "role": role})
 
     try:
         if role == "prefill":
-            run_prefill_worker(rank, engine, client)
+            run_prefill_worker(rank, engine, client, kv, clock)
         elif role == "decode":
-            run_decode_worker(rank, engine, client)
+            run_decode_worker(rank, engine, client, kv, clock)
         else:
-            run_mixed_worker(rank, engine, client)
+            run_mixed_worker(rank, engine, client, clock)
     finally:
         client.close()

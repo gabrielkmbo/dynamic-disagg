@@ -130,6 +130,15 @@ def main() -> None:
     ap.add_argument('--chunk-size', type=int, default=0, help='colocated prefill chunk; 0 means whole prompt')
     ap.add_argument('--prefill-batch', type=int, default=1, help='maximum already-queued equal-length prefills')
     ap.add_argument('--rates', type=float, nargs='+', help='reuse workers across a rate sweep')
+    sim = ap.add_argument_group('simulated KV handoff (docs/kv-sim/DESIGN.md)')
+    sim.add_argument('--sim-intra', type=float, nargs=2, metavar=('GBPS', 'MS'),
+                     help='simulate every handoff; bandwidth and latency of the same-host link')
+    sim.add_argument('--sim-inter', type=float, nargs=2, metavar=('GBPS', 'MS'),
+                     help='bandwidth and latency of the cross-host link (default: same as --sim-intra)')
+    sim.add_argument('--sim-lag-ms', type=float, default=40.0,
+                     help='how far decode clocks run behind prefill clocks')
+    sim.add_argument('--sim-lead-ms', type=float, default=100.0,
+                     help='how far ahead of arrival requests are dispatched')
     args = ap.parse_args()
     if args.rate is not None and args.rates:
         ap.error('use only one of --rate or --rates')
@@ -152,6 +161,13 @@ def main() -> None:
         trace, offsets = prepare_trace(source_trace, args.n_requests, rates)
     except ValueError as error:
         ap.error(str(error))
+
+    sim = None
+    if args.sim_intra:
+        from sim.link import Link, SimConfig
+        intra, inter = (Link(gbps, ms / 1e3) for gbps, ms in
+                        (args.sim_intra, args.sim_inter or args.sim_intra))
+        sim = SimConfig(intra, inter, args.sim_lag_ms / 1e3, args.sim_lead_ms / 1e3)
 
     rank = int(os.environ.get("RANK", -1))
     world = int(os.environ.get("WORLD_SIZE", -1))
@@ -302,16 +318,19 @@ def main() -> None:
                 "pytorch_cuda_alloc_conf": os.environ.get("PYTORCH_CUDA_ALLOC_CONF"),
                 **slos,
             }
+            if sim is not None:
+                config["sim"] = {**sim.to_json(), "late": {}}
 
             controller = Controller(
                 trace=trace, rate=args.rate,
                 prefill_ranks=prefill_ranks, decode_ranks=decode_ranks,
                 colocated=colocated, config=config, seed=args.seed,
+                dispatch_lead_s=sim.lead_s if sim else 0.0,
             )
 
             def _serve():
                 from system.worker import run_worker
-                run_worker(rank, role, device, args.max_slots, engine=engine)
+                run_worker(rank, role, device, args.max_slots, engine=engine, sim=sim)
 
             worker_thread = threading.Thread(target=_serve, daemon=True)
             worker_thread.start()
@@ -336,7 +355,7 @@ def main() -> None:
             print(f"  written to       : {out_path}")
         else:
             from system.worker import run_worker
-            run_worker(rank, role, device, args.max_slots, engine=engine)
+            run_worker(rank, role, device, args.max_slots, engine=engine, sim=sim)
 
         import torch.distributed as dist
         dist.barrier()
