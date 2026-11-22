@@ -97,7 +97,7 @@ def run_prefill_worker(rank: int, engine: Engine, client: ControlClient,
             t_start = clock()
             outputs = engine.prefill_batch(prompts)
             # Waiting only for compute preserves overlap with older NCCL sends.
-            torch.cuda.current_stream().synchronize()
+            engine.synchronize()
             t_prefill_end = clock()
             for msg, (first_token, cache) in zip(group, outputs):
                 rid, seq_len = msg['rid'], msg['prompt_len']
@@ -383,7 +383,7 @@ def run_worker(rank: int, role: str, device: torch.device,
     kv, clock = transfer, time.time
     if sim is not None:
         from sim.client import SimClient
-        client = kv = SimClient(client, rank, role, sim)
+        client = kv = SimClient(client, rank, role, sim, getattr(engine, "kv", None))
         clock = client.now
     client.send({"type": "READY", "rank": rank, "role": role})
 

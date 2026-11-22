@@ -45,11 +45,38 @@ class _Handle:
         self.is_completed = completed
 
 
+class GpuKv:
+    """What is device-specific about a handoff, on a GPU (DESIGN.md, D10).
+
+    Packing is real: a real sender pays for it and holds the payload. The
+    cache a receiver admits is a view of one random buffer of the right size.
+    """
+
+    def __init__(self):
+        self._pool = None
+
+    def pack_kv(self, cache, request_id: int, seq_len: int):
+        import transfer
+        return transfer.pack_kv(cache, request_id, seq_len)
+
+    def synthetic(self, seq_len: int, device):
+        import torch
+        n = KV_BYTES_PER_TOKEN * seq_len // 2
+        if self._pool is None or self._pool.numel() < n:
+            self._pool = torch.empty(n, dtype=torch.bfloat16, device=device).normal_()
+        return self._pool[:n]
+
+    def finish_recv_kv(self, buffer, seq_len: int):
+        import transfer
+        return transfer.finish_recv_kv(buffer, seq_len)
+
+
 class SimClient:
-    def __init__(self, inner, rank: int, role: str, cfg: SimConfig):
+    def __init__(self, inner, rank: int, role: str, cfg: SimConfig, kv=None):
         self.inner = inner
         self.rank = rank
         self.cfg = cfg
+        self.kv = GpuKv() if kv is None else kv
         self.lag = cfg.lag_s if role == "decode" else 0.0
         inner.inbox = _StampedQueue()
 
@@ -57,7 +84,6 @@ class SimClient:
         self._order = itertools.count()
         self._send_t: Dict[int, float] = {}    # rid -> when its send was posted
         self._done_t: Dict[int, float] = {}    # rid -> when its transfer completes
-        self._pool = None                      # synthetic KV, shared by receives
 
     def now(self) -> float:
         return time.time() - self.lag
@@ -96,9 +122,7 @@ class SimClient:
     # -- KV transport (same interface as transfer.py) -----------------------
 
     def pack_kv(self, cache, request_id: int, seq_len: int):
-        """Packing is real: a real sender pays for it and holds the payload."""
-        import transfer
-        return transfer.pack_kv(cache, request_id, seq_len)
+        return self.kv.pack_kv(cache, request_id, seq_len)
 
     def send_kv_async(self, payload, request_id: int, dst_rank: int) -> List[_Handle]:
         def completed() -> bool:
@@ -111,16 +135,7 @@ class SimClient:
         done = start + self.cfg.kv_transfer_s(src_rank, self.rank, seq_len)
         self.inner.send({"type": "KV_DONE", "to": src_rank, "rid": request_id,
                          "done_t": done, "deliver_t": done})
-        return [_Handle(lambda: done <= self.now())], self._synthetic(seq_len, device)
+        return [_Handle(lambda: done <= self.now())], self.kv.synthetic(seq_len, device)
 
     def finish_recv_kv(self, buffer, seq_len: int):
-        import transfer
-        return transfer.finish_recv_kv(buffer, seq_len)
-
-    def _synthetic(self, seq_len: int, device):
-        """A read-only view of random BF16 KV; admission copies out of it."""
-        import torch
-        n = KV_BYTES_PER_TOKEN * seq_len // 2
-        if self._pool is None or self._pool.numel() < n:
-            self._pool = torch.empty(n, dtype=torch.bfloat16, device=device).normal_()
-        return self._pool[:n]
+        return self.kv.finish_recv_kv(buffer, seq_len)

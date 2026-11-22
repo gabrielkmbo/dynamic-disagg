@@ -7,7 +7,7 @@ import unittest
 from queue import Queue
 from unittest.mock import patch
 
-from sim.client import SimClient
+from sim.client import GpuKv, SimClient
 from sim.link import KV_BYTES_PER_TOKEN, Link, SimConfig
 
 
@@ -96,7 +96,7 @@ class ClientTest(unittest.TestCase):
         client.send({"type": "DONE"})
         self.assertAlmostEqual(control.sent[0]["deliver_t"], 99.96)
 
-    @patch.object(SimClient, "_synthetic", return_value="kv")
+    @patch.object(GpuKv, "synthetic", return_value="kv")
     def test_transfer_starts_when_both_sides_have_posted(self, _, wall):
         # 1 GB over 8 Gbit/s is one second.
         tokens = 10**9 // KV_BYTES_PER_TOKEN

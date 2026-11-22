@@ -411,6 +411,10 @@ class Engine:
         return [(token, DynamicCache.from_legacy_cache(tuple((k[b:b+1], v[b:b+1]) for k,v in legacy)))
                 for b, token in enumerate(first)]
 
+    def synchronize(self) -> None:
+        """Wait until the device has finished the work launched so far."""
+        torch.cuda.current_stream().synchronize()
+
     # -- admission ----------------------------------------------------------
 
     def admit(self, rid: int, legacy: LegacyCache, first_token: int,
