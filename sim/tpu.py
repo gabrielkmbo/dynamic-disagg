@@ -128,13 +128,15 @@ class TpuEngine:
     # -- compile before timing ------------------------------------------------
 
     def warmup(self, role: str, prompt_lens) -> None:
-        """Run each shape once: JAX compiles on first use."""
-        for n in sorted(set(prompt_lens)):
+        """Run each shape twice. JAX compiles on first use, and again the first
+        time decode is given buffers that an earlier step returned."""
+        for n in 2 * sorted(set(prompt_lens)):
             if role == "prefill":
                 (_, cache), = self.prefill_batch([[1] * n])
                 self.pack_kv(cache, -1, n)
             else:
-                self.admit(-1, self.synthetic(n, self.device), 0, 2)
+                self.admit(-1, self.synthetic(n, self.device), 0, 3)
+                self.decode_step()
                 self.decode_step()
                 self.evict(-1)
 
