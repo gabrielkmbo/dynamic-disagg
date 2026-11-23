@@ -5,9 +5,20 @@
 Durations are round numbers so every expected time can be worked out by hand.
 """
 
+import argparse
+import io
+import json
+import random
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from sim.calc import merge
+from scripts.jan_workload import add_trace_arguments, apply_workload
+from sim.calc import load_workload, main, merge, trace_hash
+from system.controller import arrival_times
+from system.metrics import load_run
 
 PREFILL, PACK, STEP, ADMIT, EVICT, XFER = 10.0, 1.0, 2.0, 0.5, 0.25, 3.0
 
@@ -123,6 +134,79 @@ class Links(unittest.TestCase):
         self.assertEqual(recs[0].transfer_end_t - recs[0].transfer_start_t, 1.0)
         # Receives are posted in handoff order, so worker 1's waits for worker 0's admit.
         self.assertEqual(recs[1].transfer_end_t, 11.0 + 7.0)
+
+
+class JanWorkloads(unittest.TestCase):
+    def resolve(self, name=None, **overrides):
+        defaults = dict(trace=None, workload=name, rate=None, rates=None, seed=None,
+                        n_requests=None, ttft_slo=None, tpot_slo=None, max_slots=None,
+                        max_p2p_channels=None)
+        args = argparse.Namespace(**{**defaults, **overrides})
+        apply_workload(args, default_trace="chat")
+        return args
+
+    def test_committed_workloads_and_arrivals(self):
+        # Digests of Jan's committed 400 rows repeated to the agreed run lengths.
+        cases = [
+            ("A", 576, 900, 5, 170.89009504293116, "0aaf406a3425fba0facc2125eb5418a6d3f399379ccf59256c7339a0bc6c635f"),
+            ("B", 1728, 510, 8.5, 443.2340113415808, "fd25e4eb94f9bbb02f5c967b8d1b049fb67ee0a7a40ff4e0a4e3d6a606f234f5"),
+            ("C", 1984, 690, 11.5, 508.67756545470723, "1432feebb64ece148f4797ca701725b5f5de78b8902c43f77d2dbfa9f5a59c9b"),
+        ]
+        for name, isl, count, rate, ttft_ms, digest in cases:
+            with self.subTest(workload=name):
+                args = self.resolve(name)
+                rows = load_workload(args.trace, args.n_requests)
+                self.assertEqual((len(rows), args.rate, args.seed), (count, rate, 1234))
+                self.assertEqual({(r["prompt_len"], r["output_len"]) for r in rows},
+                                 {(isl, 2048 - isl)})
+                self.assertEqual(trace_hash(rows), digest)
+                self.assertAlmostEqual(args.ttft_slo * 1000, ttft_ms)
+                self.assertEqual(args.tpot_slo, .026)
+                self.assertEqual((args.max_slots, args.max_p2p_channels), (64, "4"))
+                rng = random.Random(1234)
+                first = rng.expovariate(rate)
+                self.assertEqual(arrival_times(rows[:2], args.rate, args.seed),
+                                 [first, first + rng.expovariate(rate)])
+
+    def test_overrides_and_historical_defaults(self):
+        overrides = dict(rate=3, n_requests=8, max_slots=2, seed=99,
+                         ttft_slo=.4, tpot_slo=.03)
+        args = self.resolve("A", **overrides)
+        self.assertEqual({k: getattr(args, k) for k in overrides}, overrides)
+        sweep = self.resolve("A", rates=[4.0, 6.0])
+        self.assertEqual((sweep.rate, sweep.rates, sweep.n_requests), (None, [4, 6], 900))
+        old = self.resolve()
+        self.assertEqual((old.trace, old.seed, old.rate, old.n_requests),
+                         ("chat", 1234, None, None))
+        self.assertEqual(self.resolve(trace="extract").trace, "extract")
+        parser = argparse.ArgumentParser()
+        add_trace_arguments(parser)
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            parser.parse_args(["--workload", "A", "--trace", "extract"])
+
+    def test_calculator_replays_preset_from_measurement_logs(self):
+        row = {"rid": 0, "prompt_len": 1984, "output_len": 64}
+        digest = trace_hash([row])
+        with TemporaryDirectory() as directory:
+            prefill, decode = [Path(directory, name) for name in ("p.jsonl", "d.jsonl")]
+
+            def write_log(path, role, rows):
+                header = {"role": role, "trace_sha256": digest, "max_slots": 1}
+                path.write_text("\n".join(json.dumps(r) for r in [header, *rows]) + "\n")
+
+            write_log(prefill, "prefill", [{"rid": 0, "prefill_s": .03, "pack_s": .001}])
+            write_log(decode, "decode", [{"kind": kind, "b": b, "s": .001}
+                                          for kind, b in (("step", 1), ("admit", 0), ("evict", 1))])
+            cli = ["sim.calc", "--workload", "C", "--n-requests", "1", "--max-slots", "1",
+                   "--prefill", str(prefill), "--decode", str(decode), "--intra", "100", ".05",
+                   "--name", "smoke"]
+            with patch("sys.argv", cli), patch("sim.calc.RESULTS_DIR", directory), redirect_stdout(io.StringIO()):
+                main()
+            run = load_run(str(Path(directory, "smoke.jsonl")))
+            self.assertEqual(run["config"]["trace_sha256"], digest)
+            self.assertEqual((run["summary"]["n_completed"], run["summary"]["tpot_slo"]), (1, .026))
+            self.assertEqual(run["records"][0]["arrival_t"], random.Random(1234).expovariate(11.5))
+            self.assertEqual(len(run["records"][0]["token_times"]), 64)
 
 
 if __name__ == "__main__":

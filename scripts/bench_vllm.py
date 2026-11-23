@@ -17,6 +17,7 @@ import tempfile
 import time
 
 import constants
+from scripts.jan_workload import add_trace_arguments, apply_workload, workload_metadata
 from scripts.run_experiment import load_max_slots, load_trace, prepare_trace
 
 
@@ -118,15 +119,17 @@ def launch_replica(rank, devices, config, work, gate, start, scratch):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--trace", default="chat", help="trace name or JSONL path")
+    add_trace_arguments(parser)
+    parser.set_defaults(ttft_slo=None, tpot_slo=None)
     parser.add_argument(
         "--rate", type=float, help="Poisson requests/s for untimed traces"
     )
     parser.add_argument("--n-requests", type=int)
     parser.add_argument("--max-slots", type=int)
-    parser.add_argument("--seed", type=int, default=1234)
+    parser.add_argument("--seed", type=int)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    apply_workload(args)
     slots = load_max_slots(args)
     if slots < 1 or (args.n_requests is not None and args.n_requests < 1):
         parser.error("positive slot and request counts required")
@@ -191,6 +194,10 @@ def main():
             json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest(),
     )
+
+    if args.workload:
+        config.update(workload_metadata(args.workload),
+                      ttft_slo_s=args.ttft_slo, tpot_slo_s=args.tpot_slo)
 
     import torch.multiprocessing as mp
 

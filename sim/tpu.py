@@ -148,6 +148,7 @@ def load_models(weights, chips):
 
 
 def main() -> None:
+    from scripts.jan_workload import add_trace_arguments, apply_workload
     from scripts.run_experiment import load_max_slots
     from sim.calc import load_workload
     from sim.link import Link, SimConfig
@@ -155,7 +156,7 @@ def main() -> None:
 
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--weights", type=Path, required=True)
-    ap.add_argument("--trace", default="chat")
+    add_trace_arguments(ap)
     ap.add_argument("--n-requests", type=int)
     ap.add_argument("--max-slots", type=int, default=None)
     ap.add_argument("--workers", nargs="+", required=True, metavar="RANK:ROLE:CHIP")
@@ -164,6 +165,7 @@ def main() -> None:
     ap.add_argument("--sim-lag-ms", type=float, default=40.0)
     ap.add_argument("--sim-lead-ms", type=float, default=100.0)
     args, _ = ap.parse_known_args()      # the launcher passes the driver's arguments too
+    apply_workload(args)
 
     workers = [(int(rank), role, int(chip)) for rank, role, chip in
                (w.split(":") for w in args.workers)]

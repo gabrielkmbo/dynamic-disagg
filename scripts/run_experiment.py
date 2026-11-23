@@ -35,6 +35,7 @@ from typing import Any, Dict, List
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 from constants import MAX_DECODE_SLOTS, RESULTS_DIR, TRACES
+from scripts.jan_workload import add_trace_arguments, apply_workload, workload_metadata
 from system.controller import Controller, recorded_arrivals
 
 
@@ -112,8 +113,8 @@ def main() -> None:
                     help="comma-separated ranks that run decode only")
     ap.add_argument("--colocated", type=str, default="",
                     help="comma-separated ranks that run both phases")
-    ap.add_argument("--trace", type=str, default="chat",
-                    help="name or JSONL path; include arrival_s on every row for timed replay")
+    add_trace_arguments(ap)
+    ap.set_defaults(max_p2p_channels=None)
     ap.add_argument("--rate", type=float,
                     help="Poisson arrival rate, requests per second")
     ap.add_argument("--n-requests", type=int,
@@ -124,7 +125,7 @@ def main() -> None:
     ap.add_argument("--ttft-slo", type=float, help="time-to-first-token bound in seconds")
     ap.add_argument("--tpot-slo", type=float, help="mean time-per-output-token bound in seconds")
     ap.add_argument("--name", type=str, default=None)
-    ap.add_argument("--seed", type=int, default=1234)
+    ap.add_argument("--seed", type=int)
     ap.add_argument("--engine", choices=['hf', 'static', 'fused', 'graph', 'gqa', 'flash2'],
                     default='flash2', help='GPU serving engine (default: flash2)')
     ap.add_argument('--chunk-size', type=int, default=0, help='colocated prefill chunk; 0 means whole prompt')
@@ -142,6 +143,7 @@ def main() -> None:
     sim.add_argument('--sim-lead-ms', type=float, default=100.0,
                      help='how far ahead of arrival requests are dispatched')
     args = ap.parse_args()
+    apply_workload(args)
     if args.rate is not None and args.rates:
         ap.error('use only one of --rate or --rates')
     rates = args.rates or ([] if args.rate is None else [args.rate])
@@ -208,8 +210,9 @@ def main() -> None:
     # prefill GPU. With NCCL's default channel count over NVLink, those
     # waiting kernels took enough SMs to make chat prefills run ~2x slower
     # (68 -> 133 ms) whenever decode was saturated. Must be set before any
-    # NCCL communicator is created; an explicit value in the environment wins.
-    os.environ.setdefault("NCCL_MAX_P2P_NCHANNELS", "1")
+    # NCCL communicator is created. Jan's presets use their measured channel
+    # count, and an explicit value in the environment wins.
+    os.environ.setdefault("NCCL_MAX_P2P_NCHANNELS", args.max_p2p_channels or "1")
 
     # Data plane. Every rank joins, whatever its role 
     import torch
@@ -261,8 +264,9 @@ def main() -> None:
         str(p.relative_to(root)).encode() + b'\0' + p.read_bytes() for p in sources)).hexdigest()
     for rate in rates or [None]:
         args.rate = rate
+        trace_name = f'jan_{args.workload}' if args.workload else args.trace
         workload_tag = (f'{Path(args.trace).stem}_recorded' if offsets is not None
-                        else f'{args.trace}_r{rate:g}')
+                        else f'{trace_name}_r{rate:g}')
         tag = (f'{args.name}_r{args.rate:g}' if args.name and args.rates else args.name) or (
             f"{'coloc' if colocated else f'{len(prefill_ranks)}p{len(decode_ranks)}d'}"
             f"_{workload_tag}"
@@ -289,6 +293,7 @@ def main() -> None:
             print()
 
             config = {
+                **workload_metadata(args.workload),
                 "tag": tag,
                 "source_sha256": source_hash,
                 "model_revision": engine.model.config._commit_hash,

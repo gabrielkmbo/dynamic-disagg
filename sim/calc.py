@@ -20,9 +20,11 @@ import json
 import os
 import statistics
 from collections import defaultdict, deque
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Tuple
 
 from constants import MAX_PENDING_SENDS, RESULTS_DIR
+from scripts.jan_workload import add_trace_arguments, apply_workload, workload_metadata
 from sim.link import Link, SimConfig
 from system.controller import arrival_times, recorded_arrivals
 from system.metrics import MetricStore, RequestRecord
@@ -197,10 +199,10 @@ def main() -> None:
     from scripts.run_experiment import load_max_slots, load_slos
 
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--trace", default="chat")
+    add_trace_arguments(ap)
     ap.add_argument("--rate", type=float, help="Poisson arrivals per second")
     ap.add_argument("--n-requests", type=int)
-    ap.add_argument("--seed", type=int, default=1234)
+    ap.add_argument("--seed", type=int)
     ap.add_argument("--max-slots", type=int, default=None)
     ap.add_argument("--ttft-slo", type=float)
     ap.add_argument("--tpot-slo", type=float)
@@ -212,6 +214,7 @@ def main() -> None:
                     help="link between workers on different hosts")
     ap.add_argument("--name", help="results/<name>.jsonl")
     args = ap.parse_args()
+    apply_workload(args)
 
     trace = load_workload(args.trace, args.n_requests)
     if (args.rate is None) == (recorded_arrivals(trace) is None):
@@ -235,7 +238,7 @@ def main() -> None:
             ap.error(f"{path}: measured with {header['max_slots']} slots, run has {max_slots}")
         costs[role].append(cost)
         used.append({"rank": rank, "role": role, "host": host, "log": path,
-                     "sha256": hashlib.sha256(open(path, "rb").read()).hexdigest(),
+                     "sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(),
                      **{k: header.get(k) for k in ("hardware", "engine", "max_slots")}})
     n_p = len(costs["prefill"])
 
@@ -247,6 +250,7 @@ def main() -> None:
                         f"{os.path.splitext(os.path.basename(args.trace))[0]}"
                         + (f"_r{args.rate:g}" if args.rate else "_recorded"))
     store = MetricStore({
+        **workload_metadata(args.workload),
         "tag": tag, "colocated": False,
         "prefill_ranks": list(range(n_p)), "decode_ranks": list(range(n_p, len(workers))),
         "trace": args.trace, "rate": args.rate,

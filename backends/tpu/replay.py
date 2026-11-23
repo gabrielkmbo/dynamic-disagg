@@ -49,7 +49,6 @@ def workload(a):
             for i, batch in enumerate(ids)
         ], {}
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from constants import MAX_SEQ_LEN, VOCAB_SIZE
     from scripts.run_experiment import load_trace, prepare_trace
 
@@ -89,6 +88,9 @@ def workload(a):
 
 
 def main():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from scripts.jan_workload import add_trace_arguments, apply_workload, workload_metadata
+
     p = argparse.ArgumentParser()
     p.add_argument("--weights", type=Path, required=True)
     p.add_argument("--prompt", type=int, default=722)
@@ -108,21 +110,22 @@ def main():
         default=0.95,
         help="seconds between arrivals of fixed cohorts",
     )
-    p.add_argument("--ttft-slo", type=float, default=0.2034)
-    p.add_argument("--tpot-slo", type=float, default=0.0972)
-    p.add_argument(
-        "--trace",
-        type=Path,
-        help="GPU JSONL request lengths, one request per TPU cohort",
-    )
+    p.add_argument("--ttft-slo", type=float)
+    p.add_argument("--tpot-slo", type=float)
+    add_trace_arguments(p)
     p.add_argument("--rate", type=float, help="Poisson requests/s for an untimed trace")
     p.add_argument(
-        "--seed", type=int, default=1234, help="trace prompt and Poisson seed"
+        "--seed", type=int, help="trace prompt and Poisson seed"
     )
     p.add_argument(
         "--n-requests", type=int, help="trace prefix, default as in GPU runner"
     )
     a = p.parse_args()
+    apply_workload(a, default_trace=None)
+    if a.ttft_slo is None:
+        a.ttft_slo = 0.2034
+    if a.tpot_slo is None:
+        a.tpot_slo = 0.0972
     if min(a.batch, a.prompt, a.batches, a.output) < 1 or a.interval < 0:
         p.error("positive shape and nonnegative interval required")
     if a.trace and (a.prompt, a.output, a.batch, a.batches, a.interval) != (
@@ -146,6 +149,7 @@ def main():
         jobs, metadata = workload(a)
     except ValueError as error:
         p.error(str(error))
+    metadata.update(workload_metadata(a.workload))
     metadata.update(engine.run_metadata(a.weights))
     chips = jax.devices("tpu")
     assert len(chips) == 4

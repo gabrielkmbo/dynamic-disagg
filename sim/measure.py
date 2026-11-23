@@ -23,6 +23,7 @@ import os
 import time
 
 from constants import RESULTS_DIR
+from scripts.jan_workload import add_trace_arguments, apply_workload, workload_metadata
 from sim.calc import load_workload, trace_hash
 
 
@@ -112,9 +113,9 @@ def tpu_engine(args, role, trace, max_slots):
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("role", choices=["prefill", "decode"])
-    ap.add_argument("--trace", default="chat")
+    add_trace_arguments(ap)
     ap.add_argument("--n-requests", type=int)
-    ap.add_argument("--seed", type=int, default=1234)
+    ap.add_argument("--seed", type=int)
     ap.add_argument("--engine", default="flash2",
                     choices=["hf", "static", "fused", "graph", "gqa", "flash2"])
     ap.add_argument("--weights", help="TPU: checkpoint directory; selects the JAX engine")
@@ -125,6 +126,7 @@ def main() -> None:
     ap.add_argument("--hardware", help="label for this device (default: its name)")
     ap.add_argument("--out", help="default results/measure_<role>_<hardware>_<engine>_<trace>.jsonl")
     args = ap.parse_args()
+    apply_workload(args)
     if args.weights:
         return run(args)
     import torch
@@ -143,7 +145,7 @@ def run(args) -> None:
     name = os.path.splitext(os.path.basename(args.trace))[0]
     out = args.out or os.path.join(
         RESULTS_DIR, f"measure_{args.role}_{hardware}_{identity['engine']}_{name}.jsonl")
-    header = {"role": args.role, "hardware": hardware, **identity,
+    header = {**workload_metadata(args.workload), "role": args.role, "hardware": hardware, **identity,
               "trace": args.trace, "n_requests": len(trace),
               "trace_sha256": trace_hash(trace), "seed": args.seed}
     if args.role == "prefill":
