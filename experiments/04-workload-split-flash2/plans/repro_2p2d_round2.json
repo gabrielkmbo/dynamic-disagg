@@ -1,0 +1,57 @@
+{
+  "layout": "2p2d",
+  "stage": "repro",
+  "entries": [
+    {
+      "trace": "/home/team/jan/dynamic-disagg/experiments/04-workload-split-flash2/traces/s2048_i1136.jsonl",
+      "rates": [
+        6.1,
+        6.8
+      ],
+      "run_seconds": 120
+    },
+    {
+      "trace": "/home/team/jan/dynamic-disagg/experiments/04-workload-split-flash2/traces/s2048_i1840.jsonl",
+      "rates": [
+        15.0,
+        17.0
+      ],
+      "run_seconds": 60
+    },
+    {
+      "trace": "/home/team/jan/dynamic-disagg/experiments/04-workload-split-flash2/traces/s2048_i1888.jsonl",
+      "rates": [
+        15.0,
+        17.0
+      ],
+      "run_seconds": 60
+    },
+    {
+      "trace": "/home/team/jan/dynamic-disagg/experiments/04-workload-split-flash2/traces/s2048_i1920.jsonl",
+      "rates": [
+        15.0,
+        17.0
+      ],
+      "run_seconds": 60
+    },
+    {
+      "trace": "/home/team/jan/dynamic-disagg/experiments/04-workload-split-flash2/traces/s2048_i1984.jsonl",
+      "rates": [
+        14.0,
+        15.0
+      ],
+      "run_seconds": 60
+    },
+    {
+      "trace": "/home/team/jan/dynamic-disagg/experiments/04-workload-split-flash2/traces/s2048_i2016.jsonl",
+      "rates": [
+        14.0,
+        15.0
+      ],
+      "run_seconds": 60
+    }
+  ],
+  "ladder_stop": true,
+  "ladder_tpot_slo_s": 0.026,
+  "suffix": ""
+}
