@@ -2,6 +2,56 @@
 
 This experiment starts from the frozen engines, Jan’s committed A/B/C workloads and Andrew’s link model at [`7ffe3a6`](https://github.com/gabrielkmbo/dynamic-disagg/tree/7ffe3a6dfa8fe2170fc15fc80e092e816bca286b).
 
+## Exact greedy decoding and four-chip placements
+
+Qwen3-8B verifies a Qwen3-0.6B draft of up to four tokens. On v6e, verification now calls the frozen one-token decode inside a compiled loop and exits at the first rejection. On A100 it advances the serving engine’s Flash2 decode graph. Both retain the target KV for the accepted prefix and emit the target’s correction or bonus token. SSD adds a CPU predictor that can start the next draft on a second chip during verification. A wrong prediction restores the draft KV before retrying.
+
+We reproduced all seven historical v6e first disagreements. On C seed 1239, the five-input block tied token IDs 16 and 17 at 12.875 immediately after prefill. Frozen decode scored 17 at 12.9375. On B seed 1243, even frozen decode picked a different token when given KV from historical block verification. On A100, the historical Hugging Face control and its speculator agreed on token 3460 for C seed 1236 at output index 12. Frozen Flash2 produced 6514. Full-length output is checked against the frozen greedy engine on the verifier’s hardware. [TPU logits and KV controls](exact-tpu-diagnosis.jsonl)
+
+Both native modes matched all 30 independent frozen outputs per accelerator (10 seeds per workload). Isolated requests used a single target and, for SD/SSD, a separate draft chip. The final two columns replay those v6e wall times with two target/draft pairs at Jan’s offered rates.
+
+| Jan | Measured A100 TPOT, AR / SD / SSD (ms) | Measured v6e TPOT, AR / SD / SSD (ms) | Four-v6e TTFT, SD → SSD (s) | Fixed SLO passes, SD / SSD |
+|---|---:|---:|---:|---:|
+| A | 12.97 / 16.35 / 15.53 | 15.43 / 19.53 / 18.92 | 11,076.8 → 10,140.9 | 2/900 · 2/900 |
+| B | 13.02 / 17.22 / 17.33 | 17.07 / 19.62 / 19.63 | 1,313.0 → 1,200.3 | 2/510 · 2/510 |
+| C | 13.04 / 18.27 / 18.45 | 15.45 / 20.11 / 20.17 | 344.3 → 333.5 | 2/690 · 2/690 |
+
+Each entry in the table comes from the balanced joint-90 point for its configuration. The heatmaps below optimize one coordinate at a time. Early completion of target prefill releases the first token, so a request waiting for the verifier after that point accrues TPOT. The four-chip stage splits reserve one verifier, which queues heavily at Jan’s rates. The continuous-batching frozen service remains the reference for throughput at load.
+
+Across the two frozen engines themselves, full greedy streams agreed on 2/10 A, 6/10 B and 5/10 C prompts. Mixed placements are checked against the verifier’s own frozen engine. A change to target prefill hardware can also change its KV. A transplanted target-prefill result stays conditional until verified on that mapping.
+
+**Reading the matrices.** Rows assign target prefill, draft decode and target verification to A100s or v6e chips. The first column keeps draft prefill and decode together and uses chip four as a second target-prefill replica. The other columns dedicate chip four to draft prefill and move its KV to the drafter once. Target prefill always sends its own KV to verification. Proposals and feedback cross between drafter and verifier each round. Both designs use exactly four accelerator chips. The GPU/TPU/GPU row, read from “Together” to “Split to GPU,” is the closest four-chip adaptation of the two articles. [Gimlet’s whole-drafter study](https://gimletlabs.ai/blog/low-latency-spec-decode-corsair) · [Gimlet’s split-drafter study, Figure 9](https://gimletlabs.ai/blog/draft-model-disaggregation)
+
+The lowest predicted TTFT and TPOT for all three workloads came from SSD with A100 target prefill, A100 draft prefill, v6e draft decode and A100 verification. Its lowest TTFT was 16,246.84 s on A, 2,091.55 s on B and 582.23 s on C. Its lowest TPOT was 28.38, 30.52 and 31.97 ms/token. Only one request per workload met Jan’s original fixed limits. The mixed split used three native token-checked prompts per workload; the whole mixed drafter used ten. Several placements are close enough that this sample cannot establish a hardware advantage.
+
+![Best TTFT by four-chip placement](gimlet-ttft.png)
+
+![Best TPOT by four-chip placement](gimlet-tpot.png)
+
+Each cell selects the lowest named metric anywhere on the depth-four SD and SSD **joint** frontiers at Jan’s fixed rates. Its companion threshold covers the same 90% of offered requests. The TTFT and TPOT heatmaps can select different points or modes. Darker means lower absolute latency across all panels. An asterisk marks a placement that borrows acceptance from a different mapping. All serving cells replay measured worker timings with finite queues, an assumed 674 Gb/s intra-node link and a 100 Gb/s inter-node link with 50 µs one-way startup. The source prompt count is the number of native greedy comparisons, distinct from the 900/510/690 replayed arrivals. [Cell values, companion bounds and modes](gimlet-matrix.csv) · [Balanced joint bounds and fixed-SLO counts](exact-serving.csv) · [Full frontiers](exact-frontiers.csv.gz)
+
+We also ran both whole-drafter and split-drafter SD on four physical A100s and four physical v6es for seeds 1234 and 1235 of each workload. These 24 isolated requests moved the actual BF16 KV. On C the target cache was 279 MiB and the draft cache was 217 MiB. Median target handoff took 3.00 ms on A100 and 7.04 ms on v6e across both layouts. Median draft handoff in the split layout took 3.68 ms and 46.11 ms respectively, including packing and receiver admission. The source and destination can overlap with another prefill. [Physical four-chip records](exact-native.jsonl.gz)
+
+The [comparison plot](joint-attainment.png) shows frozen continuous batching alongside corrected batch-one speculative serving. The [figure PDF](joint-attainment.pdf) includes native isolated requests and both placement matrices. From this directory run `python3 exact_replay.py` to rebuild the serving results and `python3 plot_joint.py` to regenerate the figures. [Raw native requests and token IDs](exact-native.jsonl.gz) · [Native joint bounds and parity counts](exact-native-scores.csv)
+
+To rerun hardware trials, set `PYTHONPATH` to the repo root and use the pinned target and draft directories from the [native setup](native.md). From this experiment directory:
+
+```sh
+# A100, on two visible GPUs
+python exact_gpu.py --model "$TARGET" --draft "$DRAFT" --out a100.jsonl
+
+# v6e, using separate local target and draft processes
+(
+  export TPU_VISIBLE_CHIPS=0 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1
+  export TPU_PROCESS_PORT=8900 TPU_PROCESS_ADDRESSES=localhost:8900
+  python exact_tpu.py --mode ar --model "$TARGET" --out greedy.jsonl
+  python exact_tpu.py --mode pair --model "$TARGET" --draft "$DRAFT" --draft-chip 1 --out pair.jsonl
+)
+
+# Four visible chips, on either the a100 or v6e host
+python four_chip.py --hardware v6e --target "$TARGET" --draft "$DRAFT" --rids 0 1 --out four.jsonl
+```
+
 ## Experiment list
 
 The 76m35s project recording assigns workload characterization at 10:51–20:43, communication at 29:08–49:56 and the two Gimlet reproductions plus SSD at 50:00–57:30. The group chose the fixed-rate joint-90 metric at 68:50–70:28.
@@ -15,11 +65,13 @@ The 76m35s project recording assigns workload characterization at 10:51–20:43,
 
 The [paper reproduction](gimlet.md) recovers Gimlet’s modeled November peak of **60.78 → 136.53 output tokens/s/request** when an accelerator takes over drafting. The optimal depth moved from 8 to 15 tokens. For March, the published latency points yield improvements of 5.02× for GPU speculation and a further 2.61× for Corsair drafting. The public March data support recomputing those ratios. Hardware-level inputs for an independent absolute reconstruction are proprietary. [March study](https://gimletlabs.ai/blog/low-latency-spec-decode-corsair) · [November study](https://gimletlabs.ai/blog/draft-model-disaggregation)
 
-On v6e, natural block verification lowered isolated latency at some depths, but only 7/10 B and 8/10 C requests produced the same full output as the greedy reference. On two full A prompts, a stricter K=4 verifier recovered every token while increasing TPOT to 18.61–18.90 ms from 15.37–15.71 ms. The frozen engine stays the correctness reference.
+In the historical implementation, v6e natural block verification lowered isolated latency at some depths, but only 7/10 B and 8/10 C requests produced the same full output as the greedy reference. On two full A prompts, a stricter K=4 verifier recovered every token while increasing TPOT to 18.61–18.90 ms from 15.37–15.71 ms. The frozen engine stays the correctness reference.
 
 The [native measurements](native.md) use Qwen3-8B plus a Qwen3-0.6B drafter on the available hardware. They include exact output comparisons, A100/v6e role reversal, real draft KV migration and eligible CPU/GPU/TPU proposer placements. In the physical Gimlet-style split, a 217 MiB C draft cache moved from A100 prefill to v6e draft decode in 5.02–6.45 seconds through the private SSH path, including packing, checksums and device admission. All three outputs matched the corresponding token-only split control. Two matched single-token A100 greedy decoding. The predicted 100 Gb/s transport component for that payload is 18.25 ms. [Per-request evidence](native.jsonl.gz) · [Native joint scores and greedy parity](native-scores.csv)
 
-### Loaded speculative decoding
+### Historical loaded speculative decoding
+
+The following archived SD/SSD projections used the earlier block verifier. The exact-token results and updated figures are above.
 
 At the fixed Jan rates, the best batch-one ordinary SD placements met the original limits on 4/900 A, 4/510 B and 9/690 C requests. The best SSD-on placements reached 2/900, 2/510 and 5/690. The lane queue dominates TTFT. These results explain why an isolated request can generate tokens faster and still serve fewer requests within the fixed limits. The frozen continuous-batching control remains the practical serving baseline.
 

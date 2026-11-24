@@ -18,6 +18,8 @@ On v6e, the natural 8,192/1,024 coding trial fell from 19.39 ms/token for AR to 
 
 ## Reproducing a run
 
+These commands reproduce the archived study at [`dad8ee3`](https://github.com/gabrielkmbo/dynamic-disagg/tree/dad8ee3569420ac699b08ee1ba07eb7f10701525). The [current experiment guide](README.md) describes the frozen verifier and new parity checks.
+
 Run with the repo root on `PYTHONPATH` and downloaded, pinned target/draft directories. For C on two A100s, put target and draft prefill on GPU 0 and draft decode on GPU 1.
 
 ```sh
