@@ -13,7 +13,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.backends.backend_pdf import PdfPages
-from matplotlib.colors import LinearSegmentedColormap, Normalize
+from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
 from matplotlib.ticker import FuncFormatter
@@ -93,17 +93,13 @@ def heatmap_cells(scores, curves):
     return cells
 
 
-def fmt(x, digits=1):
-    return f"{x:,.{digits}f}" if x < 1000 else f"{x:,.0f}"
-
-
 def heatmap(cells, metric):
     ttft = metric == "ttft"
     scale, units = (1000, "seconds") if ttft else (1, "ms/token")
     entries = [r for r in cells if r["optimize"] == metric]
     prompts = [int(r["source_prompts"]) for r in entries]
     cmap = LinearSegmentedColormap.from_list(
-        "latency", ["#063847", "#14646b", "#69a99a", "#c7e0c8", "#f1f5e9"]
+        "latency", ["#76a29c", "#adc8bf", "#e4eee7"]
     )
     fig, axes = plt.subplots(1, 3, figsize=(14, 8))
     fig.subplots_adjust(left=0.15, right=0.975, bottom=0.22, top=0.74, wspace=0.16)
@@ -114,7 +110,7 @@ def heatmap(cells, metric):
     fig.text(
         0.036,
         0.902,
-        f"Four-chip serving predictions in {units}. Each workload has its own linear scale. Darker is faster within a panel. Gold outlines its minimum.",
+        f"Four-chip serving predictions in {units}. Darker shades rank faster placements within each workload. Gold outlines the minimum.",
         fontsize=11,
         color=MUTED,
     )
@@ -136,13 +132,20 @@ def heatmap(cells, metric):
             i = ROLES.index(r["target_prefill"] + r["draft_decode"] + r["verify"])
             j = COLS.index(r["draft_prefill"])
             zs[i, j], lookup[i, j] = r[metric + "_ms"] / scale, r
-        norm = Normalize(vmin=zs.min(), vmax=zs.max())
-        im = ax.imshow(zs, cmap=cmap, norm=norm, aspect="auto")
+        digits = (0 if zs.min() >= 1000 else 1) if ttft else 2
+        displayed = zs.round(digits)
+        levels = np.unique(displayed)
+        # Equal printed times share a shade. Dense ranks reveal differences inside latency clusters.
+        ranks = levels.searchsorted(displayed)
+        im = ax.imshow(
+            ranks, cmap=cmap, vmin=0, vmax=max(len(levels) - 1, 1),
+            interpolation="nearest", aspect="auto",
+        )
         bar = fig.colorbar(
             im, cax=ax.inset_axes([0.045, 1.17, 0.91, 0.024]), orientation="horizontal"
         )
-        ticks = np.linspace(norm.vmin, norm.vmax, 3)
-        bar.set_ticks(ticks, labels=[fmt(t) for t in ticks])
+        ticks = np.unique([0, (len(levels) - 1) // 2, len(levels) - 1])
+        bar.set_ticks(ticks, labels=[f"{levels[t]:,.{digits}f}" for t in ticks])
         bar.ax.tick_params(length=2, labelsize=8)
         bar.outline.set_visible(False)
         ax.set_title(
@@ -157,11 +160,6 @@ def heatmap(cells, metric):
         )
         ax.set_yticks(range(8), [" / ".join(x) for x in ROLES] if ax is axes[0] else [])
         ax.tick_params(length=0, pad=7)
-        ax.set_xticks(np.arange(4) - 0.5, minor=True)
-        ax.set_yticks(np.arange(9) - 0.5, minor=True)
-        ax.tick_params(which="minor", length=0)
-        ax.grid(which="minor", color="white", linewidth=1.4)
-        ax.axhline(1.5, color=INK, lw=1)
         for s in ax.spines.values():
             s.set_visible(False)
         for (i, j), r in lookup.items():
@@ -173,19 +171,18 @@ def heatmap(cells, metric):
                         0.96,
                         0.94,
                         fill=False,
-                        edgecolor="#d59b34",
-                        lw=2.3,
+                        edgecolor="#a77425",
+                        lw=1.8,
                     )
                 )
             suffix = "*" if r["qualification"] != "exact-source" else ""
-            color = "white" if norm(val) < 0.43 else INK
             ax.text(
                 j,
                 i,
-                fmt(val, digits=1 if ttft else 2) + suffix,
+                f"{displayed[i, j]:,.{digits}f}" + suffix,
                 ha="center",
                 va="center",
-                color=color,
+                color=INK,
                 fontsize=10,
                 weight="bold" if val == zs.min() else "normal",
             )
