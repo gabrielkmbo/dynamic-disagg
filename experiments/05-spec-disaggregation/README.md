@@ -2,6 +2,22 @@
 
 This experiment starts from the frozen engines, Jan’s committed A/B/C workloads and Andrew’s link model at [`7ffe3a6`](https://github.com/gabrielkmbo/dynamic-disagg/tree/7ffe3a6dfa8fe2170fc15fc80e092e816bca286b).
 
+## Measured four-TPU placements
+
+The four v6e chips served the first ten Poisson arrivals of each of Jan’s committed traces (seed 1234). Each workload ran with ordinary speculative decoding (SD) and next-round speculative decoding (SSD), once with draft prefill and decode together and once with a separate draft-prefill chip. In the together layout, two target-prefill replicas alternate requests. In the split layout, target prefill, draft prefill, draft decode and verification each have one chip.
+
+All 120 request executions (30 distinct prompts, 74,240 generated tokens) matched the frozen TPU greedy outputs. Each of the 12 runs met Jan’s fixed TTFT and 26 ms/token TPOT limits on one of ten requests. Splitting draft prefill lowered TPOT and increased TTFT on all three workloads. On A with SSD and split draft prefill, nine requests met 176.69 s and 38.58 ms/token together. To reach the lowest TPOT, 35.47 ms/token, the companion TTFT rose to 204.59 s.
+
+TTFT starts at the scheduled arrival and ends when target prefill returns the first token. TPOT includes the time from that first token through the last token, divided by the remaining output length. Prefill can run ahead by one KV buffer per worker. A single first-come, first-served lane holds the drafter and verifier until that request finishes. KV transfers copy real BF16 data between chips.
+
+![Measured time to first token on four TPUs](measured-ttft.png)
+
+![Measured time per output token on four TPUs](measured-tpot.png)
+
+Each cell shows one mode and placement. It minimizes the named metric subject to a companion threshold that lets the same nine of ten requests meet both. The two charts can select different pairs. Use the companion threshold in the results table when quoting a pair. These are short-trace results at 5, 8.5 and 11.5 requests/s. The full-trace simulations below use 900, 510 and 690 requests, respectively. [Per-mode results and Jan’s fixed-SLO counts](measured-serving.csv) · [Joint frontiers](measured-frontiers.csv.gz) · [Timed requests and output token IDs](measured-requests.jsonl.gz)
+
+Run `python3 physical_serving.py --target "$TARGET" --draft "$DRAFT" --out serving.jsonl` on the four-chip TPU VM with the repository on `PYTHONPATH`. Use `python3 plot_measured.py` from this directory to reproduce both figures from the saved requests. The recorded runs used target revision `b968826` and draft revision `c1899de`. [Exact runner used on the TPU](https://github.com/gabrielkmbo/dynamic-disagg/blob/ed31691/experiments/05-spec-disaggregation/physical_serving.py)
+
 ## Exact greedy decoding and four-chip placements
 
 Qwen3-8B verifies a Qwen3-0.6B draft of up to four tokens. On v6e, verification now calls the frozen one-token decode inside a compiled loop and exits at the first rejection. On A100 it advances the serving engine’s Flash2 decode graph. Both retain the target KV for the accepted prefix and emit the target’s correction or bonus token. SSD adds a CPU predictor that can start the next draft on a second chip during verification. A wrong prediction restores the draft KV before retrying.

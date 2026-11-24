@@ -303,8 +303,11 @@ def main():
             and r.get("argmax") == "device"
         }
     configs = presets()
-    cap = 2048
-    fabric = TPURoles(args, cap)
+    capacities = {
+        w: 128 * ((configs[w]["isl"] + configs[w]["osl"] + 127) // 128)
+        for w in args.workloads
+    }
+    fabric = TPURoles(args, max(capacities.values()))
     chips = [worker.runner.chip for worker in (fabric.p, fabric.p2, fabric.d, fabric.v)]
     print(
         json.dumps(
@@ -327,8 +330,13 @@ def main():
     with args.out.open("x", buffering=1) as out:
         for w in args.workloads:
             refs = [controls[w, rid] for rid in range(args.requests)]
-            if any(len(r["prompt_ids"]) + len(r["token_ids"]) != cap for r in refs):
-                raise ValueError("unexpected workload shape")
+            cap = capacities[w]
+            if any(
+                len(r["prompt_ids"]) != configs[w]["isl"]
+                or len(r["token_ids"]) != configs[w]["osl"]
+                for r in refs
+            ):
+                raise ValueError("frozen reference disagrees with Jan's workload shape")
             for layout in args.layouts:
                 roles = fabric.bind(layout, args.slots)
                 warm(fabric, roles, layout, refs[0]["prompt_ids"], cap)
