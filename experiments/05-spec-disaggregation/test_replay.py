@@ -169,6 +169,71 @@ class Replay(unittest.TestCase):
             self.assertTrue(all(b["decode_start_ms"] >= a["last_ms"] for a,b in zip(rows,rows[1:])))
             self.assertTrue(all(r["draft_kv_bytes"] == (0 if layout == "direct" else 20) for r in rows))
 
+    def test_gpu_slot_requires_correct_request_across_handoffs(self):
+        from unittest.mock import Mock
+        from physical_serving import GPUWorker
+
+        runner = Mock()
+        worker = GPUWorker(runner)
+        with self.assertRaises(RuntimeError):
+            worker.verify(7, [1], 2)
+        worker.start(7, [2, 4], 8)
+        with self.assertRaises(RuntimeError):
+            worker.start(9, [3, 4], 8)
+        with self.assertRaises(RuntimeError):
+            worker.evict(9)
+        runner.call.return_value = ([1, 2], 0.5)
+        self.assertEqual(worker.forecast(7, 3, 1, 0, 4, 2, None), [1, 2])
+        worker.resolve(7, False)
+        runner.call.assert_called_with("resolve", False)
+        worker.evict(7)
+        runner.engine.batch.evict.assert_called_once_with(0)
+        with self.assertRaises(RuntimeError):
+            worker.request(7)
+        self.assertIs(worker.admission(9), runner)
+
+    def test_gpu_wire_preserves_bf16_bits_and_cursor_on_cpu(self):
+        from contextlib import nullcontext
+        from unittest.mock import Mock
+        try:
+            import torch
+            from four_chip import gpu_handoff
+        except ModuleNotFoundError as error:
+            self.skipTest(f"requires project inference dependencies: {error}")
+        from physical_serving import GPUWorker
+
+        def worker():
+            r = Mock(device=torch.device("cpu"), capacity=8)
+            r.engine.batch.kv = torch.zeros((2, 2, 1, 2, 8, 4), dtype=torch.bfloat16)
+            def admit(rid, legacy, first, remaining):
+                self.assertEqual((rid, first, remaining), (0, 37, 5))
+                for i, (k, v) in enumerate(legacy):
+                    for pair, buf in enumerate((k, v)):
+                        r.engine.batch.kv[i, pair, :, :, :3].copy_(buf)
+            r.engine.admit.side_effect = admit
+            return GPUWorker(r)
+
+        p, v, local_v = worker(), worker(), worker()
+        src = p.admission(4)
+        src.pos, src.last = 3, 37
+        storage = src.engine.batch.kv
+        # Include signs, exponent extremes and NaN bit patterns.
+        bits = (torch.arange(storage.numel(), dtype=torch.int32) * 769).to(torch.int16)
+        storage.copy_(bits.reshape(storage.shape).view(torch.bfloat16))
+        with patch("torch.cuda.device", return_value=nullcontext()):
+            first, shape, payload = p.export_kv(4, 3)
+            self.assertEqual(shape, [2, 2, 2, 3, 4])
+            self.assertEqual(len(payload), 192)
+            with self.assertRaises(ValueError):
+                v.import_kv(4, first, shape, payload[:-1], 8)
+            with self.assertRaises(ValueError):
+                v.import_kv(4, first, [2, 2, 1, 3, 8], payload, 8)
+            self.assertIsNone(v.owner)
+            v.import_kv(4, first, shape, payload, 8)
+            self.assertEqual(gpu_handoff(src, local_v.admission(4), 3, 8), len(payload))
+            self.assertEqual(v.export_kv(4, 3), (first, shape, payload))
+            self.assertEqual(local_v.export_kv(4, 3), (first, shape, payload))
+
     def test_four_separate_slots_for_every_split_assignment(self):
         configs = [(s, m) for a, s, m in layouts() if a == "split-draft"]
         self.assertEqual(len(configs), 16)

@@ -25,20 +25,49 @@ def tpu_handoff(source, dest, seq, capacity):
     return wire.size * wire.dtype.itemsize
 
 
-def gpu_handoff(source, dest, seq, capacity):
+def gpu_pack(source, seq):
     import torch
 
+    if not 0 < seq == source.pos <= source.capacity:
+        raise ValueError("prefill KV extent differs from its cursor")
     with torch.inference_mode(), torch.cuda.device(source.device):
-        # Frozen Flash2 keeps K/V as [layer,2,slot,Hkv,capacity,D].
+        # Flash2 stores [layer, 2, slot, kv_head, capacity, head_dim].
         wire = source.engine.batch.kv[:, :, 0, :, :seq].contiguous()
         source.engine.synchronize()
+    return wire
+
+
+def validate_gpu_wire(dest, shape, capacity):
+    layers, pair, _, heads, maximum, dim = dest.engine.batch.kv.shape
+    if len(shape) != 5 or any(type(x) is not int or x <= 0 for x in shape):
+        raise ValueError("invalid GPU KV shape")
+    seq = shape[-2]
+    if (
+        tuple(shape) != (layers, pair, heads, seq, dim)
+        or not seq + 2 <= capacity <= maximum
+    ):
+        raise ValueError("KV dimensions or capacity differ from the destination")
+
+
+def gpu_admit(dest, wire, first, capacity):
+    import torch
+
+    validate_gpu_wire(dest, list(wire.shape), capacity)
+    if wire.dtype != torch.bfloat16:
+        raise TypeError("expected BF16 KV")
     with torch.inference_mode(), torch.cuda.device(dest.device):
         wire = wire.to(dest.device)
         legacy = tuple((layer[0].unsqueeze(0), layer[1].unsqueeze(0)) for layer in wire)
+        seq = wire.shape[-2]
         dest.engine.batch.evict(0)
-        dest.engine.admit(0, legacy, source.last, capacity - seq)
+        dest.engine.admit(0, legacy, first, capacity - seq)
         dest.engine.synchronize()
-        dest.pos, dest.last = seq, source.last
+        dest.pos, dest.last = seq, first
+
+
+def gpu_handoff(source, dest, seq, capacity):
+    wire = gpu_pack(source, seq)
+    gpu_admit(dest, wire, source.last, capacity)
     return wire.numel() * wire.element_size()
 
 

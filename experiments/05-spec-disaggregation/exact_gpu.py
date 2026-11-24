@@ -49,12 +49,13 @@ class Draft(FrozenGPU):
             return timed(self.propose, *args)
 
     def propose(self, current, pos, width, catchup):
-        row = self.engine.batch.requests[0]
-        if catchup is not None:
-            row[1:4] = [pos - 1, catchup, self.capacity - pos + 1]
-            self.engine.decode_step()
-        row[1:4] = [pos, current, self.capacity - pos]
-        return [self.engine.decode_step()[0] for _ in range(width)]
+        with torch.cuda.device(self.device):
+            row = self.engine.batch.requests[0]
+            if catchup is not None:
+                row[1:4] = [pos - 1, catchup, self.capacity - pos + 1]
+                self.engine.decode_step()
+            row[1:4] = [pos, current, self.capacity - pos]
+            return [self.engine.decode_step()[0] for _ in range(width)]
 
 
 def main():

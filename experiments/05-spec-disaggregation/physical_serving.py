@@ -5,6 +5,8 @@ import asyncio
 import copy
 import gzip
 import json
+from collections import defaultdict
+from math import prod
 from contextlib import AsyncExitStack
 from pathlib import Path
 from time import perf_counter
@@ -15,11 +17,28 @@ from spec_replay import arrival_trace
 from ssd import predict_outcome
 
 
-class TPUWorker:
+class LocalWorker:
+    def __init__(self, runner):
+        self.runner = runner
+
+    def admission(self, rid):
+        return self.request(rid)
+
+    def start(self, rid, prompt, capacity):
+        return self.admission(rid).start(prompt, capacity)
+
+    def verify(self, rid, tokens, pos):
+        return self.request(rid).verify(tokens, pos)
+
+    def propose(self, rid, *args):
+        return self.request(rid).propose(*args)
+
+
+class TPUWorker(LocalWorker):
     """Requests share a chip's model weights and own independent mutable cache state."""
 
     def __init__(self, runner):
-        self.runner = runner
+        super().__init__(runner)
         self.requests = {}
         self.checkpoints = {}
 
@@ -27,15 +46,6 @@ class TPUWorker:
         if rid not in self.requests:
             self.requests[rid] = copy.copy(self.runner)
         return self.requests[rid]
-
-    def start(self, rid, prompt, capacity):
-        return self.request(rid).start(prompt, capacity)
-
-    def verify(self, rid, tokens, pos):
-        return self.request(rid).verify(tokens, pos)
-
-    def propose(self, rid, *args):
-        return self.request(rid).propose(*args)
 
     def forecast(self, rid, old_pos, width, *args):
         import jax
@@ -63,20 +73,96 @@ class TPUWorker:
         self.checkpoints.pop(rid, None)
 
 
-class TPURoles:
+class GPUWorker(LocalWorker):
+    """The prefill buffer and pinned decode lane each own one captured GPU slot."""
+
+    def __init__(self, runner):
+        super().__init__(runner)
+        self.owner = None
+
+    def admission(self, rid):
+        if self.owner is None:
+            self.owner = rid
+            self.runner.saved = None
+        return self.request(rid)
+
+    def request(self, rid):
+        if self.owner != rid:
+            raise RuntimeError(f"GPU slot held by request {self.owner}, received {rid}")
+        return self.runner
+
+    def forecast(self, rid, *args):
+        proposals, _ = self.request(rid).call("forecast", *args)
+        return proposals
+
+    def resolve(self, rid, hit):
+        self.request(rid).call("resolve", hit)
+
+    def export_kv(self, rid, isl):
+        import torch
+        from four_chip import gpu_pack
+
+        source = self.request(rid)
+        wire = gpu_pack(source, isl)
+        words = wire.view(torch.uint16).cpu().numpy()
+        return source.last, list(wire.shape), words.astype("<u2", copy=False).tobytes()
+
+    def import_kv(self, rid, first, shape, payload, capacity):
+        import numpy as np
+        import torch
+        from four_chip import gpu_admit, validate_gpu_wire
+
+        validate_gpu_wire(self.runner, shape, capacity)
+        if len(payload) != 2 * prod(shape):
+            raise ValueError("wire length differs from BF16 KV shape")
+        words = np.frombuffer(payload, dtype="<u2").astype(np.uint16, copy=True)
+        wire = torch.from_numpy(words).view(torch.bfloat16).reshape(shape)
+        gpu_admit(self.admission(rid), wire, first, capacity)
+
+    def evict(self, rid):
+        if self.owner is not None:
+            runner = self.request(rid)
+            runner.engine.batch.evict(0)
+            runner.saved = None
+            self.owner = None
+
+
+class LocalRoles:
     def __init__(self, args, cap):
         from four_chip import workers
 
         target_p, v, dp, d, self.transfer = workers(args, cap)
-        self.p, self.p2, self.dp, self.d, self.v = map(TPUWorker, (*target_p, dp, d, v))
+        wrap = GPUWorker if args.hardware == "a100" else TPUWorker
+        self.p, self.p2, self.dp, self.d, self.v = map(wrap, (*target_p, dp, d, v))
+        self.slots = "GGGG" if args.hardware == "a100" else "TTTT"
+        self.run_metadata = {"draft_revision": d.revision}
 
     def bind(self, layout, slots):
-        if slots != "TTTT":
-            raise ValueError("local fabric requires four TPU slots")
+        if slots != self.slots:
+            raise ValueError(f"local fabric requires slots {self.slots}")
         return [self.p, self.p2 if layout == "direct" else self.dp, self.d, self.v]
 
     def handoff(self, src, dst, rid, isl, cap):
-        return self.transfer(src.request(rid), dst.request(rid), isl, cap)
+        return self.transfer(src.request(rid), dst.admission(rid), isl, cap)
+
+    def chip_info(self):
+        runners = [w.runner for w in (self.p, self.p2, self.d, self.v)]
+        if self.slots == "GGGG":
+            import torch
+
+            return [
+                dict(id=r.device.index, kind=torch.cuda.get_device_name(r.device))
+                for r in runners
+            ]
+        return [
+            dict(
+                id=r.chip.id,
+                kind=r.chip.device_kind,
+                process=r.chip.process_index,
+                coords=getattr(r.chip, "coords", None),
+            )
+            for r in runners
+        ]
 
 
 class Stages:
@@ -87,7 +173,7 @@ class Stages:
         self.buffers = [asyncio.Lock() for _ in roles]
         self.turns = [asyncio.Event() for _ in range(n + 1)]
         self.turns[0].set()
-        self.bulk = asyncio.Lock()
+        self.bulk = defaultdict(asyncio.Lock)
         self.locks = [asyncio.Lock() for _ in roles]
 
     async def call(self, indices, fn, *args, before=None):
@@ -118,7 +204,8 @@ async def serve_one(fabric, stages, layout, mode, reference, due, origin, capaci
         return await stages.call([i], getattr(roles[i], op), rid, *args, before=before)
 
     async def transfer(src, dst):
-        async with stages.bulk:
+        route = fabric.bulk_route(src, dst) if hasattr(fabric, "bulk_route") else None
+        async with stages.bulk[route]:
             value, elapsed, _ = await stages.call(
                 [src, dst], fabric.handoff, roles[src], roles[dst], rid, isl, capacity
             )
@@ -264,17 +351,50 @@ async def trace(fabric, roles, layout, mode, slots, refs, params, cap, out):
         row = await future
         print(
             json.dumps(
-                dict(slots=slots, trace_n=len(refs), **row), separators=(",", ":")
+                {
+                    **getattr(fabric, "run_metadata", {}),
+                    "slots": slots,
+                    "trace_n": len(refs),
+                    **row,
+                },
+                separators=(",", ":"),
             ),
             file=out,
             flush=True,
         )
 
 
+def controls_for_hardware(path, hardware):
+    from system.engine import make_prompt
+
+    controls = {}
+    with gzip.open(path, "rt") as src:
+        for line in src:
+            row = json.loads(line)
+            if row.get("mode") != "ar" or row.get("target_device") != hardware:
+                continue
+            if hardware == "v6e" and row.get("argmax") != "device":
+                continue
+            if (
+                hardware == "a100"
+                and row.get("target_verifier") != "frozen-flash2-step"
+            ):
+                continue
+            if row["seed"] != 1234 + row["rid"]:
+                raise ValueError("frozen control differs from Jan's request seed")
+            if "prompt_ids" not in row:
+                row["prompt_ids"] = make_prompt(row["isl"], row["seed"])
+            key = row["workload"], row["rid"]
+            if key in controls:
+                raise ValueError(f"duplicate frozen control for {key}")
+            controls[key] = row
+    return controls
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--hardware", choices=["v6e"], default="v6e")
-    p.add_argument("--slots", choices=["TTTT"], default="TTTT")
+    p.add_argument("--hardware", choices=["v6e", "a100"], default="v6e")
+    p.add_argument("--slots", choices=["TTTT", "GGGG"])
     p.add_argument("--workloads", nargs="+", choices=list("ABC"), default=list("CBA"))
     p.add_argument(
         "--layouts",
@@ -294,35 +414,23 @@ def main():
     args = p.parse_args()
     if not 1 <= args.requests <= 10:
         p.error("the frozen archive contains the first ten request IDs")
-    with gzip.open(args.references, "rt") as f:
-        controls = {
-            (r["workload"], r["rid"]): r
-            for line in f
-            if (r := json.loads(line)).get("mode") == "ar"
-            and r.get("target_device") == "v6e"
-            and r.get("argmax") == "device"
-        }
+    slots = "GGGG" if args.hardware == "a100" else "TTTT"
+    if args.slots and args.slots != slots:
+        p.error(f"--hardware {args.hardware} requires --slots {slots}")
+    args.slots = slots
+    controls = controls_for_hardware(args.references, args.hardware)
     configs = presets()
     capacities = {
         w: 128 * ((configs[w]["isl"] + configs[w]["osl"] + 127) // 128)
         for w in args.workloads
     }
-    fabric = TPURoles(args, max(capacities.values()))
-    chips = [worker.runner.chip for worker in (fabric.p, fabric.p2, fabric.d, fabric.v)]
+    fabric = LocalRoles(args, max(capacities.values()))
     print(
         json.dumps(
             dict(
                 target_revision=fabric.v.runner.revision,
                 draft_revision=fabric.d.runner.revision,
-                chips=[
-                    dict(
-                        id=c.id,
-                        kind=c.device_kind,
-                        process=c.process_index,
-                        coords=getattr(c, "coords", None),
-                    )
-                    for c in chips
-                ],
+                chips=fabric.chip_info(),
             )
         ),
         flush=True,
@@ -332,11 +440,14 @@ def main():
             refs = [controls[w, rid] for rid in range(args.requests)]
             cap = capacities[w]
             if any(
-                len(r["prompt_ids"]) != configs[w]["isl"]
+                r["target_revision"] != fabric.v.runner.revision
+                or len(r["prompt_ids"]) != configs[w]["isl"]
                 or len(r["token_ids"]) != configs[w]["osl"]
                 for r in refs
             ):
-                raise ValueError("frozen reference disagrees with Jan's workload shape")
+                raise ValueError(
+                    "frozen reference differs from the target revision or workload shape"
+                )
             for layout in args.layouts:
                 roles = fabric.bind(layout, args.slots)
                 warm(fabric, roles, layout, refs[0]["prompt_ids"], cap)
