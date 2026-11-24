@@ -16,7 +16,22 @@ TTFT starts at the scheduled arrival and ends when target prefill returns the fi
 
 Each cell shows one mode and placement. It minimizes the named metric subject to a companion threshold that lets the same nine of ten requests meet both. The two charts can select different pairs. Use the companion threshold in the results table when quoting a pair. These are short-trace results at 5, 8.5 and 11.5 requests/s. The full-trace simulations below use 900, 510 and 690 requests, respectively. [Per-mode results and Jan’s fixed-SLO counts](measured-serving.csv) · [Joint frontiers](measured-frontiers.csv.gz) · [Timed requests and output token IDs](measured-requests.jsonl.gz)
 
-Run `python3 physical_serving.py --target "$TARGET" --draft "$DRAFT" --out serving.jsonl` on the four-chip TPU VM with the repository on `PYTHONPATH`. Use `python3 plot_measured.py` from this directory to reproduce both figures from the saved requests. The recorded runs used target revision `b968826` and draft revision `c1899de`. [Exact runner used on the TPU](https://github.com/gabrielkmbo/dynamic-disagg/blob/ed31691/experiments/05-spec-disaggregation/physical_serving.py)
+Run `python3 physical_serving.py --target "$TARGET" --draft "$DRAFT" --out serving.jsonl` on the four-chip TPU VM with the repository on `PYTHONPATH`. On the four-A100 VM, add `--hardware a100` and use the local pinned checkpoints. The runner selects the frozen greedy controls for the chosen hardware. Use `python3 plot_measured.py` from this directory to reproduce both figures from the saved requests. The recorded runs used target revision `b968826` and draft revision `c1899de`. [Exact runner used on the TPU](https://github.com/gabrielkmbo/dynamic-disagg/blob/ed31691/experiments/05-spec-disaggregation/physical_serving.py)
+
+### Mixed GPU/TPU serving
+
+The verifier host schedules the trace and writes `--out`. To run a two-A100/two-v6e split-drafter placement, start in this directory on the GPU VM with its repository on `PYTHONPATH`. Set the checkpoint, repository and Python variables below to absolute paths on their respective VMs. `TPU_HOST` is the existing SSH destination.
+
+```sh
+python3 mixed_serving.py --hardware a100 --slots GTGT --layout split-draft \
+  --target "$GPU_TARGET" --draft "$GPU_DRAFT" \
+  --peer ssh -T "$TPU_HOST" env "PYTHONPATH=$TPU_REPO" "$TPU_PYTHON" \
+  "$TPU_REPO/experiments/05-spec-disaggregation/mixed_serving.py" \
+  --hardware v6e --slots GTGT --layout split-draft --stdio \
+  --target "$TPU_TARGET" --draft "$TPU_DRAFT" --workloads C --out "$TPU_OUT"
+```
+
+Slots in `split-draft` are target prefill, draft prefill, draft decode and verification. In `direct`, slot two serves as a second target-prefill replica. Specify the same placement on both ends. When the verifier is on GPU, place `--out`, `--workloads` and other trace options before `--peer`. Cross-host handoffs carry valid BF16 KV bits and the first token on the SSH stream, with shape, model revision, byte count and SHA-256 checked before device admission. Same-host KV stays on-device. Mixed token parity uses the frozen verifier-hardware output; changing target prefill hardware can change the first token. CPU pipe tests exercise both coordinator directions and the pinned scheduler. Accelerator measurements require an available mixed allocation.
 
 ## Exact greedy decoding and four-chip placements
 

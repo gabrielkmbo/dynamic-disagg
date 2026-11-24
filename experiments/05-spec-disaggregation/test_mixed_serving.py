@@ -1,0 +1,268 @@
+"""Exercise the SSH byte stream and real scheduler over buffered pipes on CPU."""
+
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, ExitStack
+import io
+import json
+import os
+from threading import Barrier
+import unittest
+
+from mixed_serving import (
+    DRAFT,
+    TARGET,
+    DRAFT_KV,
+    TARGET_KV,
+    MixedFabric,
+    Node,
+    Peer,
+    handshake,
+    model_kind,
+    receive,
+    send,
+    service,
+)
+from physical_serving import trace
+
+
+class Worker:
+    def __init__(self, i, kind, layout):
+        self.layout = layout
+        self.i, self.runner, self.device, self.role = i, self, f"CPU-{i}", kind
+        self.revision = TARGET if kind == "target" else DRAFT
+        self.owner, self.payload, self.barrier = None, b"", None
+        self.imports = self.exports = 0
+
+    def admission(self, rid):
+        if self.owner is not None and self.owner != rid:
+            raise ValueError("occupied buffer")
+        self.owner = rid
+        return self
+
+    def request(self, rid):
+        if self.owner != rid:
+            raise ValueError("wrong owner")
+        return self
+
+    def start(self, rid, prompt, cap):
+        self.admission(rid)
+        unit = TARGET_KV if self.role == "target" else DRAFT_KV
+        self.payload = bytes((self.i, rid % 256)) * (unit * len(prompt) // 2)
+        return 7
+
+    def export_kv(self, rid, isl):
+        self.request(rid)
+        self.exports += 1
+        return 7, [36 if self.role == "target" else 28, 2, 8, isl, 128], self.payload
+
+    def import_kv(self, rid, first, shape, body, cap):
+        self.admission(rid)
+        src = (rid % 2 if self.layout == "direct" else 0) if self.i == 3 else 1
+        if first != 7 or body != bytes((src, rid % 256)) * (len(body) // 2):
+            raise AssertionError("changed KV or first token in transit")
+        self.imports += 1
+        self.payload = body
+
+    def propose(self, rid, previous, pos, width, catchup):
+        self.request(rid)
+        return [7] * width
+
+    def verify(self, rid, tokens, pos):
+        self.request(rid)
+        if self.barrier:
+            self.barrier.wait(3)
+        return [7] * len(tokens)
+
+    def forecast(self, rid, old_pos, old_width, *args):
+        if self.barrier:
+            self.barrier.wait(3)
+        return self.propose(rid, *args)
+
+    def resolve(self, rid, hit):
+        self.request(rid)
+
+    def evict(self, rid):
+        self.request(rid)
+        self.owner = None
+
+
+@contextmanager
+def loopback(slots, layout="split-draft"):
+    local = slots[-1]
+    other = "T" if local == "G" else "G"
+    workers = [Worker(i, model_kind(layout, i), layout) for i in range(4)]
+    copies = []
+
+    def copy_kv(src, dst, isl, cap):
+        copies.append((src.i, dst.i))
+        dst.payload = src.payload
+        return len(dst.payload)
+
+    def node(hw):
+        return Node(
+            hw,
+            slots,
+            layout,
+            {i: w for i, w in enumerate(workers) if slots[i] == hw},
+            copy_kv,
+        )
+
+    coordinator, remote = node(local), node(other)
+    with ExitStack() as stack, ThreadPoolExecutor(max_workers=1) as pool:
+
+        def pipe():
+            a, b = os.pipe()
+            return stack.enter_context(os.fdopen(a, "rb")), stack.enter_context(
+                os.fdopen(b, "wb")
+            )
+
+        cr, sw = pipe()
+        sr, cw = pipe()
+
+        def run():
+            handshake(remote, sr, sw)
+            service(remote, sr, sw)
+
+        server = pool.submit(run)
+        hello = handshake(coordinator, cr, cw)
+        peer = Peer(cr, cw)
+        try:
+            yield MixedFabric(coordinator, peer, hello), workers, copies
+        finally:
+            peer.close()
+            server.result(3)
+
+
+class Mixed(unittest.TestCase):
+    def test_checked_reciprocal_transfers_and_device_local_copies(self):
+        for slots in ("GTGT", "TGTG", "GTTG", "TGGT"):
+            with (
+                self.subTest(slots=slots),
+                loopback(slots) as (fabric, workers, copies),
+            ):
+                refs = [
+                    dict(
+                        rid=i,
+                        seed=1234 + i,
+                        prompt_ids=[7, 7],
+                        token_ids=[7] * 15,
+                        workload="C",
+                        target_revision=TARGET,
+                    )
+                    for i in range(3)
+                ]
+                out = io.StringIO()
+                asyncio.run(
+                    trace(
+                        fabric,
+                        fabric.roles,
+                        "split-draft",
+                        "ssd",
+                        slots,
+                        refs,
+                        dict(rate=1e8, seed=1234),
+                        32,
+                        out,
+                    )
+                )
+                rows = [json.loads(line) for line in out.getvalue().splitlines()]
+                self.assertEqual(len(rows), 3)
+                for r in rows:
+                    self.assertTrue(r["matches_reference"])
+                    self.assertEqual(
+                        (r["target_kv_bytes"], r["draft_kv_bytes"]),
+                        (2 * TARGET_KV, 2 * DRAFT_KV),
+                    )
+                    self.assertEqual(r["coordinator_hardware"], slots[-1])
+                self.assertTrue(all(w.owner is None for w in workers))
+                if slots[0] == slots[3]:
+                    self.assertCountEqual(copies, [(0, 3), (1, 2)] * 3)
+                    self.assertFalse(any(w.exports for w in workers))
+                else:
+                    self.assertFalse(copies)
+                    self.assertEqual([w.exports for w in workers], [3, 3, 0, 0])
+                    self.assertEqual([w.imports for w in workers], [0, 0, 3, 3])
+                    self.assertNotEqual(
+                        fabric.bulk_route(0, 3), fabric.bulk_route(1, 2)
+                    )
+
+    def test_direct_alternates_target_prefills_without_shipping_draft_kv(self):
+        for slots in ("GTTT", "TGGG", "TTGG", "GGTT"):
+            with (
+                self.subTest(slots=slots),
+                loopback(slots, "direct") as (fabric, workers, _),
+            ):
+                refs = [
+                    dict(
+                        rid=i,
+                        seed=1234 + i,
+                        prompt_ids=[7, 7],
+                        token_ids=[7] * 13,
+                        workload="C",
+                        target_revision=TARGET,
+                    )
+                    for i in range(2)
+                ]
+                out = io.StringIO()
+                asyncio.run(
+                    trace(
+                        fabric,
+                        fabric.roles,
+                        "direct",
+                        "sd",
+                        slots,
+                        refs,
+                        dict(rate=1e8, seed=1234),
+                        32,
+                        out,
+                    )
+                )
+                rows = [json.loads(line) for line in out.getvalue().splitlines()]
+                self.assertEqual([r["role_chip_ids"][0] for r in rows], [0, 1])
+                self.assertTrue(
+                    all(
+                        r["matches_reference"] and r["draft_kv_bytes"] == 0
+                        for r in rows
+                    )
+                )
+                self.assertEqual(workers[2].imports, 0)
+
+    def test_forecast_and_verifier_can_overlap_across_pipe(self):
+        with loopback("GTGT") as (fabric, workers, _), ThreadPoolExecutor(2) as pool:
+            drafter, verifier = fabric.roles[2:]
+            for i in (2, 3):
+                workers[i].admission(1)
+            workers[2].barrier = workers[3].barrier = Barrier(2)
+            remote = pool.submit(drafter.forecast, 1, 1, 4, 7, 2, 4, None)
+            local = pool.submit(verifier.verify, 1, [7, 7], 1)
+            self.assertEqual(remote.result(4), [7] * 4)
+            self.assertEqual(local.result(4), [7, 7])
+
+    def test_corruption_and_misrouted_admission(self):
+        source = io.BytesIO()
+        send(source, {}, b"payload")
+        buf = source.getvalue()
+        for bad in [buf[:-1], buf[:-1] + b"x"]:
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                receive(io.BytesIO(bad))
+        with loopback("GTGT") as (fabric, _, _):
+            with self.assertRaisesRegex(RuntimeError, "invalid prefill handoff"):
+                fabric.peer.call("copy", 2, 0, 0, 1, 128)
+            with self.assertRaisesRegex(RuntimeError, "metadata"):
+                fabric.peer.call(
+                    "import",
+                    1,
+                    2,
+                    0,
+                    1,
+                    128,
+                    7,
+                    [28, 2, 8, 1, 128],
+                    TARGET,
+                    data=b"z" * DRAFT_KV,
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()
