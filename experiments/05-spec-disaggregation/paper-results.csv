@@ -1,0 +1,27 @@
+article,case,depth,metric,derived,published,basis
+March,coding,5,accepted_draft_tokens,3.99362,4,prefix expectation from source acceptance table
+March,coding,10,accepted_draft_tokens,7.00208,7,prefix expectation from source acceptance table
+March,coding,20,accepted_draft_tokens,11.96504,12,prefix expectation from source acceptance table
+March,coding,40,accepted_draft_tokens,19.94059,20,prefix expectation from source acceptance table
+March,gpu-pd,,end_to_end_s,24.80000,24.8,published chart label; input
+March,gpu-sd,5,end_to_end_s,4.94000,4.94,published chart label; input
+March,corsair-sd,5,end_to_end_s,1.89000,1.89,published chart label; input
+March,gpu-sd vs gpu-pd,5,request_speedup,5.02024,>5,ratio of chart labels at matched throughput/kW
+March,corsair-sd vs gpu-sd,5,request_speedup,2.61376,2.6,ratio of chart labels at matched throughput/kW
+March,corsair-sd vs gpu-pd,5,request_speedup,13.12169,,ratio of chart labels at matched throughput/kW
+November,draft-5ms,9,peak_depth,9.00000,9,Figure 2
+November,draft-1ms,15,peak_depth,15.00000,15,Figure 2
+November,gpu,8,peak_depth,8.00000,8,Figure 5/10
+November,gpu,8,peak_interactivity_tps,60.77873,61,Figure 5/10 approximate
+November,accelerator,15,peak_depth,15.00000,15,Figure 5/10
+November,accelerator,15,peak_interactivity_tps,136.53333,137,Figure 5/10 approximate
+November,split,15,peak_depth,15.00000,15,Figure 5/10
+November,split,15,peak_interactivity_tps,136.53333,137,Figure 5/10 approximate
+November,accelerator vs gpu,,peak_interactivity_speedup,2.24640,2.25,Figure 5
+November,gpu,10,draft_energy_share_pct,5.75816,5.8,Figures 7/8
+November,accelerator,10,draft_energy_share_pct,22.42897,22.4,Figures 7/8
+November,accelerator-slow-prefill,15,ttft_ms,212.50000,212.5,Figure 11
+November,split-slow-prefill,15,ttft_ms,190.00000,190,Figure 11
+November,accelerator-costly-prefill,6,peak_throughput_tps_per_kw,961.68295,961.683,Figure 12 SVG readout
+November,split-costly-prefill,6,peak_throughput_tps_per_kw,1131.74182,1131.742,Figure 12 SVG readout
+November,split vs accelerator-costly-prefill,,peak_efficiency_gain_pct,17.68347,17.7,Figure 12

@@ -1,0 +1,15 @@
+node,hostname,transport,status,payload_bytes,warmups,samples,median_us,p95_us,median_payload_GB_s,mem_available_GiB,interfaces,rdma_probe
+a100,ee339-team-wu-yu-sun,TCP-lo,measured,4,100,1000,11.155,11.864,0.000359,322.8,ens8 lo,sysfs=none uverbs=none rdma_links=none ib_write_bw=absent
+a100,ee339-team-wu-yu-sun,TCP-lo,measured,16,100,1000,11.093,11.769,0.001442,322.8,ens8 lo,sysfs=none uverbs=none rdma_links=none ib_write_bw=absent
+a100,ee339-team-wu-yu-sun,TCP-lo,measured,160,100,1000,11.122,11.670,0.014386,322.8,ens8 lo,sysfs=none uverbs=none rdma_links=none ib_write_bw=absent
+a100,ee339-team-wu-yu-sun,TCP-lo,measured,84934656,3,20,25972.054,26751.707,3.270233,322.8,ens8 lo,sysfs=none uverbs=none rdma_links=none ib_write_bw=absent
+a100,ee339-team-wu-yu-sun,TCP-lo,measured,254803968,3,20,79742.877,80282.838,3.195319,322.8,ens8 lo,sysfs=none uverbs=none rdma_links=none ib_write_bw=absent
+a100,ee339-team-wu-yu-sun,TCP-lo,measured,292552704,3,20,91158.551,91760.958,3.209273,322.8,ens8 lo,sysfs=none uverbs=none rdma_links=none ib_write_bw=absent
+a100,ee339-team-wu-yu-sun,RDMA,no-verbs-device,,,,,,,322.8,ens8 lo,sysfs=none uverbs=none rdma_links=none ib_write_bw=absent
+v6e,t1v-n-c7f6783b-w-0,TCP-lo,measured,4,100,1000,8.630,10.990,0.000463,697.9,docker0 ens8 lo,sysfs=none uverbs=none rdma_links=none ib_write_bw=absent
+v6e,t1v-n-c7f6783b-w-0,TCP-lo,measured,16,100,1000,8.630,8.990,0.001854,697.9,docker0 ens8 lo,sysfs=none uverbs=none rdma_links=none ib_write_bw=absent
+v6e,t1v-n-c7f6783b-w-0,TCP-lo,measured,160,100,1000,8.620,8.930,0.018561,697.9,docker0 ens8 lo,sysfs=none uverbs=none rdma_links=none ib_write_bw=absent
+v6e,t1v-n-c7f6783b-w-0,TCP-lo,measured,84934656,3,20,26696.175,26974.869,3.181529,697.9,docker0 ens8 lo,sysfs=none uverbs=none rdma_links=none ib_write_bw=absent
+v6e,t1v-n-c7f6783b-w-0,TCP-lo,measured,254803968,3,20,68725.924,79863.159,3.707538,697.9,docker0 ens8 lo,sysfs=none uverbs=none rdma_links=none ib_write_bw=absent
+v6e,t1v-n-c7f6783b-w-0,TCP-lo,measured,292552704,3,20,76710.898,83054.138,3.813705,697.9,docker0 ens8 lo,sysfs=none uverbs=none rdma_links=none ib_write_bw=absent
+v6e,t1v-n-c7f6783b-w-0,RDMA,no-verbs-device,,,,,,,697.9,docker0 ens8 lo,sysfs=none uverbs=none rdma_links=none ib_write_bw=absent
