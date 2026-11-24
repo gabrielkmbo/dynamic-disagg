@@ -13,7 +13,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.backends.backend_pdf import PdfPages
-from matplotlib.colors import LinearSegmentedColormap, LogNorm
+from matplotlib.colors import LinearSegmentedColormap, Normalize
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
 from matplotlib.ticker import FuncFormatter
@@ -99,11 +99,9 @@ def fmt(x, digits=1):
 
 def heatmap(cells, metric):
     ttft = metric == "ttft"
-    scale, units = (1000, "s") if ttft else (1, "ms/token")
+    scale, units = (1000, "seconds") if ttft else (1, "ms/token")
     entries = [r for r in cells if r["optimize"] == metric]
     prompts = [int(r["source_prompts"]) for r in entries]
-    values = [r[metric + "_ms"] / scale for r in entries]
-    norm = LogNorm(vmin=min(values), vmax=max(values))
     cmap = LinearSegmentedColormap.from_list(
         "latency", ["#063847", "#14646b", "#69a99a", "#c7e0c8", "#f1f5e9"]
     )
@@ -116,11 +114,11 @@ def heatmap(cells, metric):
     fig.text(
         0.036,
         0.902,
-        "Four chips per cell   •   Jan’s full arrival traces   •   Predicted serving latency   •   Darker is faster, outline marks the workload minimum",
+        f"Four-chip serving predictions in {units}. Each workload has its own linear scale. Darker is faster within a panel. Gold outlines its minimum.",
         fontsize=11,
         color=MUTED,
     )
-    fig.text(0.036, 0.815, "Gimlet’s d-Matrix design", fontsize=10, weight="bold")
+    fig.text(0.036, 0.815, "Gimlet’s d-Matrix", fontsize=10, weight="bold")
     fig.text(
         0.036,
         0.778,
@@ -138,7 +136,15 @@ def heatmap(cells, metric):
             i = ROLES.index(r["target_prefill"] + r["draft_decode"] + r["verify"])
             j = COLS.index(r["draft_prefill"])
             zs[i, j], lookup[i, j] = r[metric + "_ms"] / scale, r
+        norm = Normalize(vmin=zs.min(), vmax=zs.max())
         im = ax.imshow(zs, cmap=cmap, norm=norm, aspect="auto")
+        bar = fig.colorbar(
+            im, cax=ax.inset_axes([0.045, 1.17, 0.91, 0.024]), orientation="horizontal"
+        )
+        ticks = np.linspace(norm.vmin, norm.vmax, 3)
+        bar.set_ticks(ticks, labels=[fmt(t) for t in ticks])
+        bar.ax.tick_params(length=2, labelsize=8)
+        bar.outline.set_visible(False)
         ax.set_title(
             f"{w}   {p['isl']:,} in / {p['osl']:,} out",
             loc="left",
@@ -176,24 +182,13 @@ def heatmap(cells, metric):
             ax.text(
                 j,
                 i,
-                fmt(val) + suffix,
+                fmt(val, digits=1 if ttft else 2) + suffix,
                 ha="center",
                 va="center",
                 color=color,
                 fontsize=10,
                 weight="bold" if val == zs.min() else "normal",
             )
-    bar = fig.colorbar(
-        im, cax=fig.add_axes([0.72, 0.852, 0.25, 0.012]), orientation="horizontal"
-    )
-    ticks = np.geomspace(min(values), max(values), 4)
-    bar.set_ticks(ticks, labels=[fmt(t) for t in ticks])
-    bar.ax.minorticks_off()
-    bar.ax.tick_params(length=2, labelsize=8)
-    bar.outline.set_visible(False)
-    fig.text(
-        0.72, 0.881, units + "   ·   shared logarithmic scale", fontsize=9, color=MUTED
-    )
     fig.text(
         0.56,
         0.146,
