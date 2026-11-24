@@ -9,6 +9,14 @@ March,corsair-sd,5,end_to_end_s,1.89000,1.89,published chart label; input
 March,gpu-sd vs gpu-pd,5,request_speedup,5.02024,>5,ratio of chart labels at matched throughput/kW
 March,corsair-sd vs gpu-sd,5,request_speedup,2.61376,2.6,ratio of chart labels at matched throughput/kW
 March,corsair-sd vs gpu-pd,5,request_speedup,13.12169,,ratio of chart labels at matched throughput/kW
+March,gpu-pd,5,best_tps_at_or_above_50k_tps_per_kw,42.28243,,digitized plotted configuration; approximate
+March,gpu-sd,5,best_tps_at_or_above_50k_tps_per_kw,268.06240,,digitized plotted configuration; approximate
+March,corsair-sd,5,best_tps_at_or_above_50k_tps_per_kw,1103.03777,,digitized plotted configuration; approximate
+March,corsair-sd vs gpu-sd,5,speedup_at_or_above_50k_tps_per_kw,4.11485,,ratio of digitized maxima
+March,gpu-pd,20,best_tps_at_or_above_50k_tps_per_kw,42.00944,,digitized plotted configuration; approximate
+March,gpu-sd,20,best_tps_at_or_above_50k_tps_per_kw,181.72623,,digitized plotted configuration; approximate
+March,corsair-sd,20,best_tps_at_or_above_50k_tps_per_kw,1227.71409,,digitized plotted configuration; approximate
+March,corsair-sd vs gpu-sd,20,speedup_at_or_above_50k_tps_per_kw,6.75584,,ratio of digitized maxima
 November,draft-5ms,9,peak_depth,9.00000,9,Figure 2
 November,draft-1ms,15,peak_depth,15.00000,15,Figure 2
 November,gpu,8,peak_depth,8.00000,8,Figure 5/10

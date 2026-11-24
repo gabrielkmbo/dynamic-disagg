@@ -1,4 +1,5 @@
 """Score matching request IDs at a joint 90% target against Jan's published limits."""
+
 import csv
 import gzip
 import io
@@ -8,31 +9,41 @@ from collections import defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / '03-frozen-baseline'))
-sys.path.insert(0, str(HERE.parents[1] / 'scripts'))
-from attainment import frontier
-from jan_workload import EXPERIMENT, WORKLOADS
+sys.path.insert(0, str(HERE.parent / "03-frozen-baseline"))
+sys.path.insert(0, str(HERE.parents[1] / "scripts"))
+from attainment import frontier  # noqa: E402
+from jan_workload import EXPERIMENT, WORKLOADS  # noqa: E402
 
 
 def presets():
-    with (EXPERIMENT / 'tpot26/serving.csv').open() as f:
-        rows = {r['tag']: r for r in csv.DictReader(f)}
+    with (EXPERIMENT / "tpot26/serving.csv").open() as f:
+        rows = {r["tag"]: r for r in csv.DictReader(f)}
     result = {}
     for name, (tag, rate) in WORKLOADS.items():
         r = rows[tag]
-        result[name] = dict(isl=int(r['isl']), osl=int(r['osl']), rate=rate,
-                            n=math.ceil(rate * int(r['run_seconds'])), seed=int(r['seed']),
-                            ttft=float(r['ttft_slo_ms']), tpot=float(r['tpot_slo_ms']))
+        result[name] = dict(
+            isl=int(r["isl"]),
+            osl=int(r["osl"]),
+            rate=rate,
+            n=math.ceil(rate * int(r["run_seconds"])),
+            seed=int(r["seed"]),
+            ttft=float(r["ttft_slo_ms"]),
+            tpot=float(r["tpot_slo_ms"]),
+        )
     return result
 
 
 def write_table(path, rows):
     rows = iter(rows)
     first = next(rows)
-    with path.open('wb') as file:
-        binary = gzip.GzipFile(filename='', mode='wb', fileobj=file, mtime=0) if path.suffix == '.gz' else file
-        with io.TextIOWrapper(binary, encoding='utf-8', newline='') as stream:
-            writer = csv.DictWriter(stream, fieldnames=list(first), lineterminator='\n')
+    with path.open("wb") as file:
+        binary = (
+            gzip.GzipFile(filename="", mode="wb", fileobj=file, mtime=0)
+            if path.suffix == ".gz"
+            else file
+        )
+        with io.TextIOWrapper(binary, encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(first), lineterminator="\n")
             writer.writeheader()
             writer.writerow(first)
             writer.writerows(rows)
@@ -40,41 +51,58 @@ def write_table(path, rows):
 
 def summarize(rows, ttft_limit, tpot_limit):
     """One row per offered request, including empty timings on unfinished requests."""
-    ids = {r['rid'] for r in rows}
+    ids = {r["rid"] for r in rows}
     if not rows or len(ids) != len(rows):
-        raise ValueError('empty run or duplicate request ID')
-    points = [(float(r['ttft_ms']), float(r['tpot_ms'])) for r in rows
-              if r['ttft_ms'] not in ('', None) and r['tpot_ms'] not in ('', None)]
+        raise ValueError("empty run or duplicate request ID")
+    points = [
+        (float(r["ttft_ms"]), float(r["tpot_ms"]))
+        for r in rows
+        if r["ttft_ms"] not in ("", None) and r["tpot_ms"] not in ("", None)
+    ]
     if any(not math.isfinite(x) or x < 0 for pair in points for x in pair):
-        raise ValueError('invalid latency')
+        raise ValueError("invalid latency")
     needed = (9 * len(rows) + 9) // 10
     curve = frontier(points, needed)
-    pair = min(curve, key=lambda p: (max(p[0] / ttft_limit, p[1] / tpot_limit), p)) if curve else ('', '')
+    pair = (
+        min(curve, key=lambda p: (max(p[0] / ttft_limit, p[1] / tpot_limit), p))
+        if curve
+        else ("", "")
+    )
     passes = sum(a <= ttft_limit and b <= tpot_limit for a, b in points)
     joint = sum(a <= pair[0] and b <= pair[1] for a, b in points) if curve else 0
-    result = dict(offered=len(rows), completed=len(points), ttft_limit_ms=ttft_limit,
-                  tpot_limit_ms=tpot_limit, slo_passes=passes, slo_pct=100 * passes / len(rows),
-                  joint90_ttft_ms=pair[0], joint90_tpot_ms=pair[1], pair_passes=joint)
+    result = dict(
+        offered=len(rows),
+        completed=len(points),
+        ttft_limit_ms=ttft_limit,
+        tpot_limit_ms=tpot_limit,
+        slo_passes=passes,
+        slo_pct=100 * passes / len(rows),
+        joint90_ttft_ms=pair[0],
+        joint90_tpot_ms=pair[1],
+        pair_passes=joint,
+    )
     return result, curve
 
 
 def score_file(path, prefix):
-    with gzip.open(path, 'rt') as f:
+    with gzip.open(path, "rt") as f:
         groups = defaultdict(list)
         for row in csv.DictReader(f):
-            groups[(row['run'], row['workload'])].append(row)
+            groups[(row["run"], row["workload"])].append(row)
     prior = presets()
     summary, curves = [], []
     for (name, w), rows in groups.items():
-        metric, curve = summarize(rows, prior[w]['ttft'], prior[w]['tpot'])
+        metric, curve = summarize(rows, prior[w]["ttft"], prior[w]["tpot"])
         summary.append(dict(run=name, workload=w, **metric))
-        curves.extend(dict(run=name, workload=w, ttft_ms=a, tpot_ms=b) for a, b in curve)
-    write_table(prefix.with_name(prefix.name + '-scores.csv'), summary)
+        curves.extend(
+            dict(run=name, workload=w, ttft_ms=a, tpot_ms=b) for a, b in curve
+        )
+    write_table(prefix.with_name(prefix.name + "-scores.csv"), summary)
     if curves:
-        write_table(prefix.with_name(prefix.name + '-frontiers.csv.gz'), curves)
+        write_table(prefix.with_name(prefix.name + "-frontiers.csv.gz"), curves)
     return summary
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     path = Path(sys.argv[1])
-    score_file(path, path.with_name(path.name.split('.')[0]))
+    score_file(path, path.with_name(path.name.split(".")[0]))

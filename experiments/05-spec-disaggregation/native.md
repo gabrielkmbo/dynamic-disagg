@@ -1,0 +1,47 @@
+# Native speculative decoding
+
+These are synchronized, batch-one service measurements with real model weights. Jan's A/B/C prompts come from the frozen engine's deterministic generator. The paper-shaped prompts use repository Python source at 4,096/512 and 8,192/1,024 input/output tokens. Each worker has its own KV cache. The GPU/TPU cross-host workers exchange token IDs through a persistent SSH connection.
+
+The target is [Qwen3-8B](https://huggingface.co/Qwen/Qwen3-8B/tree/b968826d9c46dd6066d109eabc6255188de91218). The neural drafter is [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B/tree/c1899de289a04d12100db370d81485cdf75e47ca). Both have the same tokenizer JSON SHA-256. We also profiled [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B/tree/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e) on v6e. A100-SXM4-40GB runs use BF16 Hugging Face SDPA. V6e uses the project JAX block verifier. The GPU VM's Intel Xeon uses FP32 for CPU neural drafting. CPU stage microbenchmarks used six threads, direct CPU draft requests used eight, and CPU lookup microbenchmarks used one. A draft prefilled on the A100 and decoded on the CPU crosses the link in BF16, then converts KV to FP32. The CUDA runs shared a node across concurrent experiments on separate GPUs.
+
+## Reading the measurements
+
+[native-scores.csv](native-scores.csv) contains each layout, workload, draft width, offered and completed count, joint-90% threshold pair, fixed-SLO passes, whole-sequence token parity, candidate counts, and bytes copied. [native-frontiers.csv.gz](native-frontiers.csv.gz) retains all nondominated threshold pairs attaining 90% for the timing-only and exact-output criteria. Every latency is in milliseconds. TTFT ends when the target releases the first token; TPOT divides the remaining time through final token release by OSL−1. A verified round can release several tokens together. Prefill runs concurrently on distinct workers when supported. Saved service times exclude arrival queues. Gimlet's modeled first-verified-block latency uses a different release event.
+
+For A/B/C the balanced frontier point minimizes the worse fractional cost against Jan's fixed limits. For the paper-shaped prompts the serial target's median TTFT/TPOT supplies the scale. No fixed SLO is assigned. With one seed the empirical pair repeats that request's timings. Such rows and small two- or three-request samples are pilots. `accepted/proposed` counts all drafted tokens; `accepted/examined` discards the unchecked suffix after the first rejection. Token parity is checked against the target backend's natural width-one greedy output. The separately labeled within-layout check compares a padded verifier with its own padded serial control. The exact joint-90 columns also require the entire sequence to match that reference. A blank means fewer than 90% of offered requests passed the token check. The optional serial target verifier is a correctness control. A BF16 block may round differently from a single-token call. A width-one reference and exact parity counts accompany the timings.
+
+On C the colocated A100 HF target-only control passed token parity on 10/10, with a 181.91/50.36 joint pair. K=4 colocated A100 drafting gave 213.22/107.73 and 8/10 exact sequences. The serial verifier restored all 640 tokens at 184.16/128.44. With draft prefill on the target GPU and draft decode on a second GPU, each C request copied 227,540,992 bytes in a median 2.94 ms. All four paths exceeded Jan's 26 ms TPOT limit. The A100 verifier uses HF model calls. Frozen FlashAttention serving and load replays have their own controls. Across the two VMs, moving that same draft cache from A100 prefill to TPU draft decode took 5.02–6.45 seconds, including packing, wire transfer, integrity checking and cache admission. All three resulting streams matched the remote-draft-prefill control. Two of the three matched their own target's natural AR stream.
+
+On one A100 8,192/1,024 coding prompt, depths 5/10/20/40 took 54.16/68.79/100.43/170.37 ms per token versus 50.71 ms for natural AR. All four streams diverged from that reference. At 4,096/512, depths 8 and 15 took 73.73 and 105.86 ms per token versus 56.06 ms for AR on the same prompt.
+
+On v6e, the natural 8,192/1,024 coding trial fell from 19.39 ms/token for AR to 12.43 ms/token at K=5, but each K diverged from AR at output token index 108. Padding every query to width 41 made all four speculative streams identical to *padded* AR. Padded AR itself differed from natural AR. Under a fixed width-nine verifier at 4,096/512, the 0.6B drafter reached 9.40 ms/token at K=4 versus 10.59 ms/token with the 1.7B drafter. Each configuration used one code prompt and matched its paired width-nine AR. Across Jan A/B/C seeds 0 and 1, natural width-one verification matched the frozen TPU decoder at all 3,712 checked token positions. The strict serial K=4 verifier with early exit matched both full Jan A streams but took 18.90/18.61 ms per token versus 15.71/15.37 for AR.
+
+## Reproducing a run
+
+Run with the repo root on `PYTHONPATH` and downloaded, pinned target/draft directories. For C on two A100s, put target and draft prefill on GPU 0 and draft decode on GPU 1.
+
+```sh
+python experiments/05-spec-disaggregation/native_sd.py \
+  --target "$TARGET" --draft "$DRAFT" --target-device cuda:0 \
+  --draft-prefill-device cuda:0 --draft-device cuda:1 --workloads C \
+  --widths 0 1 2 4 8 --requests 10 --output /tmp/a100-C.jsonl
+```
+
+`--mini-width 3 --mini-device cpu` places a three-token-history lookup in front of the neural drafter and measures its actual proposals, rejections and verification. `--mini-device cuda:0` runs the lookup on the A100. `--serial-verify` verifies until the first rejection one target input at a time. `--profile-only` records synchronized stage costs. Each run warms its shapes and writes one JSON record per measured request or stage.
+
+For a colocated v6e trial, run the next command on the TPU host. For a cross-host run, set `TPU_HOST`, `TPU_REPO`, `TPU_PY` and `TPU_DRAFT` to the reachable SSH host, its checkout, JAX interpreter and pinned 0.6B checkpoint. Run the second command from the GPU checkout with its pinned 8B and 0.6B checkpoints. Omitting both `--draft-prefill-` options runs prefill on the TPU too.
+
+```sh
+python experiments/05-spec-disaggregation/native_tpu.py --mode request \
+  --model "$TARGET" --draft "$DRAFT" --workloads C --widths 0 2 4 8 \
+  --rids 0 1 2 --out /tmp/tpu-C.jsonl
+
+TPU_WORKER="ssh $TPU_HOST env PYTHONPATH=$TPU_REPO $TPU_PY $TPU_REPO/experiments/05-spec-disaggregation/native_tpu.py --mode serve --model $TPU_DRAFT"
+python experiments/05-spec-disaggregation/native_cross.py --remote-role draft \
+  --remote-command "$TPU_WORKER" --model "$TARGET" \
+  --revision b968826d9c46dd6066d109eabc6255188de91218 \
+  --draft-prefill-model "$DRAFT" --draft-prefill-revision c1899de289a04d12100db370d81485cdf75e47ca \
+  --out /tmp/cross-kv-C.jsonl
+```
+
+[native.jsonl.gz](native.jsonl.gz) preserves timings, returned tokens, round-level acceptance, model profiles and the cross-host requests. The earliest local A100-C sweep saved proposal counts. Later sweeps also saved proposal IDs. Each repeated full prompt is archived once. The ABC64 lookup profiles use the first 64 natural v6e target outputs for rid 0 of each Jan shape (63 lookup positions); C-only lookup profiles use all ten A100 reference streams. Jan's seeded prompts can be regenerated for sources that saved only their seed. To regenerate the score table, run `python experiments/05-spec-disaggregation/native_results.py`. Pass `--unpack /tmp/native-raw` to restore the original per-run JSON objects in a fresh directory.

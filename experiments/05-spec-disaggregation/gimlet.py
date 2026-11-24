@@ -57,6 +57,16 @@ def emit_checks(writer):
     row("March", "corsair-sd vs gpu-pd", 5, "request_speedup", 24.80 / 1.89, "",
         "ratio of chart labels at matched throughput/kW")
 
+    # Rightmost sampled mark at or above 50k tokens/s/kW in the two source PNGs.
+    # Pixel scales come from the labeled vertical gridlines on each chart.
+    for d, ticks_px, ticks_tps, centers in [(5,1218,1000,(204,479,1496)), (20,1483,1400,(197,345,1453))]:
+        readouts = [(x-152.5)*ticks_tps/ticks_px for x in centers]
+        for label, value in zip(("gpu-pd","gpu-sd","corsair-sd"),readouts):
+            row("March",label,d,"best_tps_at_or_above_50k_tps_per_kw",value,"",
+                "digitized plotted configuration; approximate")
+        row("March","corsair-sd vs gpu-sd",d,"speedup_at_or_above_50k_tps_per_kw",
+            readouts[2]/readouts[1],"","ratio of digitized maxima")
+
     # November discloses a phase model. References below come from Figures 2, 5–12.
     for cost, reference in [(5, 9), (1, 15)]:
         d, _ = peak("interactivity_tps", "gpu", draft_ms=cost)
