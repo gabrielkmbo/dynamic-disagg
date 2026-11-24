@@ -19,6 +19,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer, DynamicCache
 from scripts.jan_workload import apply_workload
 from sim.calc import load_workload
 from system import engine
+from frozen_gpu import FrozenGPU
 
 CLOCK = perf_counter
 GIMLET = {"gimlet-model": (4096, 512), "gimlet-coding": (8192, 1024)}
@@ -136,8 +137,14 @@ def generate(
     future = None
     if k and draft_prefill.device != target.device:
         future = pool.submit(prefill, draft_prefill, ids)
-    tcache, first, tpf = prefill(target, ids)
-    output = [int(first.item())]
+    frozen = isinstance(target, FrozenGPU)
+    if frozen:
+        first = target.start(ids, len(ids) + max(2, output_len))
+        tpf = (CLOCK() - begin) * 1000
+        output = [first]
+    else:
+        tcache, first, tpf = prefill(target, ids)
+        output = [int(first.item())]
     first_at = CLOCK()
     dpf, kv_ms, kv_bytes, rounds = 0.0, 0.0, 0, []
     dcache = None
@@ -154,7 +161,7 @@ def generate(
     recent = 1
     while len(output) < output_len:
         span = min(k, output_len - len(output) - 1)
-        cached = tcache.get_seq_length()
+        cached = len(ids) + len(output) - 1 if frozen else tcache.get_seq_length()
         start = CLOCK()
         guesses, mini = [], []
         if span and mini_width:
@@ -176,7 +183,10 @@ def generate(
             # On the split layout these candidate IDs physically traverse devices.
             candidates = proposed.to(target.device)
             current = torch.cat((current, candidates), dim=1)
-        if serial_verify:
+        if frozen:
+            method = target.verify if k else target.block
+            predictions = method(current[0].tolist(), cached)
+        elif serial_verify:
             predictions = []
             for j in range(current.shape[1]):
                 pred = int(forward(target, current[:, j : j + 1], tcache).item())
@@ -195,9 +205,11 @@ def generate(
         verified = predictions[: accepted + 1]
         recent = len(verified)
         output.extend(verified)
-        tcache.crop(cached + len(verified))
-        if dcache is not None and dcache.get_seq_length() > tcache.get_seq_length():
-            dcache.crop(tcache.get_seq_length())
+        committed_pos = cached + len(verified)
+        if not frozen:
+            tcache.crop(committed_pos)
+        if dcache is not None and dcache.get_seq_length() > committed_pos:
+            dcache.crop(committed_pos)
         committed = CLOCK()
         rounds.append(
             dict(
@@ -247,8 +259,24 @@ def make_input(name, n, seed, tokenizer):
 
 @torch.inference_mode()
 def profile(model, ids, role, widths, repeats):
-    cache, token, _ = prefill(model, ids)
     n = len(ids)
+    if isinstance(model, FrozenGPU):
+        # Each sample follows a freshly committed prefix, allowing all width steps.
+        for _ in range(repeats):
+            begin = CLOCK()
+            model.start(ids, model.capacity)
+            yield dict(role="target_prefill", width=n, ms=(CLOCK() - begin) * 1000)
+        for width in widths:
+            if n + width > model.capacity:
+                continue
+            for _ in range(repeats):
+                model.start(ids, model.capacity)
+                begin = CLOCK()
+                for _ in range(width):
+                    model.verify([model.last], model.pos)
+                yield dict(role="target_verify", width=width, ms=(CLOCK() - begin) * 1000)
+        return
+    cache, token, _ = prefill(model, ids)
     for _ in range(repeats):
         _, _, ms = prefill(model, ids)
         yield dict(role=role + "_prefill", width=n, ms=ms)
@@ -281,6 +309,7 @@ def main():
     p.add_argument("--requests", type=int, default=10)
     p.add_argument("--start-rid", type=int, default=0)
     p.add_argument("--max-new", type=int, help="explicit truncated-output diagnostic")
+    p.add_argument("--target-verifier", choices=["frozen", "legacy-hf"], default="frozen")
     p.add_argument("--profile-only", action="store_true")
     p.add_argument("--profile-role", choices=["both", "target", "draft"], default="both")
     p.add_argument(
@@ -376,7 +405,13 @@ def main():
                         + "\n"
                     )
         return
-    target = model_at(a.target, td) if not a.profile_only or a.profile_role != "draft" else None
+    target = None
+    if not a.profile_only or a.profile_role != "draft":
+        if a.target_verifier == "frozen":
+            capacity = max(isl + min(a.max_new or osl, osl) for isl, osl in map(shapes, a.workloads))
+            target = FrozenGPU(a.target, td, capacity)
+        else:
+            target = model_at(a.target, td)
     draft = (
         model_at(a.draft, dd)
         if (a.profile_only and a.profile_role != "target") or (not a.profile_only and any(a.widths))
@@ -389,7 +424,8 @@ def main():
         draft_prefill_device=str(pd),
         mini_width=a.mini_width,
         mini_device=a.mini_device,
-        serial_verify=a.serial_verify,
+        serial_verify=a.serial_verify or isinstance(target, FrozenGPU),
+        target_verifier=target.verifier if isinstance(target, FrozenGPU) else "legacy-hf-sdpa",
         target_model=a.target.name,
         draft_model=a.draft.name,
         tokenizer_sha256=tokenizer_sha,

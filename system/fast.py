@@ -281,7 +281,7 @@ class DecodeBatch:
                 for _ in range(2):
                     self.forward(tokens, positions, slots).argmax(-1)
                 graph = torch.cuda.CUDAGraph()
-                with torch.cuda.graph(graph, pool=self.pool):
+                with torch.cuda.graph(graph, pool=self.pool, stream=stream):
                     output = self.forward(tokens, positions, slots).argmax(-1)
                 self.graphs[b] = (graph, tokens, positions, slots, output)
         torch.cuda.current_stream().wait_stream(stream)

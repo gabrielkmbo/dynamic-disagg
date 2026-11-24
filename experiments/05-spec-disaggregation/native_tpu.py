@@ -105,8 +105,8 @@ def draft_prefill(model, ids):
     return frozen.rms(x[-1], model["norm"]) @ model["lm_head"], cache
 
 
-@partial(jax.jit, donate_argnums=(3,))
-def append(model, ids, start, cache):
+@partial(jax.jit, donate_argnums=(3,), static_argnames=("return_logits",))
+def append(model, ids, start, cache, *, return_logits=False):
     """Score a causal block against a cached prefix; start is the rollback cursor."""
     pos = start + jnp.arange(ids.size)
     cap = cache[0].shape[-2]
@@ -124,7 +124,7 @@ def append(model, ids, start, cache):
 
     x, kv = lax.scan(layer, model["embed"][ids], (model["layers"], *cache))
     logits = frozen.rms(x, model["norm"]) @ model["lm_head"]
-    return jnp.argmax(logits, axis=-1), kv
+    return (logits if return_logits else jnp.argmax(logits, axis=-1)), kv
 
 
 @partial(jax.jit, static_argnums=(1,))
@@ -137,6 +137,42 @@ def fit_cache(cache, capacity):
     )
 
 
+@partial(jax.jit, donate_argnums=(3,))
+def _verify_prefix(model, inputs, start, cache):
+    width = inputs.size
+    predictions = jnp.zeros_like(inputs)
+
+    def more(state):
+        i, matched, _, _ = state
+        return (i < width) & matched
+
+    def step(state):
+        i, _, outputs, kv = state
+        token = jax.lax.dynamic_slice(inputs, (i,), (1,))
+        logits, kv = frozen._decode(model, token, (start + i)[None], kv)
+        result = jnp.argmax(logits[0]).astype(inputs.dtype)
+        outputs = outputs.at[i].set(result)
+        matched = (i + 1 == width) | (result == inputs[jnp.minimum(i + 1, width - 1)])
+        return i + 1, matched, outputs, kv
+
+    count, _, predictions, cache = jax.lax.while_loop(
+        more, step, (0, True, predictions, cache)
+    )
+    return count, predictions, cache
+
+
+def frozen_verify(model, cache, tokens, start, chip):
+    """Append only the accepted prefix plus one correction/bonus, in one dispatch."""
+    if not tokens or start < 0 or start + len(tokens) > cache[0].shape[-2]:
+        raise ValueError("invalid speculative block for allocated KV capacity")
+    inputs = jax.device_put(np.array(tokens, np.int32), chip)
+    count, predictions, cache = _verify_prefix(
+        model, inputs, jax.device_put(np.int32(start), chip), cache
+    )
+    n, predictions = jax.device_get((count, predictions))
+    return predictions[: int(n)].tolist(), cache
+
+
 class Runner:
     def __init__(self, directory, chip):
         self.name = Path(directory).name
@@ -144,6 +180,7 @@ class Runner:
         self.pad_width = 0
         self.serial_verify = False
         self.model, self.target = load_weights(directory, chip)
+        self.frozen_target = self.target
         self.revision = frozen.run_metadata(directory)["model_revision"]
 
     def start(self, tokens, capacity):
@@ -179,6 +216,9 @@ class Runner:
         return propose(self, *args)
 
     def verify(self, tokens, start):
+        if self.frozen_target:
+            predictions, self.cache = frozen_verify(self.model, self.cache, tokens, start, self.chip)
+            return predictions
         if not self.serial_verify:
             return self.block(tokens, start)
         # No later candidate can be accepted after its predecessor disagrees.
@@ -191,6 +231,14 @@ class Runner:
         return predictions
 
     def block(self, tokens, start):
+        if self.frozen_target:
+            # Teacher forcing scores every input. Verification can stop on a rejection.
+            predictions = []
+            for i, token in enumerate(tokens):
+                ids = jax.device_put(np.array([token], np.int32), self.chip)
+                logits, self.cache = frozen.decode(self.model, ids, [start + i], self.cache)
+                predictions.append(int(np.asarray(logits.argmax(-1)).item()))
+            return predictions
         # Give AR and verification the same compiled matmul shape when requested.
         # Padded future tokens are causally invisible and are overwritten at rollback.
         padded = list(tokens) + [0] * max(0, self.pad_width - len(tokens))
@@ -341,7 +389,8 @@ def oracle(args, runner, emit):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--mode", choices=["profile", "request", "serve", "oracle"], default="profile")
-    ap.add_argument("--verify-layout", choices=["natural", "padded", "serial"], default="natural")
+    ap.add_argument("--verify-layout", choices=["frozen", "natural", "padded", "serial"], default="frozen",
+                    help="Use the frozen target by default. Other layouts reproduce earlier comparisons.")
     ap.add_argument("--draft", type=Path)
     ap.add_argument("--rids", nargs="+", type=int, default=[0])
     ap.add_argument("--output-limit", type=int)
@@ -370,6 +419,7 @@ def main():
     else:
         args.prompt_fn = lambda w, n, seed: make_prompt(n, seed)
     runner = Runner(args.model, jax.devices("tpu")[0])
+    runner.frozen_target = runner.target and args.verify_layout == "frozen"
     if args.verify_layout == "padded":
         runner.pad_width = max(args.widths) + 1
     runner.serial_verify = args.verify_layout == "serial"

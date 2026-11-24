@@ -340,18 +340,18 @@ class Engine:
     """Owns the model and exposes the three operations a worker needs."""
 
     def __init__(self, mode: Mode, device: torch.device,
-                 max_slots: int = MAX_DECODE_SLOTS):
+                 max_slots: int = MAX_DECODE_SLOTS, *, checkpoint=None, variant=None, max_seq_len=None):
         self.mode = mode
         self.device = device
         self.model = AutoModelForCausalLM.from_pretrained(
-            MODEL_NAME,
-            revision=MODEL_REVISION,
+            checkpoint or MODEL_NAME,
+            revision=None if checkpoint else MODEL_REVISION,
             torch_dtype=DTYPE,
             attn_implementation="sdpa",
         ).to(device).eval()
         self.runner = None
-        variant = os.environ.get('DISAGG_ENGINE', 'hf')
-        max_seq = int(os.environ.get('DISAGG_MAX_SEQ', MAX_SEQ_LEN))
+        variant = variant or os.environ.get('DISAGG_ENGINE', 'hf')
+        max_seq = max_seq_len or int(os.environ.get('DISAGG_MAX_SEQ', MAX_SEQ_LEN))
         if variant != 'hf':
             from system.fast import Model
             self.runner = Model(self.model, max_seq, variant)
