@@ -18,6 +18,10 @@ Each cell shows one mode and placement. It minimizes the named metric subject to
 
 Run `python3 physical_serving.py --target "$TARGET" --draft "$DRAFT" --out serving.jsonl` on the four-chip TPU VM with the repository on `PYTHONPATH`. On the four-A100 VM, add `--hardware a100` and use the local pinned checkpoints. The runner selects the frozen greedy controls for the chosen hardware. Use `python3 plot_measured.py` from this directory to reproduce both figures from the saved requests. The recorded runs used target revision `b968826` and draft revision `c1899de`. [Exact runner used on the TPU](https://github.com/gabrielkmbo/dynamic-disagg/blob/ed31691/experiments/05-spec-disaggregation/physical_serving.py)
 
+### Full placement matrices
+
+The [full TTFT matrix](measured-full-ttft.png) and [full TPOT matrix](measured-full-tpot.png) show all 24 four-chip placements for each workload. The all-TPU row has measured SD and SSD results for the together and split-to-TPU columns. Dashes mark the 22 remaining placements per workload. The earlier isolated GPU trials and private-link checks used different measurement procedures. Run `python3 plot_measured.py --full` to regenerate the full matrices from the saved requests.
+
 ### Mixed GPU/TPU serving
 
 The verifier host schedules the trace and writes `--out`. To run a two-A100/two-v6e split-drafter placement, start in this directory on the GPU VM with its repository on `PYTHONPATH`. Set the checkpoint, repository and Python variables below to absolute paths on their respective VMs. `TPU_HOST` is the existing SSH destination.

@@ -348,8 +348,13 @@ def figures(rows, out, full):
         fig.text(
             0.035,
             0.84 if tpu else 0.895,
-            "First ten Jan arrivals at the published rate • lower is faster • "
-            "each bound covers at least nine of the same ten requests",
+            ("First ten Jan arrivals at the published rate • lower is faster • "
+             "each bound covers at least nine of the same ten requests")
+            if tpu else (
+                f"{'Seconds' if ttft else 'Milliseconds per output token'} • "
+                "first ten arrivals at Jan’s rate • each bound has a companion "
+                "threshold met by the same nine requests"
+            ),
             color=MUTED,
             fontsize=11,
         )
@@ -366,24 +371,20 @@ def figures(rows, out, full):
                 for r, _ in cells.values()
                 if r is not None
             ]
-            digits = 2 if tpu or not ttft else 1
+            digits = 2
             ranks = sorted(set(round(v, digits) for v in vals))
             for (i, j), (r, label) in cells.items():
                 if r is None:
                     face = {"Token mismatch": "#f1c9ba", "Unverified": "#eee0c5"}.get(
                         label, "#eef0f0"
                     )
-                    txt = label
+                    txt = "—" if not tpu and label == "Unmeasured" else label
                 else:
                     v = r[f"min_{metric}_ms"] / divisor
                     face = PALETTE(
                         ranks.index(round(v, digits)) / max(1, len(ranks) - 1)
                     )
-                    txt = (
-                        f"{v:,.{digits}f} {unit}"
-                        if tpu
-                        else f"{v:,.{digits}f}\n{label}"
-                    )
+                    txt = f"{v:,.{digits}f} {unit}"
                 ax.add_patch(
                     Rectangle(
                         (j - 0.5, i - 0.5),
@@ -394,15 +395,24 @@ def figures(rows, out, full):
                         lw=2,
                     )
                 )
-                ax.text(
-                    j,
-                    i,
-                    txt,
-                    color=INK,
-                    ha="center",
-                    va="center",
-                    fontsize=(14 if r else 10) if tpu else (8.2 if r else 7.5),
-                )
+                if not tpu and r is not None:
+                    arch, slots = placement(roles[i], cols[j])
+                    for mode, dy in zip(MODES, (-0.20, 0.20)):
+                        result = ix[w, arch, slots, mode.upper()]
+                        value = result["status"]
+                        if value == "measured":
+                            value = f"{result[f'min_{metric}_ms'] / divisor:,.2f}"
+                        ax.text(
+                            j, i + dy, f"{mode.upper()}  {value}", ha="center",
+                            va="center", color=INK, fontsize=9,
+                            weight="bold" if result is r else "normal",
+                        )
+                else:
+                    ax.text(
+                        j, i, txt, ha="center", va="center",
+                        color="#859499" if txt == "—" else INK,
+                        fontsize=(14 if r else 10) if tpu else 9,
+                    )
             ax.set(xlim=(-0.5, len(cols) - 0.5), ylim=(len(roles) - 0.5, -0.5))
             ax.set_xticks(range(len(cols)), cols, fontsize=9)
             ax.set_yticks(
@@ -412,7 +422,8 @@ def figures(rows, out, full):
                 else [],
             )
             ax.set_title(
-                f"{w}   {p['isl']:,} in / {p['osl']:,} out  ·  {p['rate']:g}/s",
+                f"{w}   {p['isl']:,} in / {p['osl']:,} out  ·  {p['rate']:g}/s"
+                + ("" if tpu else f"\n{len(vals)} of {len(cells)} placements measured"),
                 fontsize=11.4,
                 pad=10,
                 loc="left",
@@ -432,13 +443,14 @@ def figures(rows, out, full):
         else:
             positions = (0.115, 0.073, 0.031)
             notes = (
-                "Rows show target prefill / draft decode / verify. Columns place draft prefill. G = A100. T = TPU v6e.",
-                "Darker cells rank faster within a workload. Each cell names the faster eligible mode for this metric. The two charts can select different frontier points.",
-                f"Gray = unmeasured or partial. Coral = token mismatch. † = other mode had a token mismatch. Values in {unit}.",
+                "Rows give target prefill / draft decode / target verify. Columns give draft prefill placement. G = A100. T = TPU v6e.",
+                f"Values in {unit}. Bold marks the faster measured mode. Darker cells rank faster within each workload.",
+                "A dash marks an unmeasured placement. Each metric has its own companion threshold for joint 90% attainment.",
             )
         for y, note in zip(positions, notes):
             fig.text(0.035, y, note, size=9.3, color=MUTED)
-        fig.savefig(out / f"measured-{metric}.png", dpi=160, facecolor="white")
+        prefix = "measured-full" if full else "measured"
+        fig.savefig(out / f"{prefix}-{metric}.png", dpi=160, facecolor="white")
         plt.close(fig)
 
 
