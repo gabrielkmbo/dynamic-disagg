@@ -122,6 +122,53 @@ class Replay(unittest.TestCase):
             samples = checked_samples([source])
             self.assertEqual([r["mode"] for r in samples], ["ar", "ar"])
 
+    def test_physical_trace_pins_one_decode_and_one_prefill_buffer(self):
+        import asyncio
+        import io
+        from physical_serving import trace
+
+        class Worker:
+            active = None
+
+            def admit(self, rid):
+                if self.active is not None:
+                    raise AssertionError("second live KV on chip")
+                self.active = rid
+
+            def start(self, rid, prompt, capacity):
+                self.admit(rid)
+                return 7
+
+            def evict(self, rid):
+                assert self.active == rid
+                self.active = None
+
+            def verify(self, rid, tokens, pos):
+                assert self.active == rid
+                return [7] * len(tokens)
+
+            def propose(self, rid, previous, pos, width, catchup):
+                assert self.active == rid
+                return [7] * width
+
+        class Fabric:
+            def handoff(self, source, dest, rid, isl, cap):
+                assert source.active == rid
+                dest.admit(rid)
+                return 20
+
+        refs = [dict(rid=i, seed=1234+i, workload="C", target_revision="toy",
+                     prompt_ids=[11, 12], token_ids=[7]*6) for i in range(6)]
+        for layout in ("direct", "split-draft"):
+            output = io.StringIO()
+            asyncio.run(trace(Fabric(), [Worker() for _ in range(4)], layout, "sd", "TTTT",
+                              refs, dict(rate=1e8,seed=1234), 8, output))
+            rows = [json.loads(line) for line in output.getvalue().splitlines()]
+            self.assertEqual([r["rid"] for r in rows], list(range(6)))
+            self.assertTrue(all(r["matches_reference"] for r in rows))
+            self.assertTrue(all(b["decode_start_ms"] >= a["last_ms"] for a,b in zip(rows,rows[1:])))
+            self.assertTrue(all(r["draft_kv_bytes"] == (0 if layout == "direct" else 20) for r in rows))
+
     def test_four_separate_slots_for_every_split_assignment(self):
         configs = [(s, m) for a, s, m in layouts() if a == "split-draft"]
         self.assertEqual(len(configs), 16)
