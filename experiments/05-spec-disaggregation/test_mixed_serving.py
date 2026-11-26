@@ -4,10 +4,15 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, ExitStack
 import io
+import gzip
+import hashlib
 import json
 import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Barrier
 import unittest
+from unittest.mock import patch
 
 from mixed_serving import (
     DRAFT,
@@ -25,6 +30,8 @@ from mixed_serving import (
     service,
 )
 from physical_serving import Stages, trace
+from rpc_results import score as score_rpc
+from spec_replay import arrival_trace
 
 
 class Worker:
@@ -136,6 +143,90 @@ def loopback(slots, layout="split-draft"):
 
 
 class Mixed(unittest.TestCase):
+    def test_rpc_report_requires_both_arms_to_match_greedy(self):
+        params = dict(seed=1234, rate=11.5, isl=2, osl=3, ttft=100, tpot=26)
+        due = arrival_trace(dict(params, n=10))
+        native = {("G", "C", i): ([7] * 3, TARGET) for i in range(10)}
+
+        def line(r):
+            return (json.dumps(r) + "\n").encode()
+
+        with (
+            TemporaryDirectory() as tmp,
+            patch("rpc_results.presets", return_value={"C": params}),
+            patch("rpc_results.load_native", return_value=native),
+        ):
+            path = Path(tmp) / "rows.jsonl.gz"
+            for wrong in (set(), {"coalesced"}, {"separate", "coalesced"}):
+                with gzip.open(path, "wb") as f:
+                    f.write(
+                        line(
+                            dict(
+                                record="sd-parent",
+                                workload="C",
+                                parent=dict(
+                                    layout="direct",
+                                    slots="GGTG",
+                                    source_sha256="parent",
+                                ),
+                            )
+                        )
+                    )
+                    for arm in ("separate", "coalesced"):
+                        raw = []
+                        for rid, t in enumerate(due):
+                            correct = rid != 0 or arm not in wrong
+                            raw.append(
+                                line(
+                                    dict(
+                                        workload="C",
+                                        mode="ssd",
+                                        architecture="direct",
+                                        slots="GGTG",
+                                        trace_n=10,
+                                        rid=rid,
+                                        seed=1234 + rid,
+                                        batch_size=1,
+                                        isl=2,
+                                        osl=3,
+                                        due_ms=t,
+                                        first_ms=t + 2,
+                                        last_ms=t + 6,
+                                        ttft_ms=2,
+                                        tpot_ms=2,
+                                        target_revision=TARGET,
+                                        token_ids=[7] * 3 if correct else [7, 7, 8],
+                                        matches_reference=correct,
+                                        drafter_rpc_policy=arm,
+                                        drafter_rpc_count=1,
+                                        drafter_rpc_by_method={"evict": 1},
+                                        forecasts=0,
+                                        hits=0,
+                                    )
+                                )
+                            )
+                        blob = b"".join(raw)
+                        f.write(
+                            line(
+                                dict(
+                                    record="source",
+                                    workload="C",
+                                    policy=arm,
+                                    allocation={"eligible": True},
+                                    source_sha256=hashlib.sha256(blob).hexdigest(),
+                                )
+                            )
+                        )
+                        f.write(blob)
+                for r in score_rpc(path, None):
+                    self.assertEqual(r["slo_passes"], 9 if wrong else 10)
+                    self.assertEqual(r["joint90_ttft_ms"], "" if wrong else 2)
+                    self.assertEqual(r["joint90_tpot_ms"], "" if wrong else 2)
+                    self.assertEqual(r["pair_passes"], "" if wrong else 10)
+                    self.assertEqual(
+                        r["status"], "token mismatch" if wrong else "measured exact"
+                    )
+
     def test_remote_drafter_resolves_before_next_sent_operation(self):
         for policy in ("separate", "coalesced"):
             with self.subTest(policy=policy), loopback("GTGT") as (fabric, workers, _):

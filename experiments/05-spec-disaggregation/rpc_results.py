@@ -65,9 +65,12 @@ def score(archive, reference):
         separate, coalesced = (traces[w, arm] for arm in ("separate", "coalesced"))
         if set(separate) != set(coalesced) or set(separate) != set(range(10)):
             raise ValueError(f"incomplete paired trace for {w}")
-        paired = sum(
-            separate[i]["token_ids"] == coalesced[i]["token_ids"] for i in separate
-        )
+        paired = {
+            i for i in separate if separate[i]["token_ids"] == coalesced[i]["token_ids"]
+        }
+        correct = {
+            i for i in paired if separate[i]["token_ids"] == native[slots[-1], w, i][0]
+        }
         for arm in ("separate", "coalesced"):
             rows = list(traces[w, arm].values())
             counts = Counter()
@@ -103,15 +106,16 @@ def score(archive, reference):
                     raise ValueError(f"inconsistent {w}/{arm}/{rid}")
                 counts.update(metrics)
             p = params[w]
-            m, _ = summarize(rows, p["ttft"], p["tpot"])
+            comparable = len(correct) == len(rows)
+            m = summarize(rows, p["ttft"], p["tpot"])[0] if comparable else {}
             yield dict(
                 workload=w,
                 layout=layout,
                 slots=slots,
                 policy=arm,
-                status="measured",
+                status="measured exact" if comparable else "token mismatch",
                 native_matches=sum(r["matches_reference"] for r in rows),
-                paired_matches=paired,
+                paired_matches=len(paired),
                 offers=len(rows),
                 role_rpcs=sum(counts.values()),
                 standalone_resolves=counts["resolve"],
@@ -122,10 +126,15 @@ def score(archive, reference):
                 hits=sum(r["hits"] for r in rows),
                 ttft_limit_ms=p["ttft"],
                 tpot_limit_ms=p["tpot"],
-                slo_passes=m["slo_passes"],
-                joint90_ttft_ms=round(m["joint90_ttft_ms"], 3),
-                joint90_tpot_ms=round(m["joint90_tpot_ms"], 3),
-                pair_passes=m["pair_passes"],
+                slo_passes=sum(
+                    r["rid"] in correct
+                    and r["ttft_ms"] <= p["ttft"]
+                    and r["tpot_ms"] <= p["tpot"]
+                    for r in rows
+                ),
+                joint90_ttft_ms=round(m["joint90_ttft_ms"], 3) if comparable else "",
+                joint90_tpot_ms=round(m["joint90_tpot_ms"], 3) if comparable else "",
+                pair_passes=m.get("pair_passes", ""),
                 parent_sd_sha256=parent["source_sha256"],
                 source_sha256=receipts[w, arm],
             )
