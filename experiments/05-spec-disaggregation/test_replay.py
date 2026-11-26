@@ -278,6 +278,30 @@ class Replay(unittest.TestCase):
             worker.request(7)
         self.assertIs(worker.admission(9), runner)
 
+    def test_paired_warmup_resets_the_target_for_each_verify_shape(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from physical_serving import warm
+
+        class Target:
+            cursor = None
+
+            def start(self, rid, prompt, cap):
+                assert self.cursor is None
+                self.cursor = len(prompt)
+                return 7
+
+            def verify(self, rid, tokens, pos):
+                assert self.cursor == pos and tokens[0] == 7
+                self.cursor += len(tokens)
+
+            def evict(self, rid):
+                self.cursor = None
+
+        targets = [Target(), Target()]
+        warm(SimpleNamespace(depth=4), [targets[0], Mock(), Mock(), targets[1]], "paired", [3, 4], 16)
+        self.assertTrue(all(t.cursor is None for t in targets))
+
     def test_gpu_wire_preserves_bf16_bits_and_cursor_on_cpu(self):
         from contextlib import nullcontext
         from unittest.mock import Mock
