@@ -158,7 +158,13 @@ On Jan C, both frame orders delivered the same output as greedy on each placemen
 
 Moving the SSD lookup to the peer CPU missed 115 of 205 lookup deadlines on GTGT and 107 of 197 on TGTG in both repetitions. The coordinator CPU met every lookup deadline. Each trial launched the same 27 forecasts. After reversing trial order, remote/local joint-90 TPOT was 170.36/170.38 ms on GTGT and 165.95/165.06 ms on TGTG. All 80 requests matched placement greedy. Run `python3 crossover_results.py` to verify the original request bytes, output tokens, frame checksums and trial order and regenerate both comparisons. [Raw traces, clocks and allocation receipts](link-crossover.zip)
 
-On direct GGTG with a remote neural drafter, combining forecast resolution with the next request removed 346 of 1,308 RPCs on B and 27 of 283 on C. B's joint-90 TTFT/TPOT changed from 45.14 s/83.57 ms to 35.90 s/77.78 ms. C moved from 9.89 s/101.16 ms to 9.00 s/101.36 ms. Both B/C arms matched verifier-native greedy on all ten requests and met Jan's fixed SLO on one. The controls use the exact SD parent selected among remote-drafter placements. [Scores and source checksums](coalesced-results.csv)
+All three workloads selected direct GGTG among exact SD parents with a remote neural drafter. Combining forecast resolution with the next drafter request removed one RPC per forecast. Every arm matched all ten frozen outputs and met Jan's fixed SLO on one request. Each arm ran once. [Scores and source checksums](coalesced-results.csv)
+
+| Workload | Drafter RPCs, separate → combined | Joint-90 TTFT (s) | Joint-90 TPOT (ms) |
+|---|---:|---:|---:|
+| A | 6,219 → 3,757 | 210.92 → 169.36 | 78.11 → 66.64 |
+| B | 1,308 → 962 | 45.14 → 35.90 | 83.57 → 77.78 |
+| C | 283 → 256 | 9.89 → 9.00 | 101.16 → 101.36 |
 
 ## Exact greedy decoding and four-chip placements
 
