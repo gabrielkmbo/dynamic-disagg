@@ -38,6 +38,13 @@ The four `*_linear_tflops` fields estimate useful projection work per measured s
 
 In the four-A100 A split-draft SSD trace, sampled kernel activity by slot averaged target prefill 0.4% · draft prefill 0.1% · draft decode 20.1% · verify 91.3%. The activity archive contains trace windows, per-slot samples and coverage. GPU activity is the sampled fraction of time a kernel ran. TPU duty cycle is time executing HLO programs. Both are distinct from model FLOP utilization. [Hardware samples and per-role means](measured-activity.zip) · [NVIDIA sensor definitions](https://docs.nvidia.com/deploy/nvidia-smi/index.html) · [Google TPU monitoring](https://docs.cloud.google.com/tpu/docs/tpu-monitoring-library)
 
+For workload C, the table below integrates sampled power on the two assigned A100 boards over the complete ten-request interval, including idle power. The v6e runtime exposed 12 metrics, with no board-power or energy reading. Total four-chip joules and tokens per joule remain unknown for these mixed runs.
+
+| Split placement | AR (GPU kJ) | SD (GPU kJ) | SSD (GPU kJ) |
+|---|---:|---:|---:|
+| GTGT | 9.67 | 12.55 | 11.97 |
+| TGTG | 10.78 | 11.85 | 11.33 |
+
 ### Matched AR, SD and SSD
 
 Both serving runners accept `--modes ar sd ssd --depth 4 --light-device cpu`. AR uses the same arrivals, target prefill, KV handoff and pinned verifier as SD and SSD. Each row records the full output and its equality to the verifier host’s frozen greedy reference. Running AR first also compares each later output to greedy decoding with the same prefill hardware, verifier hardware, workload, request ID, seed, revision and token lengths. Use `--placement-ar controls.jsonl` to require these matches in a later run. A remote prefill can change greedy tokens through numerical differences; the two parity fields expose that case.
@@ -47,6 +54,8 @@ Repeat `--modes ssd` at the same depth and offer with `--light-device gpu --ligh
 Use `light_predictor.py --check --device gpu --chip 0 --capacity 2048 --depth 4` (or `tpu`) to verify physical outcomes before timing. The original four-chip matrix uses its pinned synchronous CPU lookup; for a matched device comparison, rerun the CPU arm with explicit `--light-device cpu`.
 
 For SSD with the neural drafter and verifier on different hosts, run the same mixed placement with `--modes ssd --drafter-rpc separate` and `--modes ssd --drafter-rpc coalesced`. The second arm sends each forecast’s commit or rollback with the next proposal, forecast or eviction for that request. Each row counts the actual drafter role RPCs by method. KV handoffs and light predictor queries use separate operations.
+
+On C with a split drafter and four A100s, the CPU predictor reached **6.606 s TTFT / 34.10 ms TPOT** at joint 90%, versus **6.615 s / 33.99 ms** on the shared A100 prefill chip. Both launched 27 forecasts, all correct. With four v6e chips the same comparison was **7.454 s / 39.66 ms** on CPU and **7.461 s / 39.79 ms** on the shared TPU, with 28/28 correct forecasts in both arms. All 40 request outputs matched frozen greedy. Moving the lookup changed each latency by less than 0.4% in these single-trace comparisons. [Per-trial counters and matched controls](matched-baselines.csv)
 
 ### Full placement matrices
 

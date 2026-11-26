@@ -25,6 +25,8 @@ C,direct,TTTT,ar,0,off,,ablation,direct-TTTT-CB-ar-4-default-0.jsonl,10,508.6775
 C,direct,TTTT,sd,4,off,,matrix,physical matrix,10,508.67756545470723,26.0,234,902,396,0,0,,,,10,10,,1,6559.7128,59.6662,10,10,,1,6559.7128,59.6662
 C,direct,TTTT,ssd,4,legacy-cpu,,matrix,physical matrix,10,508.67756545470723,26.0,234,902,396,28,28,,,,10,10,,1,6205.5144,59.7847,10,10,,1,6205.5144,59.7847
 C,split-draft,GGGG,sd,4,off,,matrix,physical matrix,10,508.67756545470723,26.0,238,919,392,0,0,,,,10,10,,1,6886.0462,33.792,0,,,,,
+C,split-draft,GGGG,ssd,4,cpu,,ablation,split-draft-GGGG-C-ssd-4-cpu-0.jsonl,10,508.67756545470723,26.0,238,919,392,27,27,200,0,0,10,10,,1,6606.2051,34.0972,0,,,,,
+C,split-draft,GGGG,ssd,4,gpu,0,ablation,split-draft-GGGG-C-ssd-4-gpu-0.jsonl,10,508.67756545470723,26.0,238,919,392,27,27,167,9,24,10,10,,1,6614.7414,33.9867,0,,,,,
 C,split-draft,GGGG,ssd,4,legacy-cpu,,matrix,physical matrix,10,508.67756545470723,26.0,238,919,392,27,27,,,,10,10,,1,6600.9801,34.0079,0,,,,,
 C,split-draft,GTGT,ar,0,off,,ablation,split-draft-GTGT-C-ar-4-default-0.jsonl,10,508.67756545470723,26.0,630,0,0,0,0,,,,10,6,"4,5,6,8",0,,,10,10,,0,58135.3066,131.2456
 C,split-draft,GTGT,sd,4,off,,matrix,physical matrix,10,508.67756545470723,26.0,239,923,391,0,0,,,,10,6,"4,5,6,8",0,,,10,10,,0,73273.9791,180.3001
@@ -34,4 +36,6 @@ C,split-draft,TGTG,sd,4,off,,matrix,physical matrix,10,508.67756545470723,26.0,2
 C,split-draft,TGTG,ssd,4,legacy-cpu,,matrix,physical matrix,10,508.67756545470723,26.0,239,920,391,27,27,,,,10,8,"2,8",0,,,10,10,,0,61402.1672,165.4874
 C,split-draft,TTTT,ar,0,off,,ablation,split-draft-TTTT-CB-ar-4-default-0.jsonl,10,508.67756545470723,26.0,630,0,0,0,0,,,,10,10,,1,6172.722,29.8875,10,10,,1,6172.722,29.8875
 C,split-draft,TTTT,sd,4,off,,matrix,physical matrix,10,508.67756545470723,26.0,234,902,396,0,0,,,,10,10,,1,7767.0266,39.3711,10,10,,1,7767.0266,39.3711
+C,split-draft,TTTT,ssd,4,cpu,,ablation,split-draft-TTTT-C-ssd-4-cpu-0.jsonl,10,508.67756545470723,26.0,234,902,396,28,28,201,0,0,10,10,,1,7454.2329,39.6573,10,10,,1,7454.2329,39.6573
 C,split-draft,TTTT,ssd,4,legacy-cpu,,matrix,physical matrix,10,508.67756545470723,26.0,234,902,396,28,28,,,,10,10,,1,7421.5135,39.4035,10,10,,1,7421.5135,39.4035
+C,split-draft,TTTT,ssd,4,tpu,0,ablation,split-draft-TTTT-C-ssd-4-tpu-0.jsonl,10,508.67756545470723,26.0,234,902,396,28,28,183,8,10,10,10,,1,7461.2281,39.7854,10,10,,1,7461.2281,39.7854
