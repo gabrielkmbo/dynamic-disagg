@@ -293,13 +293,19 @@ def run(args):
     with args.measured.open() as f:
         observed = list(csv.DictReader(f))
     with args.baselines.open() as f:
-        extra = {
-            (r["workload"], r["architecture"], r["slots"], r["predictor"]): r
-            for r in csv.DictReader(f)
-            if r["predictor"] in ("cpu", "peer-cpu")
-            and r["mode"] == "ssd"
-            and r["depth"] == "4"
-        }
+        controls = defaultdict(list)
+        for r in csv.DictReader(f):
+            if r["depth"] == "4" and (
+                r["origin"] == "matrix" or r["predictor"] in ("cpu", "peer-cpu")
+            ):
+                key = (
+                    r["workload"],
+                    r["architecture"],
+                    r["slots"],
+                    r["mode"],
+                    r["predictor"],
+                )
+                controls[key].append(r)
     cases = []
     for r in observed:
         w, layout, slots, mode = (
@@ -310,9 +316,16 @@ def run(args):
         )
         if not args.light:
             times = drains[w, layout, slots, mode]
-            cases.append(
-                (r, None, round(max(times.values()), 3) if len(times) == 10 else "")
-            )
+            label = "legacy-cpu" if mode == "ssd" else "off"
+            for control in controls.get((w, layout, slots, mode, label), [None]):
+                cases.append(
+                    (
+                        r,
+                        None,
+                        round(max(times.values()), 3) if len(times) == 10 else "",
+                        control,
+                    )
+                )
         if mode != "ssd":
             continue
         for light in ("cpu", "peer-cpu"):
@@ -320,18 +333,18 @@ def run(args):
                 light == "peer-cpu" and len(set(slots)) == 1
             ):
                 continue
-            a = extra.get((w, layout, slots, light))
-            status = (
-                ("measured" if a["native_matches"] == "10" else "token mismatch")
-                if a
-                else "unmeasured"
-            )
-            case = dict(r, status=status)
-            for m in ("ttft", "tpot"):
-                case[f"joint90_{m}_ms"] = a[f"native_joint90_{m}_ms"] if a else ""
-            cases.append((case, light, ""))
+            for a in controls.get((w, layout, slots, mode, light), [None]):
+                status = (
+                    ("measured" if a["native_matches"] == "10" else "token mismatch")
+                    if a
+                    else "unmeasured"
+                )
+                case = dict(r, status=status)
+                for m in ("ttft", "tpot"):
+                    case[f"joint90_{m}_ms"] = a[f"native_joint90_{m}_ms"] if a else ""
+                cases.append((case, light, "", a))
     results = []
-    for r, light, drain in cases:
+    for r, light, drain, control in cases:
         w, layout, slots, mode = (
             r["workload"],
             r["architecture"],
@@ -358,6 +371,8 @@ def run(args):
                 predictor=light or ("legacy-cpu" if mode == "ssd" else "off"),
                 qualification=flag,
                 measured_status=r["status"],
+                measured_source=control["source"] if control else "",
+                placed_greedy_matches=control["placed_matches"] if control else "",
                 pred_slo_passes=model["slo_passes"],
                 predicted_trace_drain_s=round(model["trace_drain_s"], 3),
                 observed_trace_drain_s=drain,
@@ -374,6 +389,13 @@ def run(args):
                 row[metric + "_error_pct"] = (
                     round(100 * (pred / measured - 1), 2)
                     if actual_link and measured
+                    else ""
+                )
+                placed = control.get("placed_" + col) if control else None
+                row["placed_" + metric + "_ms"] = placed or ""
+                row["placed_" + metric + "_error_pct"] = (
+                    round(100 * (pred / float(placed) - 1), 2)
+                    if placed and actual_link
                     else ""
                 )
             results.append(row)
