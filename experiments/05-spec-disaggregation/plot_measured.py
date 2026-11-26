@@ -77,7 +77,11 @@ def placed_controls(path):
     by_chip = defaultdict(dict)
     arrivals = {w: arrival_trace(p)[:N] for w, p in CASES.items()}
     for _, r in records([path]):
-        if r.get("run_kind") == "physical-serving" and r.get("mode") == "ar":
+        if (
+            r.get("run_kind") == "physical-serving"
+            and r.get("mode") == "ar"
+            and r.get("architecture") in ("direct", "split-draft")
+        ):
             p, _, _, v = r["role_chip_ids"]
             w, rid = r["workload"], r["rid"]
             if not (

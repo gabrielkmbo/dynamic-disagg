@@ -55,7 +55,7 @@ def load_native(path):
 def score_runs(aux, matrix, reference):
     native = load_native(reference)
     params = presets()
-    placed = {}
+    placed, resident = {}, {}
     runs = defaultdict(list)
     for origin, path in (("ablation", aux), ("matrix", matrix)):
         for r in records([path]):
@@ -92,7 +92,7 @@ def score_runs(aux, matrix, reference):
             if r["matches_reference"] != r["native"]:
                 raise ValueError(f"incorrect native parity flag in {path}/{w}/{rid}")
             if mode == "ar":
-                placement_check(placed, r)
+                placement_check(resident if r["architecture"] == "paired" else placed, r)
             source = (
                 r.get("source_file", path.name)
                 if origin == "ablation"
@@ -116,7 +116,7 @@ def score_runs(aux, matrix, reference):
             raise ValueError(f"incomplete or repeated {key}")
         p = params[w]
         for r in rs:
-            matched = placement_check(placed, r)
+            matched = placement_check(resident if layout == "paired" else placed, r)
             r["placed"] = matched.get("matches_placement_ar")
         row = dict(
             workload=w,
