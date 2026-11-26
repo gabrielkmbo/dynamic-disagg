@@ -111,17 +111,19 @@ On C with a split drafter and four A100s, the CPU predictor reached **6.606 s TT
 
 ### Full placement matrices
 
-Each [TTFT](measured-full-ttft.png) and [TPOT](measured-full-tpot.png) matrix has 24 placements per workload. Each cell reports SD and SSD separately. 108 of 144 placement/workload/mode combinations have ten completed requests, and 56 matched the verifier’s independent greedy control on all ten. For a mismatching mode, the cell reports its exact-output count. Dashes mark unmeasured modes. Darker shading ranks the lowest eligible latency within each workload. Run `python3 plot_measured.py --full` to regenerate both matrices. [Results and parity by placement](measured-serving.csv)
+Each [TTFT](measured-full-ttft.png) and [TPOT](measured-full-tpot.png) matrix has 24 placements per workload. Each cell reports SD and SSD separately. 124 of 144 placement/workload/mode combinations have ten completed requests, and 64 matched the verifier’s independent greedy control on all ten. For a mismatching mode, the cell reports its exact-output count. Dashes mark unmeasured modes. Darker shading ranks the lowest eligible latency within each workload. Run `python3 plot_measured.py --full` to regenerate both matrices. [Results and parity by placement](measured-serving.csv)
 
 This table selects the frozen-exact mode and placement with the smallest worst normalized joint latency. Each listed pair covers at least nine of ten requests. TTFT is in seconds and TPOT in ms/token.
 
 | Workload | Tested placements | Best overall | Best mixed | Highest fixed-SLO count |
 |---|---:|---|---|---:|
-| A | 6/24 | GGGG together SSD · 125.75 / 45.17 | — | 1/10 |
+| A | 14/24 | GGGG together SSD · 125.75 / 45.17 | GGTG together SD · 215.40 / 76.71 | 1/10 |
 | B | 24/24 | GGGG together SSD · 27.13 / 48.26 | GGTG together SSD · 47.05 / 87.19 | 1/10 |
 | C | 24/24 | GGGG together SSD · 5.63 / 52.47 | GGTG together SSD · 9.86 / 101.04 | 1/10 |
 
-The [placement-greedy TTFT matrix](measured-placement-ttft.png) and [TPOT matrix](measured-placement-tpot.png) score against an independent autoregressive run on the same target-prefill and verifier chips. A dagger marks equality with placement AR and a divergence from the verifier’s standalone greedy output. 108 of 108 measured modes matched all ten placement-greedy streams. Against standalone greedy, the two crossed target directions (A100 prefill → v6e verify, then the reverse) matched A: 2/10 and 2/10 · B: 5/10 and 6/10 · C: 6/10 and 8/10. The same divergence also occurred with drafting disabled. Reproduce with `python3 plot_measured.py --placement-ar ablations.jsonl.gz`. [Scores and parity counts](measured-placement-serving.csv) · [Joint threshold pairs](measured-placement-frontiers.csv.gz)
+The [placement-greedy TTFT matrix](measured-placement-ttft.png) and [TPOT matrix](measured-placement-tpot.png) score against an independent autoregressive run on the same target-prefill and verifier chips. A dagger marks equality with placement AR and a divergence from the verifier’s standalone greedy output. 124 of 124 measured modes matched all ten placement-greedy streams. Against standalone greedy, the two crossed target directions (A100 prefill → v6e verify, then the reverse) matched A: 2/10 and 2/10 · B: 5/10 and 6/10 · C: 6/10 and 8/10. The same divergence also occurred with drafting disabled. Reproduce with `python3 plot_measured.py --placement-ar ablations.jsonl.gz`. [Scores and parity counts](measured-placement-serving.csv) · [Joint threshold pairs](measured-placement-frontiers.csv.gz)
+
+Across all eight whole-drafter mappings on A, the fastest mixed TTFT with ten frozen-exact outputs came from GGTG SD (215.40 s TTFT / 76.71 ms TPOT). SSD on that mapping reached 219.74 s / 81.51 ms. Under the placement-greedy control, TTGG SSD reached 141.32 s / 47.59 ms. It matched all ten placement-greedy streams and 2/10 standalone frozen streams. The latter mapping moves target prefill to v6e and keeps the drafter and verifier on A100.
 
 ### Mixed GPU/TPU serving
 
