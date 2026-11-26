@@ -73,7 +73,9 @@ def compare_homogeneous(rows, parity_field, variants=()):
         hw = r["slots"][-1] * len(r["slots"])
         ref = references.get(tuple(r[k] for k in group_fields) + (hw,))
         ratio = ""
-        if r["makespan_s"] and ref and (r["architecture"] != "paired" or r["slots"] == hw):
+        # Paired layouts put target replicas on the two outer slots.
+        one_verifier_type = r["architecture"] != "paired" or r["slots"][0] == r["slots"][-1]
+        if r["makespan_s"] and ref and one_verifier_type:
             ratio = r["completed_rps"] / ref["completed_rps"]
         r["homogeneous_ref_slots"] = hw if ratio != "" else ""
         r["rps_vs_homogeneous"] = ratio
