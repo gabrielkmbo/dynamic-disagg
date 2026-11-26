@@ -23,7 +23,7 @@ from matplotlib.patches import Rectangle
 
 from physical_serving import placement_check
 from plot_joint import CASES, COLS, HERE, INK, MUTED, ROLES
-from score import summarize, write_table
+from score import compare_homogeneous, observed_rates, summarize, write_table
 from spec_replay import DRAFT_KV, TARGET_KV, arrival_trace, linear_flops_per_token
 
 N = 10
@@ -192,9 +192,9 @@ def audit(rows, refs, placed=None):
             prefill_exact=ids == pref if pref is not None else None,
             disagreement=disagreement,
             first_difference=difference,
-            due=due,
+            due_ms=due,
             decode=decode,
-            last=last,
+            last_ms=last,
             first_to_decode_ms=decode - first,
             active_decode_ms_per_token=(last - decode) / (r["osl"] - 1),
             proposed=r["proposed"],
@@ -212,11 +212,11 @@ def audit(rows, refs, placed=None):
         for rid, r in sorted(group.items()):
             if r["decode"] < previous_last:
                 raise ValueError(f"Pinned decode lane overlaps {key}/{rid}")
-            previous_last = r["last"]
+            previous_last = r["last_ms"]
     return groups, sources
 
 
-def resource_cost(rs, workload):
+def resource_cost(rs, workload, makespan_s):
     """Useful dense work per measured second. The decode lane includes stalls and RPC."""
     fields = (
         "reserved_chip_s",
@@ -228,8 +228,8 @@ def resource_cost(rs, workload):
     )
     if len(rs) != N:
         return dict.fromkeys(fields, "")
-    wall = max(r["last"] for r in rs) - min(r["due"] for r in rs)
-    decode = sum(r["last"] - r["decode"] for r in rs)
+    wall = makespan_s * 1000
+    decode = sum(r["last_ms"] - r["decode"] for r in rs)
     if not 0 < decode <= wall:
         raise ValueError("Pinned decode lane exceeds the measured serving interval")
     p = CASES[workload]
@@ -312,6 +312,8 @@ def scores(groups, sources):
                 bounds = dict(
                     min_ttft_ms=lo_a, at_tpot_ms=at_b, min_tpot_ms=lo_b, at_ttft_ms=at_a
                 )
+            rates = observed_rates(rs if len(rs) == N else [], CASES[w]["osl"])
+            span = rates["makespan_s"]
             summary.append(
                 dict(
                     **label,
@@ -333,7 +335,10 @@ def scores(groups, sources):
                     ),
                     source_files=";".join(sorted(sources.get(key, set()))),
                     raw_slo_passes=raw_pass if rs else "",
-                    **resource_cost(rs, w),
+                    **rates,
+                    timing_slo_goodput_rps=raw_pass / span if span else "",
+                    exact_slo_goodput_rps=metrics["slo_passes"] / span if span and not unknown else "",
+                    **resource_cost(rs, w, span),
                     **{
                         "median_" + field: median(r[field] for r in rs) if rs else ""
                         for field in (
@@ -359,6 +364,7 @@ def scores(groups, sources):
                     **bounds,
                 )
             )
+    compare_homogeneous(summary, "token_matches")
     return summary, frontiers
 
 

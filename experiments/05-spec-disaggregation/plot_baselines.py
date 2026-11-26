@@ -16,7 +16,7 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator, NullLocator
 
 from ablation_results import load_native
-from score import HERE, presets, summarize, write_table
+from score import HERE, observed_rates, presets, summarize, write_table
 from spec_replay import arrival_trace
 from ssd import records
 
@@ -136,6 +136,7 @@ def score_native(archive, oracle, export_traces=None):
             fixed_ttft_ms=p["ttft"],
             fixed_tpot_ms=p["tpot"],
             native_source_sha256=rs[0]["source_sha256"],
+            **observed_rates(rs, p["osl"]),
         )
         for label, observations in (
             ("all", rs),
@@ -177,6 +178,11 @@ def candidates(native, matched):
                 exact_ttft_ms=r["exact_joint90_ttft_ms"],
                 exact_tpot_ms=r["exact_joint90_tpot_ms"],
                 decode_slots_per_gpu=r["decode_slots_per_gpu"],
+                makespan_s=r["makespan_s"],
+                completed_rps=r["completed_rps"],
+                output_tokens_per_s=r["output_tokens_per_s"],
+                timing_slo_goodput_rps=r["all_slo_passes"] / r["makespan_s"],
+                exact_slo_goodput_rps=r["exact_slo_passes"] / r["makespan_s"],
                 origin="native-pd-requests.jsonl.gz",
                 source_sha256=r["native_source_sha256"],
             )
@@ -212,10 +218,24 @@ def candidates(native, matched):
                 exact_ttft_ms=float(r["native_joint90_ttft_ms"]),
                 exact_tpot_ms=float(r["native_joint90_tpot_ms"]),
                 decode_slots_per_gpu=None,
+                makespan_s=float(r["makespan_s"]),
+                completed_rps=float(r["completed_rps"]),
+                output_tokens_per_s=float(r["output_tokens_per_s"]),
+                timing_slo_goodput_rps=float(r["timing_slo_goodput_rps"]),
+                exact_slo_goodput_rps=float(r["native_slo_goodput_rps"]),
                 origin="matched-baselines.csv",
                 source_sha256="",
             )
         )
+    native_gpu = {
+        (r["workload"], r["placement"]): r
+        for r in rows if r["hardware"] == "a100" and r["mode"] == MODES[0]
+    }
+    for row in rows:
+        row["rps_vs_same_64slot_placement"] = ""
+        if row["mode"] == MODES[1]:
+            base = native_gpu[row["workload"], row["placement"]]
+            row["rps_vs_same_64slot_placement"] = row["completed_rps"] / base["completed_rps"]
     return rows
 
 
@@ -445,6 +465,12 @@ def main():
         "decode_slots_per_gpu",
         "origin",
         "source_sha256",
+        "makespan_s",
+        "completed_rps",
+        "output_tokens_per_s",
+        "timing_slo_goodput_rps",
+        "exact_slo_goodput_rps",
+        "rps_vs_same_64slot_placement",
     )
     write_table(
         a.out / "measured-baselines.csv",

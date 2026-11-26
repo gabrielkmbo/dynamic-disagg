@@ -49,6 +49,39 @@ def write_table(path, rows):
             writer.writerows(rows)
 
 
+def observed_rates(rows, output_len):
+    """Count full request completions and emitted output tokens during the observed drain."""
+    if not rows:
+        return dict(makespan_s="", completed_rps="", output_tokens_per_s="")
+    span = (max(r["last_ms"] for r in rows) - min(r["due_ms"] for r in rows)) / 1000
+    if not math.isfinite(span) or span <= 0:
+        raise ValueError("invalid physical trace duration")
+    rate = len(rows) / span
+    return dict(makespan_s=span, completed_rps=rate, output_tokens_per_s=rate * output_len)
+
+
+def compare_homogeneous(rows, parity_field, variants=()):
+    """Match workload, layout, mode and variant on the verifier's homogeneous hardware."""
+    group_fields = ("workload", "architecture", "mode", *variants)
+    references = {}
+    for r in rows:
+        if r["makespan_s"] and len(set(r["slots"])) == 1:
+            key = tuple(r[k] for k in group_fields) + (r["slots"],)
+            # Several repetitions with this signature make a single reference ambiguous.
+            references[key] = None if key in references else r
+    for r in rows:
+        hw = r["slots"][-1] * len(r["slots"])
+        ref = references.get(tuple(r[k] for k in group_fields) + (hw,))
+        ratio = ""
+        if r["makespan_s"] and ref and (r["architecture"] != "paired" or r["slots"] == hw):
+            ratio = r["completed_rps"] / ref["completed_rps"]
+        r["homogeneous_ref_slots"] = hw if ratio != "" else ""
+        r["rps_vs_homogeneous"] = ratio
+        r["exact_rps_vs_homogeneous"] = (
+            ratio if ratio != "" and r[parity_field] == ref[parity_field] == r["offered"] else ""
+        )
+
+
 def summarize(rows, ttft_limit, tpot_limit):
     """One row per offered request, including empty timings on unfinished requests."""
     ids = {r["rid"] for r in rows}

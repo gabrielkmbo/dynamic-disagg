@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from physical_serving import placement_check
-from score import HERE, presets, summarize, write_table
+from score import HERE, compare_homogeneous, observed_rates, presets, summarize, write_table
 from spec_replay import DRAFT_KV, TARGET_KV, arrival_trace
 from ssd import records
 
@@ -110,6 +110,7 @@ def score_runs(aux, matrix, reference):
                 source,
             )
             runs[key].append(r)
+    summaries = []
     for key, rs in sorted(runs.items(), key=lambda item: str(item[0])):
         w, layout, slots, mode, depth, device, chip, origin, source = key
         if sorted(r["rid"] for r in rs) != list(range(10)):
@@ -129,6 +130,7 @@ def score_runs(aux, matrix, reference):
             origin=origin,
             source=source,
             offered=10,
+            **observed_rates(rs, p["osl"]),
             ttft_limit_ms=p["ttft"],
             tpot_limit_ms=p["tpot"],
             verification_rounds=sum(r["osl"] - 1 - r["accepted"] for r in rs),
@@ -137,6 +139,9 @@ def score_runs(aux, matrix, reference):
             forecasts=sum(r["forecasts"] for r in rs),
             hits=sum(r["hits"] for r in rs),
         )
+        timing_passes = sum(r["ttft_ms"] <= p["ttft"] and r["tpot_ms"] <= p["tpot"] for r in rs)
+        row["timing_slo_passes"] = timing_passes
+        row["timing_slo_goodput_rps"] = timing_passes / row["makespan_s"]
         for name in ("ready", "late", "busy"):
             row["lookups_" + name] = (
                 sum(r["light_lookup_status"][name] for r in rs)
@@ -159,9 +164,12 @@ def score_runs(aux, matrix, reference):
                 if r[name] is False
             )
             row[name + "_fixed_slo_passes"] = m["slo_passes"] if known == 10 else ""
+            row[name + "_slo_goodput_rps"] = m["slo_passes"] / row["makespan_s"] if known == len(rs) else ""
             for k in ("joint90_ttft_ms", "joint90_tpot_ms"):
                 row[name + "_" + k] = round(m[k], 4) if matches == 10 else ""
-        yield row
+        summaries.append(row)
+    compare_homogeneous(summaries, "native_matches", ("depth", "predictor", "shared_slot", "origin"))
+    yield from summaries
 
 
 def select_parents(matrix, reference, workload):
