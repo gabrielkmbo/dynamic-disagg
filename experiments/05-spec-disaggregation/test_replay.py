@@ -15,6 +15,36 @@ PARAMS = dict(osl=2, ttft=100.0, tpot=100.0)
 
 
 class Replay(unittest.TestCase):
+    def test_framed_cloud_fit_uses_direction_and_holds_out_workload_kv(self):
+        from matched_replay import Protocol
+
+        probes = [
+            dict(case=case, op=op, body_bytes=size, rtt_ms=[intercept + size * slope])
+            for op, intercept, slope in (("import", 9, 2), ("export", 1, 3))
+            for case, size in (("fit-small", 4), ("fit-large", 12))
+        ]
+        probes += [dict(case="A-target", op="import", body_bytes=20, rtt_ms=[999])]
+        link = Protocol(probes)
+        self.assertEqual(link.handoff("framed-ssh", "G", "T", 20), 49)
+        self.assertEqual(link.handoff("framed-ssh", "T", "G", 20), 61)
+        self.assertEqual(link.handoff("zero", "G", "T", 20), 0)
+
+    def test_remote_ssd_forecast_and_resolve_are_charged_on_misses(self):
+        from types import SimpleNamespace
+        from matched_replay import decode
+
+        protocol = SimpleNamespace(rpc=lambda link, op="propose":
+                                   {"propose": 5, "forecast": 7, "resolve": 3}[op])
+        corpus = SimpleNamespace(ngram={"C": 2.})
+        costs = [(4, 10), (4, 10)]
+        def elapsed(mode, hit):
+            sample = {"rounds": [[4, 1, 0, 0, 1, hit], [4, 2, 0, 0, 0, None]]}
+            return decode(corpus, protocol, "C", mode, "framed-ssh", True, sample, costs)
+        self.assertEqual(elapsed("sd", None), 38)
+        self.assertEqual(elapsed("ssd", None), 40)
+        self.assertEqual(elapsed("ssd", True), 35)
+        self.assertEqual(elapsed("ssd", False), 44)
+
     def test_joint_bounds_cover_the_same_requests(self):
         points = [(1, 1)] * 8 + [(100, 1), (1, 100)]
         rows = [dict(rid=i, ttft_ms=a, tpot_ms=b) for i, (a, b) in enumerate(points)]

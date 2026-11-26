@@ -228,7 +228,7 @@ class Corpus:
             and r["width"] == LOOKAHEAD
         }
 
-    def source(self, w, roles, mode, native_wall):
+    def source(self, w, roles, mode, native_wall, seed=None):
         tp, dp, d, v = roles
         if mode == "AR":
             return self.groups.get((w, v, v, "", "", "ar")), "exact-source"
@@ -240,6 +240,9 @@ class Corpus:
             for key, group in self.groups.items()
             if key[0] == w and key[1] == v and key[5] == source_mode and key[3]
         ]
+        if seed is not None:
+            found = [(key, [r for r in group if r["seed"] == seed]) for key, group in found]
+            found = [(key, group) for key, group in found if group]
         if not found:
             return None, ""
         key, group = min(
@@ -281,12 +284,9 @@ class Corpus:
             raise KeyError((w, chip, role))
         return min(choices)[-1]
 
-    def stages(self, w, p, slots, ids, link, mode, row):
+    def stage_costs(self, w, slots, ids, row):
         tp, dp, d, v = ids
         htp, hdp, hd, hv = (slots[i] for i in ids)
-
-        def name(i):
-            return slots[i] + "." + str(i)
 
         local = row["tp"] == row["v"] == row["d"] == row["dp"]
         target_pf = (
@@ -315,6 +315,15 @@ class Corpus:
             )
             durations.append((draft, verify))
             catch = width > 0 and emitted == width + 1
+        return target_pf, draft_pf, durations
+
+    def stages(self, w, p, slots, ids, link, mode, row):
+        _, _, d, v = ids
+        def name(i):
+            return slots[i] + "." + str(i)
+
+        target_pf, draft_pf, durations = self.stage_costs(w, slots, ids, row)
+        rounds = row["rounds"]
         total = 0.0
         for i, (width, _, _, _, calls, hit) in enumerate(rounds):
             draft, verify = durations[i]
