@@ -44,9 +44,17 @@ Four colocated A100s ran vLLM 0.30.0 and the frozen Flash2 engine with the same 
 | B | 156.89 / 14.29 | 128.69 / 14.31 | 10 / 4 | 10 / 4 |
 | C | 160.37 / 17.13 | 142.28 / 17.55 | 10 / 4 | 10 / 5 |
 
+The four A100s replayed the same prompts in vLLM with one active sequence per replica and retained the same 18 GiB of KV memory per A100. Ten of 30 output streams changed when the cap fell from 64 to one. All 11 previously frozen-exact streams stayed exact, and one additional C stream matched. Of the 18 streams that still differed from frozen greedy, nine were identical at both vLLM caps. Serving one sequence at a time increased waiting times and left most output discrepancies in place.
+
+| Workload | vLLM one active sequence TTFT / TPOT (ms) | Jan timing / exact passes | Frozen matches (1 / 64 sequences) | Identical across vLLM caps |
+|---|---:|---:|---:|---:|
+| A | 37,165.38 / 13.25 | 4 / 1 | 3 / 3 | 3/10 |
+| B | 7,739.65 / 13.31 | 4 / 3 | 4 / 4 | 9/10 |
+| C | 1,269.92 / 13.33 | 5 / 3 | 5 / 4 | 8/10 |
+
 The figure selects one jointly attainable TTFT/TPOT pair per mode and workload. Filled dots require nine frozen-matching outputs. Open dots show timing for nine requests in configurations with fewer than nine matches to frozen greedy. The one-slot A100 controls repeat the selected 64-slot placement. The results table contains all placements, the selected rows and both timing-only and token-qualified scores. [Scores and SLO counts](measured-baselines.csv) · [Per-request clocks, A100 token IDs and v6e output digests](native-pd-requests.jsonl.gz)
 
-From this directory, run `python3 plot_baselines.py --export-traces /tmp/jan-prefix` to rebuild the figure and write the three JSONL inputs with their original Poisson arrival offsets. Use one file with the [native A100 runner](../../scripts/run_experiment.py) or [v6e scheduler](../../backends/tpu/replay.py), ten requests and seed 1234. The native A100 runs use Flash2, one prompt per prefill, 2,048 sequence capacity and four NCCL P2P channels. To repeat the colocated vLLM comparison, run `python -m scripts.bench_vllm --trace /tmp/jan-prefix/A.jsonl --n-requests 10 --max-slots 64 --seed 1234 --out vllm-A.jsonl` from the repository root under vLLM 0.30.0. Substitute the B or C trace for its corresponding run. [vLLM reference runner](../../scripts/bench_vllm.py)
+From this directory, run `python3 plot_baselines.py --export-traces /tmp/jan-prefix` to rebuild the figure and write the three JSONL inputs with their original Poisson arrival offsets. Use one file with the [native A100 runner](../../scripts/run_experiment.py) or [v6e scheduler](../../backends/tpu/replay.py), ten requests and seed 1234. The native A100 runs use Flash2, one prompt per prefill, 2,048 sequence capacity and four NCCL P2P channels. To repeat the colocated vLLM comparison, run `python -m scripts.bench_vllm --trace /tmp/jan-prefix/A.jsonl --n-requests 10 --max-slots 64 --seed 1234 --out vllm-A.jsonl` from the repository root under vLLM 0.30.0. For the one-sequence control, use `--max-slots 1 --kv-cache-slots 64`. Substitute the B or C trace for its corresponding run. [vLLM reference runner](../../scripts/bench_vllm.py)
 
 ### Compute and reserved capacity
 
@@ -103,17 +111,17 @@ On C with a split drafter and four A100s, the CPU predictor reached **6.606 s TT
 
 ### Full placement matrices
 
-Each [TTFT](measured-full-ttft.png) and [TPOT](measured-full-tpot.png) matrix has 24 placements per workload. Each cell reports SD and SSD separately. 106 of 144 placement/workload/mode combinations have ten completed requests, and 56 matched the verifier’s independent greedy control on all ten. For a mismatching mode, the cell reports its exact-output count. Dashes mark unmeasured modes. Darker shading ranks the lowest eligible latency within each workload. Run `python3 plot_measured.py --full` to regenerate both matrices. [Results and parity by placement](measured-serving.csv)
+Each [TTFT](measured-full-ttft.png) and [TPOT](measured-full-tpot.png) matrix has 24 placements per workload. Each cell reports SD and SSD separately. 108 of 144 placement/workload/mode combinations have ten completed requests, and 56 matched the verifier’s independent greedy control on all ten. For a mismatching mode, the cell reports its exact-output count. Dashes mark unmeasured modes. Darker shading ranks the lowest eligible latency within each workload. Run `python3 plot_measured.py --full` to regenerate both matrices. [Results and parity by placement](measured-serving.csv)
 
 This table selects the frozen-exact mode and placement with the smallest worst normalized joint latency. Each listed pair covers at least nine of ten requests. TTFT is in seconds and TPOT in ms/token.
 
 | Workload | Tested placements | Best overall | Best mixed | Highest fixed-SLO count |
 |---|---:|---|---|---:|
-| A | 5/24 | GGGG together SSD · 125.75 / 45.17 | — | 1/10 |
+| A | 6/24 | GGGG together SSD · 125.75 / 45.17 | — | 1/10 |
 | B | 24/24 | GGGG together SSD · 27.13 / 48.26 | GGTG together SSD · 47.05 / 87.19 | 1/10 |
 | C | 24/24 | GGGG together SSD · 5.63 / 52.47 | GGTG together SSD · 9.86 / 101.04 | 1/10 |
 
-The [placement-greedy TTFT matrix](measured-placement-ttft.png) and [TPOT matrix](measured-placement-tpot.png) score against an independent autoregressive run on the same target-prefill and verifier chips. A dagger marks equality with placement AR and a divergence from the verifier’s standalone greedy output. 106 of 106 measured modes matched all ten placement-greedy streams. Against standalone greedy, the two crossed target directions (A100 prefill → v6e verify, then the reverse) matched B: 5/10 and 6/10 · C: 6/10 and 8/10. The same divergence also occurred with drafting disabled. Reproduce with `python3 plot_measured.py --placement-ar ablations.jsonl.gz`. [Scores and parity counts](measured-placement-serving.csv) · [Joint threshold pairs](measured-placement-frontiers.csv.gz)
+The [placement-greedy TTFT matrix](measured-placement-ttft.png) and [TPOT matrix](measured-placement-tpot.png) score against an independent autoregressive run on the same target-prefill and verifier chips. A dagger marks equality with placement AR and a divergence from the verifier’s standalone greedy output. 108 of 108 measured modes matched all ten placement-greedy streams. Against standalone greedy, the two crossed target directions (A100 prefill → v6e verify, then the reverse) matched A: 2/10 and 2/10 · B: 5/10 and 6/10 · C: 6/10 and 8/10. The same divergence also occurred with drafting disabled. Reproduce with `python3 plot_measured.py --placement-ar ablations.jsonl.gz`. [Scores and parity counts](measured-placement-serving.csv) · [Joint threshold pairs](measured-placement-frontiers.csv.gz)
 
 ### Mixed GPU/TPU serving
 

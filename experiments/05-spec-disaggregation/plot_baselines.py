@@ -22,6 +22,7 @@ from ssd import records
 
 MODES = ("Native P/D", "One-slot P/D", "Pinned AR", "SD", "SSD")
 VLLM = "vLLM"
+VLLM_SINGLE = "vLLM one slot"
 HARDWARE = ("a100", "v6e")
 COLORS = {"a100": "#235776", "v6e": "#9b4e35"}
 
@@ -79,11 +80,13 @@ def score_native(archive, oracle, export_traces=None):
             raise ValueError(f"Native parity flag or token digest changed: {hw}/{w}/{arm}/{rid}")
         engine = r.get("engine", "native")
         if engine not in ("native", "vllm") or (
-            engine == "vllm" and (hw, arm, r["decode_slots_per_gpu"]) != ("a100", "4-colocated", 64)
+            engine == "vllm" and (hw, arm) != ("a100", "4-colocated")
         ):
             raise ValueError(f"Unexpected production engine or placement: {engine}/{hw}/{arm}")
         groups[hw, w, arm, r["decode_slots_per_gpu"], engine].append(r)
     exported = set()
+    wide = {(w, r["rid"]): r for (hw, w, arm, cap, engine), rs in groups.items()
+            if engine == "vllm" and cap == 64 for r in rs}
     for (hw, w, arm, cap, engine), rs in sorted(groups.items()):
         if (
             sorted(r["rid"] for r in rs) != list(range(10))
@@ -113,6 +116,7 @@ def score_native(archive, oracle, export_traces=None):
                 or cfg["vllm_version"] != manifest["runtime_packages"]["vllm"]
                 or opts["revision"] != manifest["revision"]
                 or opts["max_num_seqs"] != cap
+                or opts["kv_cache_memory_bytes"] != 64 * 2048 * 4 * 36 * 8 * 128
                 or opts["max_model_len"] != 2048
                 or opts["tensor_parallel_size"] != 1
                 or any(r["engine_sha256"] != cfg["runner_sha256"] for r in rs)
@@ -148,6 +152,17 @@ def score_native(archive, oracle, export_traces=None):
                         or abs(times[-1] / 1000 - r["last_ms"]) > 0.001
                     ):
                         raise ValueError(f"vLLM replica, host clock or output mismatch index changed for {w}")
+                    if cap == 1:
+                        parent = wide[w, r["rid"]]
+                        index = next((i for i, (x, y) in enumerate(zip(r["token_ids"], parent["token_ids"]))
+                                      if x != y), None)
+                        if (
+                            r["vllm64_i32_sha256"] != parent["output_i32_sha256"]
+                            or r["vllm64_source_sha256"] != parent["source_sha256"]
+                            or r["matches_64slot_vllm"] != (index is None)
+                            or r["first_vllm64_mismatch"] != index
+                        ):
+                            raise ValueError(f"vLLM one-sequence comparison changed for {w}/{r['rid']}")
                     continue
                 batch = [widths[r["decode_rank"], t] for t in times[1:]]
                 if (
@@ -166,6 +181,8 @@ def score_native(archive, oracle, export_traces=None):
         row = dict(
             hardware=hw,
             engine=engine,
+            matches_vllm64=sum(r["matches_64slot_vllm"] for r in rs)
+            if engine == "vllm" and cap == 1 else None,
             workload=w,
             placement=arm,
             decode_slots_per_gpu=cap,
@@ -202,7 +219,7 @@ def candidates(native, matched):
         metric = "exact" if exact else "all"
         mode = MODES[1] if r["decode_slots_per_gpu"] == 1 else MODES[0]
         if r["engine"] == "vllm":
-            mode = VLLM
+            mode = VLLM_SINGLE if r["decode_slots_per_gpu"] == 1 else VLLM
         rows.append(
             dict(
                 workload=r["workload"],
@@ -211,6 +228,7 @@ def candidates(native, matched):
                 placement=r["placement"],
                 parity_qualified=exact,
                 matches=int(r["exact"]),
+                matches_64slot_vllm=r["matches_vllm64"],
                 fixed_passes=int(r["exact_slo_passes"]),
                 timing_slo_passes=int(r["all_slo_passes"]),
                 ttft_ms=float(r[metric + "_joint90_ttft_ms"]),
@@ -251,6 +269,7 @@ def candidates(native, matched):
                 placement=r["architecture"],
                 parity_qualified=True,
                 matches=int(r["native_matches"]),
+                matches_64slot_vllm=None,
                 fixed_passes=int(r["native_fixed_slo_passes"]),
                 timing_slo_passes=int(r["native_fixed_slo_passes"]),
                 ttft_ms=float(r["native_joint90_ttft_ms"]),
@@ -273,11 +292,15 @@ def candidates(native, matched):
         (r["workload"], r["placement"]): r
         for r in rows if r["hardware"] == "a100" and r["mode"] == MODES[0]
     }
+    vllm_gpu = {r["workload"]: r for r in rows if r["mode"] == VLLM}
     for row in rows:
         row["rps_vs_same_64slot_placement"] = ""
-        if row["mode"] in (MODES[1], VLLM):
+        row["rps_vs_64slot_vllm"] = ""
+        if row["mode"] in (MODES[1], VLLM, VLLM_SINGLE):
             base = native_gpu[row["workload"], row["placement"]]
             row["rps_vs_same_64slot_placement"] = row["completed_rps"] / base["completed_rps"]
+        if row["mode"] == VLLM_SINGLE:
+            row["rps_vs_64slot_vllm"] = row["completed_rps"] / vllm_gpu[row["workload"]]["completed_rps"]
     return rows
 
 
@@ -285,7 +308,7 @@ def select(rows):
     selected = []
     for w, p in presets().items():
         for hw in HARDWARE:
-            for mode in (*MODES, VLLM):
+            for mode in (*MODES, VLLM, VLLM_SINGLE):
                 group = [
                     r for r in rows if (r["workload"], r["hardware"], r["mode"]) == (w, hw, mode)
                 ]
@@ -319,11 +342,15 @@ def figure(rows, out, native_colocated=()):
     order = [(hw, mode) for mode in MODES for hw in HARDWARE if mode != MODES[1] or hw == "a100"]
     ys = [9, 8.2, 7.2, 5.8, 5, 3.6, 2.8, 1.4, 0.6]
     industry = any(r["mode"] == VLLM for r in rows)
+    single = any(r["mode"] == VLLM_SINGLE for r in rows)
     if industry:
         for r in native_colocated:
             lookup[r["workload"], "a100", "Frozen 4-coloc"] = r
         order = [("a100", VLLM), ("a100", "Frozen 4-coloc"), *order]
         ys = [11.2, 10.4, *ys]
+        if single:
+            order.insert(2, ("a100", VLLM_SINGLE))
+            ys = [12, *ys]
     fig = plt.figure(figsize=(17.6, 8.0 if industry else 7.1), facecolor="white")
     panels = fig.add_gridspec(1, 3, left=0.114, right=0.986, bottom=0.265, top=0.755, wspace=0.14)
     fig.text(
@@ -360,7 +387,7 @@ def figure(rows, out, native_colocated=()):
             )
         ):
             ax = fig.add_subplot(sub[col])
-            ax.set_ylim(0, 11.9 if industry else 9.7)
+            ax.set_ylim(0, max(ys) + 0.7)
             ax.set_yticks([])
             ax.set_title(label, fontsize=9.8, color="#45616a", pad=8)
             for side in ("left", "top", "right", "bottom"):
@@ -452,6 +479,7 @@ def figure(rows, out, native_colocated=()):
         "Of ten requests, SLO meets both Jan timing limits, both also matches frozen greedy, and exact matches greedy at any latency.",
         "Filled dots cover nine frozen-matching outputs. Open dots show timing only for a configuration with fewer than nine matches.",
         "Native P/D uses up to 64 A100 decode slots or batch-one queues on v6e. One-slot P/D repeats the selected A100 placement with one slot per decoder.",
+        "The first two rows compare four colocated 64-slot A100 replicas. vLLM one slot holds the same KV memory while admitting one sequence per replica." if single else
         "The first two rows compare four colocated 64-slot A100 replicas. Other modes select the best joint threshold relative to Jan’s limits." if industry else
         "Each mode selects the placement minimizing the worse of TTFT / Jan’s TTFT limit and TPOT / 26 ms. The CSV gives placement IDs and exact bounds.",
     )
@@ -477,8 +505,9 @@ def main():
     if sum(r["engine"] == "native" for r in native) != 27:
         raise ValueError("Expected 27 frozen native P/D configurations")
     industry = [r for r in native if r["engine"] == "vllm"]
-    if industry and {r["workload"] for r in industry} != set(presets()):
-        raise ValueError("Incomplete vLLM comparison across Jan workloads")
+    for cap in {r["decode_slots_per_gpu"] for r in industry}:
+        if {r["workload"] for r in industry if r["decode_slots_per_gpu"] == cap} != set(presets()):
+            raise ValueError(f"Incomplete {cap}-slot vLLM comparison across Jan workloads")
     all_rows = candidates(native, read(a.matched))
     rows = select(all_rows)
     if len(rows) != 27 + len(industry):
@@ -523,6 +552,8 @@ def main():
         "timing_slo_goodput_rps",
         "exact_slo_goodput_rps",
         "rps_vs_same_64slot_placement",
+        "matches_64slot_vllm",
+        "rps_vs_64slot_vllm",
     )
     write_table(
         a.out / "measured-baselines.csv",

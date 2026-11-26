@@ -137,11 +137,18 @@ def main():
     )
     parser.add_argument("--n-requests", type=int)
     parser.add_argument("--max-slots", type=int)
+    parser.add_argument(
+        "--kv-cache-slots", type=int,
+        help="Reserve KV memory for this many full-length sequences (defaults to --max-slots).",
+    )
     parser.add_argument("--seed", type=int)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     apply_workload(args)
     slots = load_max_slots(args)
+    cache_slots = slots if args.kv_cache_slots is None else args.kv_cache_slots
+    if cache_slots < 1:
+        parser.error("--kv-cache-slots must be positive")
     if slots < 1 or (args.n_requests is not None and args.n_requests < 1):
         parser.error("positive slot and request counts required")
     if args.rate is not None and (not math.isfinite(args.rate) or args.rate <= 0):
@@ -179,7 +186,7 @@ def main():
         dtype="bfloat16",
         max_model_len=capacity,
         max_num_seqs=slots,
-        kv_cache_memory_bytes=slots * capacity * bytes_per_token,
+        kv_cache_memory_bytes=cache_slots * capacity * bytes_per_token,
         enable_prefix_caching=False,
         enable_chunked_prefill=True,
         max_num_batched_tokens=2048,
@@ -194,6 +201,7 @@ def main():
         model_revision=constants.MODEL_REVISION,
         max_seq_len=capacity,
         max_slots=slots,
+        kv_cache_slots=cache_slots,
         arrivals="recorded" if recorded else "poisson",
         rate=args.rate,
         seed=args.seed,
