@@ -30,6 +30,8 @@ B,split-draft,TTTT,ssd,4,legacy-cpu,,matrix,physical matrix,10,443.2340113415808
 C,direct,GGGG,sd,4,off,,matrix,physical matrix,10,508.67756545470723,26.0,238,919,392,0,0,,,,10,10,,1,5921.4635,52.0689,0,,,,,
 C,direct,GGGG,ssd,4,legacy-cpu,,matrix,physical matrix,10,508.67756545470723,26.0,238,919,392,27,27,,,,10,10,,1,5625.0021,52.474,0,,,,,
 C,direct,GGGT,ar,0,off,,ablation,direct-GGGT-CBA-ar-4-default-0.jsonl,10,508.67756545470723,26.0,630,0,0,0,0,,,,10,6,"4,5,6,8",0,,,10,10,,0,50811.9969,249.606
+C,direct,GGTG,sd,4,off,,matrix,physical matrix,10,508.67756545470723,26.0,239,923,391,0,0,,,,10,10,,1,10236.1743,100.9212,0,,,,,
+C,direct,GGTG,ssd,4,legacy-cpu,,matrix,physical matrix,10,508.67756545470723,26.0,239,923,391,27,27,,,,10,10,,1,9864.3918,101.0447,0,,,,,
 C,direct,TTTG,ar,0,off,,ablation,direct-TTTG-CBA-ar-4-default-0.jsonl,10,508.67756545470723,26.0,630,0,0,0,0,,,,10,8,"2,8",0,,,10,10,,0,46567.3876,230.1197
 C,direct,TTTT,ar,0,off,,ablation,direct-TTTT-CB-ar-4-default-0.jsonl,10,508.67756545470723,26.0,630,0,0,0,0,,,,10,10,,1,5185.4585,45.3066,10,10,,1,5185.4585,45.3066
 C,direct,TTTT,sd,4,off,,matrix,physical matrix,10,508.67756545470723,26.0,234,902,396,0,0,,,,10,10,,1,6559.7128,59.6662,10,10,,1,6559.7128,59.6662

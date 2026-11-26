@@ -22,6 +22,17 @@ Both Gimlet articles study ordinary speculative decoding (SD). March moves the w
 
 The [four-chip measurements](measured-serving.csv) cover Jan's identical ten-arrival prefixes. For each configuration the results include correctness, fixed-SLO passes, and a TTFT/TPOT pair reached by the same nine requests. Compare the measured SD parent with SSD on the same role allocation. Compare loaded serving separately from paper interactivity, isolated service times and projected links.
 
+For workload C, moving the whole drafter from A100 to v6e gives a direct test of the March placement. Two A100 target-prefill workers and the A100 verifier stayed in place. Target KV remained on the GPU host. Only draft commands, token IDs and feedback crossed the private link. All 40 outputs matched A100 greedy. Each group met Jan's original SLO on one of ten requests.
+
+| C, target prefill and verification on A100 | SD TTFT / TPOT | SSD TTFT / TPOT |
+|---|---:|---:|
+| A100 drafter, measured | 5.92 s / 52.07 ms | 5.63 s / 52.47 ms |
+| v6e drafter, measured | 10.24 s / 100.92 ms | 9.86 s / 101.04 ms |
+| v6e drafter, replay with measured SSH link | 9.96 s / 98.98 ms | 9.60 s / 99.06 ms |
+| v6e drafter, simulated 100 Gb/s and 50 µs one-way startup | 5.88 s / 52.74 ms | 5.52 s / 52.82 ms |
+
+On the measured link, moving the drafter nearly doubled TPOT even though no model cache crossed between hosts. The replay using separately measured cloud RPCs predicted both latency bounds within 2.8%. The low-latency fabric row is a counterfactual. [Timed requests and token IDs](measured-requests.jsonl.gz) · [Replay](matched-replay.csv.gz)
+
 ### Communication cross-check
 
 A persistent GPU↔TPU SSH stream ran the serving frame encoder and checksum verifier, with synthetic contents at each workload's full BF16 KV size. Each direction and size had one warm-up and three timed exchanges. The 1 and 32 MiB transfers fit separate directional latency curves. The six workload sizes in each direction were held out. The largest absolute error on their median round-trip times was 2.8%. These timings include host framing, encryption and hashing. Accelerator export and admission are timed by the physical serving runner. [Samples](serving-link.jsonl) · [Probe](link_probe.py)
@@ -33,6 +44,8 @@ A persistent GPU↔TPU SSH stream ran the serving frame encoder and checksum ver
 | C | 279 MiB | 5.82 / 5.78 s | 217 MiB | 4.51 / 4.49 s |
 
 Median proposal, next-draft forecast and commit/rollback RPC times were 32.47, 32.42 and 32.41 ms. A cache crosses once per prompt when its prefill and consuming worker are remote. A remote neural drafter exchanges controls throughout generation. To repeat the probe, run `python3 link_probe.py --peer ssh -T -o Compression=no HOST python3 /path/to/link_probe.py --stdio` between the team VMs, with this experiment on both Python paths.
+
+Repeating the TCP loopback on each VM gave 11.23 µs and 8.56 µs for 16 bytes on A100 and v6e hosts. Sending C's 279 MiB target cache back to the same host took 95.30 ms and 74.63 ms, compared with 91.16 ms and 76.71 ms in the first run. Neither host exposed an RDMA verbs device on either pass. The 100 Gb/s RDMA-like curve therefore uses assumed link parameters. [Original loopback](links.csv) · [Repeated measurements and device inventory](serving-link.jsonl)
 
 Run `python3 matched_replay.py` to score independent compute profiles against the exact same ten arrivals, prompts, placements and four-chip scheduler. The [output](matched-replay.csv.gz) includes the weighted-by-SLO balanced joint-90 pair, fixed-SLO passes, and percentage error wherever a token-exact physical run exists. A conditional source borrows acceptance from the same seed on another role allocation. The model charges remote draft proposals, SSD forecast and resolution, source eviction, one target KV handoff, and a draft KV handoff on split deployments. The compute-only case removes all KV and control transport while preserving the queues and compute. The zero-wire, host TCP loopback and 100 Gb/s / 50 µs fabric cases replace only cross-host costs. Both team VMs expose no RDMA verbs device.
 
