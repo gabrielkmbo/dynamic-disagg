@@ -163,6 +163,54 @@ def score_runs(aux, matrix, reference):
         yield row
 
 
+def select_parents(matrix, reference, workload):
+    """Select endpoints of the native-exact SD frontier and a mixed four-chip comparison."""
+    groups = defaultdict(list)
+    native = load_native(reference)
+    p = presets()[workload]
+    for r in records([matrix]):
+        if r["workload"] == workload and r["mode"] == "sd":
+            groups[r["architecture"], r["slots"]].append(r)
+    if len(groups) != 24:
+        raise ValueError(f"{workload} has {len(groups)}/24 measured SD parents")
+    points = []
+    for (layout, slots), rows in groups.items():
+        if sorted(r["rid"] for r in rows) != list(range(10)):
+            raise ValueError(f"incomplete or duplicated {workload}/{layout}/{slots}")
+        if any(
+            (r["token_ids"], r["target_revision"])
+            != native[slots[3], workload, r["rid"]]
+            for r in rows
+        ):
+            continue
+        _, frontier = summarize(rows, p["ttft"], p["tpot"])
+        points.extend((a, b, layout, slots) for a, b in frontier)
+    if not points:
+        raise ValueError(f"no exact SD parents for {workload}")
+    parents = [
+        ("minimum TTFT", min(points)),
+        ("minimum TPOT", min(points, key=lambda q: (q[1], q[0], q[2:]))),
+    ]
+    mixed = [q for q in points if len(set(q[3])) == 2]
+    if mixed:
+        parents.append(
+            (
+                "mixed balanced",
+                min(mixed, key=lambda q: (max(q[0] / p["ttft"], q[1] / p["tpot"]), q)),
+            )
+        )
+    return [
+        dict(
+            selection=reason,
+            joint90_ttft_ms=a,
+            joint90_tpot_ms=b,
+            architecture=layout,
+            slots=slots,
+        )
+        for reason, (a, b, layout, slots) in parents
+    ]
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--pack", type=Path, nargs="+")
@@ -170,7 +218,19 @@ if __name__ == "__main__":
     ap.add_argument("--matrix", type=Path, default=HERE / "measured-requests.jsonl.gz")
     ap.add_argument("--reference", type=Path, default=HERE / "exact-native.jsonl.gz")
     ap.add_argument("--out", type=Path, default=HERE / "matched-baselines.csv")
+    ap.add_argument(
+        "--parents",
+        choices=tuple("ABC"),
+        help="show follow-up parents after all 24 ordinary SD placements finish",
+    )
     args = ap.parse_args()
+    if args.parents:
+        print(
+            json.dumps(
+                select_parents(args.matrix, args.reference, args.parents), indent=2
+            )
+        )
+        raise SystemExit
     if args.pack:
         pack(args.pack, args.aux)
     write_table(args.out, score_runs(args.aux, args.matrix, args.reference))
