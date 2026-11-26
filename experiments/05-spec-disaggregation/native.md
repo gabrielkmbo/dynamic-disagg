@@ -39,6 +39,10 @@ On four v6e chips, both the frozen sequential verifier and the parallel verifier
 
 The parallel variant scored all proposed positions in one model pass with singleton projections. Its TPOT was 1.84–1.90× the matched frozen verifier’s TPOT under load. All 100 complete outputs matched frozen greedy. The archive contains the per-request tokens and clocks, both 90% threshold frontiers and commands to reproduce them. [Loaded K5 serving archive](block-serving.zip)
 
+![Five-token verification speed at 90% joint attainment](block-speedup.png)
+
+Across the completed C placements and the two homogeneous B placements, all 680 executions matched native greedy. The frozen sequential verifier achieved lower TTFT and TPOT in all 24 paired SD and SSD comparisons. On C with an A100 target and a whole v6e drafter, SD moved from 10.09 s / 103.98 ms sequentially to 11.86 s / 148.84 ms with parallel verification. With draft prefill on A100 and draft decode on v6e, the same comparison was 46.62 s / 225.33 ms versus 48.65 s / 252.95 ms. The chart uses frozen latency divided by parallel latency; a value below one indicates a slowdown. The source archive includes an offline plotter and both latency frontiers. [All request IDs, clocks and token checks](block-serving.zip)
+
 **Frozen paper-size trials.** We used one repository-code prompt per shape and compared every depth against the same device’s greedy output. Each target and drafter shared one chip. Both A100 models used Flash2. All speculative outputs matched their paired greedy run, and every tested depth increased TPOT. A separate 4K A100 trial using the HF drafter took 71.59 and 93.62 ms/token at K=8 and 15. The current prompts first differ from the older archived code at input token 3299. [Full outputs, input manifests, per-round timings and scoring code](paper-controls.zip)
 
 | Device and input/output tokens | K | TPOT in K order (ms) | TTFT range (ms) |
