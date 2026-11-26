@@ -1,6 +1,19 @@
 # Speculating across verification rounds
 
-The ordinary draft model proposes a block. While the target checks it, an additional proposer guesses both parts of the verifier response, the accepted prefix length and the correction or bonus token. When that guess is ready, an independent draft worker prepares the next block on the predicted branch. The target remains authoritative. This experiment implements one branch of the cross-round idea in replay, using a trigram for prediction. The native hierarchical experiment in `native_sd.py` instead has an n-gram propose **within** each draft step, then the draft model checks its tokens. [Original SSD paper](https://arxiv.org/abs/2603.03251)
+The ordinary draft model proposes a block. While the target checks it, an additional proposer guesses both parts of the verifier response, the accepted prefix length and the correction or bonus token. When that guess is ready, an independent draft worker prepares the next block on the predicted branch. The target remains authoritative. The four-chip serving engine runs one speculative branch using a trigram predictor. A separate replay models that policy from measured stage and transport costs. The native hierarchical experiment in `native_sd.py` instead has an n-gram propose **within** each draft step, then the draft model checks its tokens. [Original SSD paper](https://arxiv.org/abs/2603.03251)
+
+## Where to put the extra proposer
+
+We ran the predictor on each CPU and accelerator of the same four-chip, whole-drafter placement. Two A100s ran target prefill, a third A100 verified, and a v6e ran neural drafting. The accelerator predictor reused one of those chips. Every row used the same ten arrivals and matched all ten full greedy outputs. Each met both of Jan’s original timing limits on one request. Latency pairs cover the same nine requests within each run.
+
+| Predictor location | B TTFT / TPOT | B correct / launched forecasts | C TTFT / TPOT | C correct / launched forecasts |
+|---|---:|---:|---:|---:|
+| Verifier host CPU | 47.20 s / 87.47 ms | 323 / 346 | 9.89 s / 101.33 ms | 27 / 27 |
+| A100 on verifier host | 45.24 s / 83.72 ms | 323 / 346 | 10.36 s / 106.66 ms | 27 / 27 |
+| Drafter host CPU | 49.20 s / 84.42 ms | 319 / 330 | 10.32 s / 101.22 ms | 27 / 27 |
+| v6e on drafter host | 51.27 s / 85.21 ms | 319 / 330 | 10.42 s / 101.09 ms | 27 / 27 |
+
+The verifier host CPU returned every lookup before the verifier finished. Across the VM link, the CPU and v6e both missed 291/895 lookup deadlines on B and 111/201 on C. A lookup can abstain even when it arrives in time. On C, all four arms still made the same 27 correct forecasts. An independent C experiment reversed the local/remote CPU run order for two layouts and found no repeatable remote-CPU latency advantage. [Per-request predictions and clocks](ablations.jsonl.gz) · [Matched scores](matched-baselines.csv) · [Counterbalanced trials](link-crossover.csv)
 
 ## What is measured
 
