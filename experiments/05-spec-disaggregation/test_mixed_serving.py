@@ -30,6 +30,7 @@ from mixed_serving import (
     service,
 )
 from physical_serving import Stages, trace
+from bulk_order import frame_order
 from rpc_results import score as score_rpc
 from spec_replay import arrival_trace
 
@@ -143,6 +144,62 @@ def loopback(slots, layout="split-draft"):
 
 
 class Mixed(unittest.TestCase):
+    def test_counterbalanced_real_frame_order_and_unchanged_payloads(self):
+        refs = [
+            dict(
+                rid=i,
+                seed=1234 + i,
+                prompt_ids=[7, 7],
+                token_ids=[7] * 13,
+                workload="C",
+                target_revision=TARGET,
+            )
+            for i in range(2)
+        ]
+        for slots in ("GTGT", "TGTG"):
+            with self.subTest(slots=slots), loopback(slots) as (fabric, _, _):
+                hashes = {}
+                for rep, order in enumerate(("export", "import", "import", "export")):
+                    out = io.StringIO()
+                    with frame_order(fabric, order, rep, len(refs)):
+                        asyncio.run(
+                            trace(
+                                fabric,
+                                fabric.roles,
+                                "split-draft",
+                                "sd",
+                                slots,
+                                refs,
+                                dict(rate=1e8, seed=1234),
+                                32,
+                                out,
+                            )
+                        )
+                    for r in map(json.loads, out.getvalue().splitlines()):
+                        ev = r["kv_order_evidence"]
+                        self.assertEqual(
+                            (r["kv_frame_order"], r["kv_repeat"], ev["first_frame"]),
+                            (order, rep, order),
+                        )
+                        self.assertTrue(r["matches_reference"])
+                        other = "import" if order == "export" else "export"
+                        self.assertLessEqual(
+                            ev[order]["frame_ms"], ev[other]["frame_ms"]
+                        )
+                        self.assertGreaterEqual(
+                            ev[order]["frame_ms"],
+                            max(ev[op]["ready_ms"] for op in (order, other)),
+                        )
+                        for op, unit in (("export", TARGET_KV), ("import", DRAFT_KV)):
+                            edge = ev[op]
+                            self.assertEqual(
+                                edge["bytes"], len(refs[0]["prompt_ids"]) * unit
+                            )
+                            key = (r["rid"], op)
+                            self.assertEqual(
+                                hashes.setdefault(key, edge["sha256"]), edge["sha256"]
+                            )
+
     def test_rpc_report_requires_both_arms_to_match_greedy(self):
         params = dict(seed=1234, rate=11.5, isl=2, osl=3, ttft=100, tpot=26)
         due = arrival_trace(dict(params, n=10))

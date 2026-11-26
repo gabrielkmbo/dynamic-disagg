@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 
+from bulk_order import frame_order
 from light_predictor import add_options, build, configure
 from physical_serving import (
     TPUWorker,
@@ -41,7 +42,7 @@ MAX_CAPACITY = max(CAPACITIES.values())
 MAX_BYTES = max(TARGET_KV, DRAFT_KV) * MAX_CAPACITY
 
 
-def send(out, header, data=b""):
+def send(out, header, data=b"", recorded=None):
     header = {
         **header,
         "size": len(data),
@@ -49,6 +50,8 @@ def send(out, header, data=b""):
     }
     h = json.dumps(header, separators=(",", ":")).encode()
     out.write(struct.pack("!I", len(h)))
+    if recorded is not None:
+        recorded(header)
     out.write(h)
     if data:
         out.write(data)
@@ -78,6 +81,7 @@ class Peer:
     """One receive thread routes out-of-order replies to per-call futures."""
 
     def __init__(self, src, out):
+        self.bulk = None
         self.out, self.lock = out, threading.Lock()
         self.pending, self.error, self.sequence = {}, None, itertools.count()
         self.reader = threading.Thread(target=self.read, args=(src,), daemon=True)
@@ -87,6 +91,8 @@ class Peer:
         try:
             while True:
                 msg, data = receive(src)
+                if self.bulk is not None:
+                    self.bulk.reply(msg)
                 with self.lock:
                     future = self.pending.pop(msg["id"])
                 if "error" in msg:
@@ -103,13 +109,14 @@ class Peer:
                 self.pending.clear()
 
     def call(self, op, *args, data=b""):
+        recorded = self.bulk.before(op, args) if self.bulk is not None else None
         with self.lock:
             if self.error:
                 raise self.error
             i = next(self.sequence)
             future = self.pending[i] = Future()
             try:
-                send(self.out, dict(id=i, op=op, args=args), data)
+                send(self.out, dict(id=i, op=op, args=args), data, recorded)
             except Exception:
                 self.pending.pop(i)
                 raise
@@ -444,6 +451,12 @@ def main():
     )
     ap.add_argument("--requests", type=int, default=10)
     ap.add_argument(
+        "--bulk-order",
+        nargs="+",
+        choices=("export", "import"),
+        help="replay each framed KV order on the same warmed opposite-flow split placement",
+    )
+    ap.add_argument(
         "--drafter-rpc",
         choices=("separate", "coalesced"),
         help="measure SSD drafter RPCs; coalesced applies resolve inside the next call",
@@ -468,6 +481,12 @@ def main():
     ):
         ap.error("specify a mixed four-chip placement and 1–10 requests")
     hw = "G" if args.hardware == "a100" else "T"
+    if args.bulk_order and (
+        args.layout != "split-draft"
+        or args.slots not in ("GTGT", "TGTG")
+        or "ar" in args.modes
+    ):
+        ap.error("--bulk-order requires opposite split KV flows and speculative decode")
     if args.layout == "paired" and (args.slots[0] != args.slots[3] or args.drafter_rpc):
         ap.error(
             "paired serving requires both target workers on the verifier host and the default RPC policy"
@@ -520,19 +539,21 @@ def main():
                         CAPACITIES[w],
                     )
                     for mode in args.modes:
-                        asyncio.run(
-                            trace(
-                                fabric,
-                                fabric.roles,
-                                args.layout,
-                                mode,
-                                args.slots,
-                                refs,
-                                CASES[w],
-                                CAPACITIES[w],
-                                results,
-                            )
-                        )
+                        for rep, order in enumerate(args.bulk_order or (None,)):
+                            with frame_order(fabric, order, rep, len(refs)):
+                                asyncio.run(
+                                    trace(
+                                        fabric,
+                                        fabric.roles,
+                                        args.layout,
+                                        mode,
+                                        args.slots,
+                                        refs,
+                                        CASES[w],
+                                        CAPACITIES[w],
+                                        results,
+                                    )
+                                )
         finally:
             peer.close()
 
