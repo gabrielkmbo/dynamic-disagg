@@ -433,6 +433,8 @@ async def trace(fabric, roles, layout, mode, slots, refs, params, cap, out):
     try:
         for future in asyncio.as_completed(pending):
             row = await future
+            if hasattr(fabric, "drafter_metrics"):
+                row.update(fabric.drafter_metrics(row["rid"]))
             if hasattr(fabric, "placement_controls"):
                 row.update(
                     placement_check(

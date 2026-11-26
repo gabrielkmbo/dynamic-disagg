@@ -44,6 +44,8 @@ Repeat `--modes ssd` at the same depth and offer with `--light-device gpu --ligh
 
 Use `light_predictor.py --check --device gpu --chip 0 --capacity 2048 --depth 4` (or `tpu`) to verify physical outcomes before timing. The original four-chip matrix uses its pinned synchronous CPU lookup; for a matched device comparison, rerun the CPU arm with explicit `--light-device cpu`.
 
+For SSD with the neural drafter and verifier on different hosts, run the same mixed placement with `--modes ssd --drafter-rpc separate` and `--modes ssd --drafter-rpc coalesced`. The second arm sends each forecast’s commit or rollback with the next proposal, forecast or eviction for that request. Each row counts the actual drafter role RPCs by method. KV handoffs and light predictor queries use separate operations.
+
 ### Full placement matrices
 
 Each [TTFT](measured-full-ttft.png) and [TPOT](measured-full-tpot.png) matrix has 24 placements per workload. Each cell reports SD and SSD separately. 28 of 144 placement/workload/mode combinations have ten completed requests, and 24 matched the verifier’s independent greedy control on all ten. For a mismatching mode, the cell reports its exact-output count. On C, each mode matched 6/10 with GPU target prefill and TPU verification (GTGT), and 8/10 in the reverse placement (TGTG). Dashes mark unmeasured modes. Darker shading ranks the lowest eligible latency within each workload. Run `python3 plot_measured.py --full` to regenerate both matrices. [Results and parity by placement](measured-serving.csv)

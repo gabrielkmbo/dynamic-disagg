@@ -7,6 +7,7 @@ Both invocations must specify the same --slots and --layout and their local mode
 
 import argparse
 import asyncio
+from collections import Counter, defaultdict
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from functools import partial
@@ -201,6 +202,17 @@ class Node:
         if op in METHODS:
             i, *rest = args
             return getattr(self.workers[i], op)(*rest), b""
+        if op == "resolve-and-call":
+            i, rid, hit, method, *rest = args
+            if (
+                i != 2
+                or type(hit) is not bool
+                or method not in ("propose", "forecast", "evict")
+            ):
+                raise ValueError("invalid coalesced drafter operation")
+            worker = self.workers[i]
+            worker.resolve(rid, hit)
+            return getattr(worker, method)(rid, *rest), b""
         if op not in ("copy", "export", "import"):
             raise ValueError(f"unknown role operation {op}")
         src, dst, rid, isl, cap, *meta = args
@@ -264,6 +276,50 @@ class RemoteRole:
         if name not in METHODS:
             raise AttributeError(name)
         return lambda *args: self.peer.call(name, self.i, *args)[0]
+
+
+class MeasuredDrafter(RemoteRole):
+    """Carry a completed forecast's decision on the next actual call for that request."""
+
+    def __init__(self, peer, policy):
+        super().__init__(peer, 2)
+        self.policy = policy
+        self.pending = {}
+        self.calls = defaultdict(Counter)
+
+    def __getattr__(self, name):
+        if name not in METHODS:
+            raise AttributeError(name)
+        return lambda rid, *args: self.invoke(name, rid, args)
+
+    def invoke(self, name, rid, args):
+        if rid < 0:  # Keep warmup identical in both arms.
+            return self.peer.call(name, self.i, rid, *args)[0]
+        if self.policy == "coalesced" and name == "resolve":
+            if rid in self.pending:
+                raise RuntimeError("unconsumed drafter decision")
+            self.pending[rid] = args[0]
+            return
+        label = name
+        if rid in self.pending:
+            hit = self.pending.pop(rid)
+            label, name, args = (
+                "resolve+" + name,
+                "resolve-and-call",
+                (hit, name, *args),
+            )
+        self.calls[rid][label] += 1
+        return self.peer.call(name, self.i, rid, *args)[0]
+
+    def metrics(self, rid):
+        if rid in self.pending:
+            raise RuntimeError("drafter decision outstanding after eviction")
+        calls = self.calls.pop(rid)
+        return dict(
+            drafter_rpc_policy=self.policy,
+            drafter_rpc_count=sum(calls.values()),
+            drafter_rpc_by_method=dict(calls),
+        )
 
 
 def handshake(node, src, out):
@@ -385,6 +441,11 @@ def main():
         default=Path(__file__).with_name("exact-native.jsonl.gz"),
     )
     ap.add_argument("--requests", type=int, default=10)
+    ap.add_argument(
+        "--drafter-rpc",
+        choices=("separate", "coalesced"),
+        help="measure SSD drafter RPCs; coalesced applies resolve inside the next call",
+    )
     ap.add_argument("--workloads", nargs="+", choices=list("ABC"), default=list("CBA"))
     ap.add_argument(
         "--modes", nargs="+", choices=["ar", "sd", "ssd"], default=["sd", "ssd"]
@@ -405,6 +466,8 @@ def main():
     ):
         ap.error("specify a mixed four-chip placement and 1–10 requests")
     hw = "G" if args.hardware == "a100" else "T"
+    if args.drafter_rpc and (args.slots[2] == args.slots[3] or args.modes != ["ssd"]):
+        ap.error("--drafter-rpc requires a remote neural drafter and --modes ssd")
     coordinator = hw == args.slots[-1]
     if coordinator and args.out is None:
         ap.error("the verifier host requires --out")
@@ -419,6 +482,10 @@ def main():
         peer = Peer(src, out)
         try:
             fabric = MixedFabric(node, peer, hello)
+            if args.drafter_rpc:
+                drafter = MeasuredDrafter(peer, args.drafter_rpc)
+                fabric.roles[2] = drafter
+                fabric.drafter_metrics = drafter.metrics
             print(json.dumps(fabric.run_metadata), file=sys.stderr, flush=True)
             controls = controls_for_hardware(args.references, args.hardware)
             fabric.placement_controls = load_placement_controls(args.placement_ar)

@@ -15,6 +15,7 @@ from mixed_serving import (
     DRAFT_KV,
     TARGET_KV,
     MixedFabric,
+    MeasuredDrafter,
     Node,
     Peer,
     handshake,
@@ -23,7 +24,7 @@ from mixed_serving import (
     send,
     service,
 )
-from physical_serving import trace
+from physical_serving import Stages, trace
 
 
 class Worker:
@@ -135,12 +136,97 @@ def loopback(slots, layout="split-draft"):
 
 
 class Mixed(unittest.TestCase):
+    def test_remote_drafter_resolves_before_next_sent_operation(self):
+        for policy in ("separate", "coalesced"):
+            with self.subTest(policy=policy), loopback("GTGT") as (fabric, workers, _):
+                rid, drafter = 4, MeasuredDrafter(fabric.peer, policy)
+                worker = workers[2]
+                worker.admission(rid)
+                events = []
+                checkpoint = []
+
+                def forecast(rid, *args):
+                    worker.request(rid)
+                    self.assertFalse(checkpoint)
+                    checkpoint.append("saved")
+                    events.append("forecast")
+                    return [9]
+
+                def resolve(rid, hit):
+                    worker.request(rid)
+                    self.assertEqual(checkpoint.pop(), "saved")
+                    events.append(("resolve", hit))
+
+                def propose(rid, *args):
+                    worker.request(rid)
+                    self.assertFalse(checkpoint)
+                    events.append("propose")
+                    return [7]
+
+                worker.forecast, worker.resolve, worker.propose = (
+                    forecast,
+                    resolve,
+                    propose,
+                )
+                self.assertEqual(drafter.forecast(rid), [9])
+                drafter.resolve(rid, False)
+
+                async def cancel_before_draft_starts():
+                    stages = Stages(fabric.roles, 1)
+                    done = asyncio.get_running_loop().create_future()
+                    done.set_result(None)
+                    result, _, _ = await stages.call(
+                        [2], drafter.forecast, rid, before=done
+                    )
+                    self.assertIsNone(result)
+
+                asyncio.run(cancel_before_draft_starts())
+                self.assertEqual(drafter.propose(rid), [7])
+                self.assertEqual(drafter.forecast(rid), [9])
+                drafter.resolve(rid, True)
+                self.assertEqual(drafter.forecast(rid), [9])
+                drafter.resolve(rid, False)
+                drafter.evict(rid)
+                self.assertIsNone(worker.owner)
+                self.assertFalse(checkpoint)
+                self.assertEqual(
+                    events,
+                    [
+                        "forecast",
+                        ("resolve", False),
+                        "propose",
+                        "forecast",
+                        ("resolve", True),
+                        "forecast",
+                        ("resolve", False),
+                    ],
+                )
+                metrics = drafter.metrics(rid)
+                self.assertEqual(
+                    metrics["drafter_rpc_count"], 8 if policy == "separate" else 5
+                )
+                if policy == "coalesced":
+                    self.assertEqual(
+                        metrics["drafter_rpc_by_method"],
+                        {
+                            "forecast": 2,
+                            "resolve+propose": 1,
+                            "resolve+forecast": 1,
+                            "resolve+evict": 1,
+                        },
+                    )
+
     def test_checked_reciprocal_transfers_and_device_local_copies(self):
         for slots in ("GTGT", "TGTG", "GTTG", "TGGT"):
             with (
                 self.subTest(slots=slots),
                 loopback(slots) as (fabric, workers, copies),
             ):
+                policy = {"GTGT": "coalesced", "TGTG": "separate"}.get(slots)
+                if policy:
+                    drafter = MeasuredDrafter(fabric.peer, policy)
+                    fabric.roles[2] = drafter
+                    fabric.drafter_metrics = drafter.metrics
                 refs = [
                     dict(
                         rid=i,
@@ -170,6 +256,19 @@ class Mixed(unittest.TestCase):
                 self.assertEqual(len(rows), 3)
                 for r in rows:
                     self.assertTrue(r["matches_reference"])
+                    if policy:
+                        self.assertEqual(r["drafter_rpc_policy"], policy)
+                        methods = r["drafter_rpc_by_method"]
+                        resolved = (
+                            methods.get("resolve", 0)
+                            if policy == "separate"
+                            else sum(
+                                n
+                                for method, n in methods.items()
+                                if method.startswith("resolve+")
+                            )
+                        )
+                        self.assertEqual(resolved, r["forecasts"])
                     self.assertEqual(
                         (r["target_kv_bytes"], r["draft_kv_bytes"]),
                         (2 * TARGET_KV, 2 * DRAFT_KV),
