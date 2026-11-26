@@ -21,6 +21,7 @@ FIELDS = (
 def score(archive, reference):
     params, native = presets(), load_native(reference)
     selections, receipts, traces = {}, {}, defaultdict(dict)
+    pending = set()
     digests = defaultdict(hashlib.sha256)
     with gzip.open(archive, "rb") as stream:
         for line in stream:
@@ -30,6 +31,12 @@ def score(archive, reference):
                 if w in selections:
                     raise ValueError(f"duplicate selection for {w}")
                 selections[w] = r["parent"]
+                if r.get("pending"):
+                    if r["parent"] is not None:
+                        raise ValueError(
+                            f"pending selection already has a parent for {w}"
+                        )
+                    pending.add(w)
             elif r.get("record") == "source":
                 key = w, r["policy"]
                 if key in receipts or not r["allocation"]["eligible"]:
@@ -57,7 +64,11 @@ def score(archive, reference):
     for w, parent in sorted(selections.items()):
         if parent is None:
             yield dict.fromkeys(FIELDS, "") | dict(
-                workload=w, status="no exact remote-drafter SD parent", offers=0
+                workload=w,
+                status=(
+                    "pending" if w in pending else "no exact remote-drafter SD parent"
+                ),
+                offers=0,
             )
             continue
         slots, layout = parent["slots"], parent["layout"]
