@@ -97,7 +97,7 @@ class Worker:
 
 
 @contextmanager
-def loopback(slots, layout="split-draft"):
+def loopback(slots, layout="split-draft", profile=False):
     local = slots[-1]
     other = "T" if local == "G" else "G"
     workers = [Worker(i, model_kind(layout, i), layout) for i in range(4)]
@@ -135,7 +135,7 @@ def loopback(slots, layout="split-draft"):
 
         server = pool.submit(run)
         hello = handshake(coordinator, cr, cw)
-        peer = Peer(cr, cw)
+        peer = Peer(cr, cw, profile)
         try:
             yield MixedFabric(coordinator, peer, hello), workers, copies
         finally:
@@ -144,6 +144,45 @@ def loopback(slots, layout="split-draft"):
 
 
 class Mixed(unittest.TestCase):
+    def test_paper_pd_uses_three_target_decode_lanes(self):
+        from paper_serving import LocalPaperFabric
+
+        layout = "pd-1p3d"
+        slots = "GGGG"
+        workers = {i: Worker(i, model_kind(layout, i), layout) for i in range(4)}
+        def copy_cache(src, dst, isl, cap):
+            dst.payload = src.payload
+            return len(src.payload)
+        fabric = LocalPaperFabric(Node("G", slots, layout, workers, copy_cache))
+        refs = [dict(rid=i, seed=1234, prompt_ids=[7, 7], token_ids=[7] * 8,
+                     workload="sample", target_revision=TARGET) for i in range(4)]
+        out = io.StringIO()
+        asyncio.run(trace(fabric, fabric.roles, layout, "ar", slots, refs, {}, 32, out,
+                          due_ms=[0.0] * len(refs)))
+        rows = sorted(map(json.loads, out.getvalue().splitlines()), key=lambda r: r["rid"])
+        self.assertEqual([r["role_chip_ids"][-1] for r in rows], [1, 2, 3, 1])
+        self.assertTrue(all(r["matches_reference"] for r in rows))
+
+    def test_profile_measures_the_first_verified_release_and_remote_draft(self):
+        ref = dict(rid=0, seed=1234, prompt_ids=[7, 7], token_ids=[7] * 8,
+                   workload="sample", target_revision=TARGET)
+        with loopback("GGTG", layout="direct", profile=True) as (fabric, _, _):
+            fabric.profile_rounds = True
+            out = io.StringIO()
+            asyncio.run(trace(fabric, fabric.roles, "direct", "sd", "GGTG", [ref],
+                              {}, 32, out, due_ms=[0.0]))
+            result = json.loads(out.getvalue())
+        decisions = [e for e in result["stage_events"] if e["op"] == "verify"]
+        self.assertEqual([len(e["inputs"]) for e in decisions], [5, 2])
+        self.assertEqual([7] + [t for e in decisions for t in e["emitted"]], result["token_ids"])
+        self.assertEqual(result["first_verified_ms"], decisions[0]["end_ms"])
+        self.assertEqual(result["output_count_at_first_verify"], 6)
+        self.assertGreaterEqual(result["first_verified_ms"], result["first_ms"])
+        self.assertGreaterEqual(result["target_prefill_queue_ms"], 0)
+        calls = [c for c in result["remote_calls"] if c["op"] == "propose"]
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(all(c["elapsed_ms"] >= c["worker_ms"] > 0 for c in calls))
+
     def test_counterbalanced_real_frame_order_and_unchanged_payloads(self):
         refs = [
             dict(

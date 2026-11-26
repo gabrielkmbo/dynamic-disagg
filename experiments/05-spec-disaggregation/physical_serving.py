@@ -9,7 +9,7 @@ from collections import defaultdict
 from math import prod
 from contextlib import AsyncExitStack
 from pathlib import Path
-from time import perf_counter
+from time import perf_counter, perf_counter_ns, time_ns
 
 from light_predictor import PredictionGate, add_options, configure
 from native_cross import timed
@@ -202,14 +202,33 @@ async def serve_one(fabric, stages, layout, mode, reference, due, origin, capaci
     if layout == "paired":
         verifier, draft_chip = (0, 1) if rid % 2 == 0 else (3, 2)
         p, dp = verifier, draft_chip
+    elif layout == "pd-1p3d":
+        if mode != "ar":
+            raise ValueError("all three decode chips hold target weights in 1P/3D")
+        p, dp, verifier = 0, None, 1 + rid % 3
     else:
         p = rid % 2 if layout == "direct" else 0
         dp = 2 if layout == "direct" else 1
     roles = stages.roles
     turn = stages.turns[rid]
+    events = [] if getattr(fabric, "profile_rounds", False) else None
 
     async def stage(i, op, *args, before=None):
-        return await stages.call([i], getattr(roles[i], op), rid, *args, before=before)
+        if events is not None:
+            queued_at = perf_counter()
+        result = await stages.call([i], getattr(roles[i], op), rid, *args, before=before)
+        if events is not None:
+            value, elapsed, end = result
+            event = dict(
+                slot=i, op=op, submitted_ms=(queued_at - origin) * 1000,
+                end_ms=(end - origin) * 1000, service_ms=elapsed,
+            )
+            if op == "verify":
+                event.update(start_pos=args[1], inputs=args[0], emitted=value)
+            if before is not None and value is None and elapsed == 0:
+                event["skipped"] = True
+            events.append(event)
+        return result
 
     async def transfer(src, dst):
         route = fabric.bulk_route(src, dst) if hasattr(fabric, "bulk_route") else None
@@ -321,6 +340,19 @@ async def serve_one(fabric, stages, layout, mode, reference, due, origin, capaci
         )
         if stages.light is not None:
             attributes.update(fabric.light_metadata, light_lookup_status=lookup_status)
+    if events is not None:
+        attributes["stage_events"] = events
+        start_event = next(e for e in events if e["op"] == "start" and e["slot"] == p)
+        attributes["target_prefill_queue_ms"] = start_event["end_ms"] - start_event["service_ms"] - due
+        first_round = next((e for e in events if e["op"] == "verify"), None)
+        if first_round and mode != "ar":
+            attributes["first_verified_ms"] = first_round["end_ms"]
+            attributes["output_count_at_first_verify"] = 1 + len(first_round["emitted"])
+        if hasattr(fabric, "peer") and fabric.peer.timings is not None:
+            calls = fabric.peer.timings.pop(rid, [])
+            for call in calls:
+                call["start_ms"] = (call.pop("started_ns") / 1e9 - origin) * 1000
+            attributes["remote_calls"] = calls
     return dict(
         **attributes,
         run_kind="physical-serving",
@@ -331,11 +363,10 @@ async def serve_one(fabric, stages, layout, mode, reference, due, origin, capaci
         seed=reference["seed"],
         isl=isl,
         osl=osl,
-        scheduler=(
-            "round-robin-two-target-draft-pairs"
-            if layout == "paired"
-            else "fcfs-pinned-batch1-one-prefill-buffer"
-        ),
+        scheduler={
+            "paired": "round-robin-two-target-draft-pairs",
+            "pd-1p3d": "one-target-prefill-three-pinned-decode",
+        }.get(layout, "fcfs-pinned-batch1-one-prefill-buffer"),
         role_chip_ids=[p, None, None, verifier]
         if mode == "ar"
         else [p, dp, draft_chip, verifier],
@@ -417,6 +448,14 @@ def warm(fabric, roles, layout, prompt, cap):
     rid, isl = -1, len(prompt)
     depth = getattr(fabric, "depth", 4)
     p0, p1, d, v = roles
+    if layout == "pd-1p3d":
+        first = p0.start(rid, prompt, cap)
+        for verifier in roles[1:]:
+            fabric.handoff(p0, verifier, rid, isl, cap)
+            verifier.verify(rid, [first], isl)
+            verifier.evict(rid)
+        p0.evict(rid)
+        return
     if layout == "paired":
         for target, drafter in ((p0, p1), (v, d)):
             for n in range(1, 2 if getattr(fabric, "ar_only", False) else depth + 2):
@@ -450,12 +489,18 @@ def warm(fabric, roles, layout, prompt, cap):
         role.evict(rid)
 
 
-async def trace(fabric, roles, layout, mode, slots, refs, params, cap, out):
-    stages = Stages(roles, len(refs), lanes=2 if layout == "paired" else 1)
+async def trace(fabric, roles, layout, mode, slots, refs, params, cap, out, *, due_ms=None):
+    stages = Stages(roles, len(refs), lanes={"paired": 2, "pd-1p3d": 3}.get(layout, 1))
     lookup = getattr(fabric, "light", None)
     stages.light = PredictionGate(lookup) if lookup and mode == "ssd" else None
-    origin = perf_counter()
-    due = arrival_trace(dict(params, n=len(refs)))
+    trace_clock = {}
+    if getattr(fabric, "profile_rounds", False):
+        before, utc, after = perf_counter_ns(), time_ns(), perf_counter_ns()
+        origin = ((before + after) / 2) / 1e9
+        trace_clock = dict(trace_origin_utc_ns=utc, clock_bracket_ns=after - before)
+    else:
+        origin = perf_counter()
+    due = arrival_trace(dict(params, n=len(refs))) if due_ms is None else due_ms
     pending = [
         asyncio.create_task(serve_one(fabric, stages, layout, mode, r, at, origin, cap))
         for r, at in zip(refs, due, strict=True)
@@ -479,6 +524,7 @@ async def trace(fabric, roles, layout, mode, slots, refs, params, cap, out):
                 json.dumps(
                     {
                         **getattr(fabric, "run_metadata", {}),
+                        **trace_clock,
                         "slots": slots,
                         "trace_n": len(refs),
                         **row,
