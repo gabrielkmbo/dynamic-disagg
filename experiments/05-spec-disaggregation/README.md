@@ -8,7 +8,7 @@ This experiment starts from the frozen engines, Jan’s committed A/B/C workload
 
 We replay the first ten Poisson arrivals of Jan’s committed A, B and C traces (seed 1234) with ordinary speculative decoding (SD) and next-round speculative decoding (SSD). In the together layout, two target-prefill replicas alternate requests and the draft chip handles both prefill and decode. The split layout gives target prefill, draft prefill, draft decode and verification one chip each.
 
-All 240 homogeneous executions (30 distinct prompts, 148,480 generated tokens) matched the frozen greedy output for their verifier hardware. Every run met both fixed SLOs on one of ten requests. A single pinned decode lane queues requests at these arrival rates.
+All 240 homogeneous executions (30 distinct prompts, 148,480 generated tokens) matched the frozen greedy output for their verifier hardware. Every run met both fixed SLOs on one of ten requests. A single pinned decode lane queues requests at these arrival rates. With ten arrivals, one request changes measured attainment by ten percentage points.
 
 With SSD and a dedicated draft-prefill chip, the following TTFT/TPOT pairs cover the same nine requests. Each pair minimizes the larger latency relative to Jan’s two limits. TTFT is in seconds and TPOT in ms/token.
 
