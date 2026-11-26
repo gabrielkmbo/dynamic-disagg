@@ -20,12 +20,12 @@ March,corsair-sd vs gpu-sd,20,speedup_at_or_above_50k_tps_per_kw,6.75584,,ratio 
 November,draft-5ms,9,peak_depth,9.00000,9,Figure 2
 November,draft-1ms,15,peak_depth,15.00000,15,Figure 2
 November,gpu,8,peak_depth,8.00000,8,Figure 5/10
-November,gpu,8,peak_interactivity_tps,60.77873,61,Figure 5/10 approximate
+November,gpu,8,peak_interactivity_tps,60.77845,61,Figure 5/10 approximate
 November,accelerator,15,peak_depth,15.00000,15,Figure 5/10
-November,accelerator,15,peak_interactivity_tps,136.53333,137,Figure 5/10 approximate
+November,accelerator,15,peak_interactivity_tps,136.51663,137,Figure 5/10 approximate
 November,split,15,peak_depth,15.00000,15,Figure 5/10
-November,split,15,peak_interactivity_tps,136.53333,137,Figure 5/10 approximate
-November,accelerator vs gpu,,peak_interactivity_speedup,2.24640,2.25,Figure 5
+November,split,15,peak_interactivity_tps,136.51663,137,Figure 5/10 approximate
+November,accelerator vs gpu,,peak_interactivity_speedup,2.24614,2.25,Figure 5
 November,gpu,10,draft_energy_share_pct,5.75816,5.8,Figures 7/8
 November,accelerator,10,draft_energy_share_pct,22.42897,22.4,Figures 7/8
 November,accelerator-slow-prefill,15,ttft_ms,212.50000,212.5,Figure 11

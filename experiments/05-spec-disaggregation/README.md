@@ -162,7 +162,7 @@ The 76m35s project recording assigns workload characterization at 10:51–20:43,
 
 ## Gimlet and Qwen results
 
-The [paper reproduction](gimlet.md) recovers Gimlet’s modeled November peak of **60.78 → 136.53 output tokens/s/request** when an accelerator takes over drafting. The optimal depth moved from 8 to 15 tokens. For March, the published latency points yield improvements of 5.02× for GPU speculation and a further 2.61× for Corsair drafting. The public March data support recomputing those ratios. Hardware-level inputs for an independent absolute reconstruction are proprietary. [March study](https://gimletlabs.ai/blog/low-latency-spec-decode-corsair) · [November study](https://gimletlabs.ai/blog/draft-model-disaggregation)
+The [paper reproduction](gimlet.md) recovers Gimlet’s modeled November peak of **60.78 → 136.52 output tokens/s/request** when an accelerator takes over drafting. The optimal depth moved from 8 to 15 tokens. For March, the published latency points yield improvements of 5.02× for GPU speculation and a further 2.61× for Corsair drafting. The public March data support recomputing those ratios. Hardware-level inputs for an independent absolute reconstruction are proprietary. [March study](https://gimletlabs.ai/blog/low-latency-spec-decode-corsair) · [November study](https://gimletlabs.ai/blog/draft-model-disaggregation)
 
 In the historical implementation, v6e natural block verification lowered isolated latency at some depths, but only 7/10 B and 8/10 C requests produced the same full output as the greedy reference. On two full A prompts, a stricter K=4 verifier recovered every token while increasing TPOT to 18.61–18.90 ms from 15.37–15.71 ms. The frozen engine stays the correctness reference.
 

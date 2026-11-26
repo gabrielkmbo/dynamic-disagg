@@ -19,14 +19,16 @@ def november(depth, placement, scenario="baseline", draft_ms=None):
     draft_mj = 150 if accelerated else 30
 
     accepted = -10 * math.expm1(-0.095 * depth)  # reconstructed from Figure 13
-    rounds = math.ceil(OUTPUT / (1 + accepted))
+    first_batch = 1 + accepted
+    rounds = math.ceil(OUTPUT / first_batch)
     verify_ms = max(40, 2.5 * (depth + 1))
     round_ms = depth * draft_ms + verify_ms
     draft_energy = rounds * depth * draft_mj
     energy_mj = 250_000 + prefill_mj + draft_energy + rounds * (720 + 40 * (depth + 1))
     return {
         "ttft_ms": max(150, prefill_ms + depth * draft_ms) + verify_ms,
-        "interactivity_tps": OUTPUT * 1000 / (rounds * round_ms),
+        # TTFT includes the first verified batch. Interactivity starts at its release.
+        "interactivity_tps": (OUTPUT - first_batch) * 1000 / ((rounds - 1) * round_ms),
         "throughput_tps_per_kw": OUTPUT * 1_000_000 / energy_mj,
         "draft_energy_share_pct": 100 * draft_energy / energy_mj,
     }
