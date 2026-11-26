@@ -24,6 +24,8 @@ Gimlet’s verifier scores K draft tokens and a bonus position in one target for
 
 **Warmed v6e C.** Prewarming widths 1–6 took request 7 from 72.24 to 13.26 ms/token at K=5, versus 15.25 for AR. Across Jan’s first ten prompts, all ten width-one runs matched frozen greedy, and **eight of ten K=5 runs matched all 64 tokens**. Requests 4 and 5 diverged at output indices 37 and 1. For the eight exact prompts, median AR/K=5 TTFT was 66.55/66.55 ms and TPOT was 15.28/11.64 ms. The two divergent prompts had median TTFT 66.53/66.52 ms and TPOT 15.31/10.64 ms. At 80% full-sequence parity, K=5 missed the gate for a loaded C comparison.
 
+**TPU block implementation.** Mapping one-query attention with `lax.map` produced an incorrect second token on all three request-7 pilots. For C it predicted 90,689 instead of 151,645. A block-causality check traced the difference to layer 0 and ruled out the KV write method, the choice of future candidates and buffer donation for that case. Batched queries and statically unrolled attention both recovered the expected second token. With grouped projections they still diverged later on A and B. Statically unrolled attention with single-row QKV, feed-forward and vocabulary projections matched **all 18,560 frozen output tokens** on the first ten Jan prompts for each workload at K=5. Median isolated TPOT was 21.23, 18.76 and 34.53 ms on A, B and C, respectively, with target and draft on separate v6e chips. [Kernel variants, layer diagnostics and complete outputs](paper-controls.zip)
+
 **Frozen paper-size trials.** We used one repository-code prompt per shape and compared every depth against the same device’s greedy output. Each target and drafter shared one chip. Both A100 models used Flash2. All speculative outputs matched their paired greedy run, and every tested depth increased TPOT. A separate 4K A100 trial using the HF drafter took 71.59 and 93.62 ms/token at K=8 and 15. The current prompts first differ from the older archived code at input token 3299. [Full outputs, input manifests, per-round timings and scoring code](paper-controls.zip)
 
 | Device and input/output tokens | K | TPOT in K order (ms) | TTFT range (ms) |
@@ -32,6 +34,8 @@ Gimlet’s verifier scores K draft tokens and a bonus position in one target for
 | v6e · 4,096/512 | 0, 8, 15 | 19.25, 22.33, 24.57 | 154.32–154.48 |
 | A100 · 8,192/1,024 | 0, 5, 10, 20, 40 | 13.83, 17.27, 18.15, 19.95, 24.34 | 574.12–578.16 |
 | v6e · 8,192/1,024 | 0, 5, 10, 20, 40 | 20.32, 25.80, 27.25, 31.28, 39.69 | 437.17–437.21 |
+
+On the 8K code prompt, mean accepted draft tokens per full-width round at K=5/10/20/40 were 3.73/5.94/8.43/9.82 on A100 and 3.73/6.07/8.06/9.34 on v6e. Gimlet’s March study assumed 4/7/12/20. At K=40, both Qwen runs accepted fewer than half of the 20 tokens in the published assumption. [March acceptance table](https://gimletlabs.ai/blog/low-latency-spec-decode-corsair)
 
 The 8K A100 diagnostic raised the 8,192-token admission ceiling to 9,216 in one process and used the same kernels with a larger KV allocation. The fresh width-one control used that same capacity. Native v6e supports the larger capacity directly. Greedy outputs differed between devices on both code prompts.
 
