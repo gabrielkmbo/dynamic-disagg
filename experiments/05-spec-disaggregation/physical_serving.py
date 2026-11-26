@@ -419,10 +419,10 @@ def warm(fabric, roles, layout, prompt, cap):
     p0, p1, d, v = roles
     if layout == "paired":
         for target, drafter in ((p0, p1), (v, d)):
-            first = target.start(rid, prompt, cap)
             for n in range(1, 2 if getattr(fabric, "ar_only", False) else depth + 2):
+                first = target.start(rid, prompt, cap)
                 target.verify(rid, [first] * n, isl)
-            target.evict(rid)
+                target.evict(rid)
             if not getattr(fabric, "ar_only", False):
                 drafter.start(rid, prompt, cap)
                 drafter.propose(rid, first, isl, depth, None)
