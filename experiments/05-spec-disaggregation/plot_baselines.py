@@ -1,0 +1,457 @@
+"""Compare measured first-ten production P/D and pinned AR/SD/SSD joint thresholds."""
+
+import argparse
+import csv
+import hashlib
+import json
+import struct
+from collections import Counter, defaultdict
+import math
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.ticker import MaxNLocator, NullLocator
+
+from ablation_results import load_native
+from score import HERE, presets, summarize, write_table
+from spec_replay import arrival_trace
+from ssd import records
+
+MODES = ("Native P/D", "One-slot P/D", "Pinned AR", "SD", "SSD")
+HARDWARE = ("a100", "v6e")
+COLORS = {"a100": "#235776", "v6e": "#9b4e35"}
+
+
+def read(path):
+    with path.open(newline="") as stream:
+        return list(csv.DictReader(stream))
+
+
+def i32_digest(ids):
+    """Native TPU replay hashes a time-major array of little-endian int32 token IDs."""
+    return hashlib.sha256(struct.pack(f"<{len(ids)}i", *ids)).hexdigest()
+
+
+def score_native(archive, oracle, export_traces=None):
+    refs = load_native(oracle)
+    params = presets()
+    prompt_digests = {
+        (r["workload"], r["rid"]): i32_digest(r["prompt_ids"])
+        for r in records([oracle])
+        if r.get("mode") == "ar" and r.get("argmax") == "device" and r.get("target_device") == "v6e"
+    }
+    arrivals = {w: arrival_trace(dict(p, n=10)) for w, p in params.items()}
+    groups = defaultdict(list)
+    for r in records([archive]):
+        hw, w, arm, rid = r["hardware"], r["workload"], r["placement"], r["rid"]
+        ids, revision = refs["G" if hw == "a100" else "T", w, rid]
+        p = params[w]
+        if (
+            hw not in HARDWARE
+            or arm not in ("4-colocated", "1P3D", "2P2D", "3P1D")
+            or rid not in range(10)
+            or (r["isl"], r["osl"], r["seed"], r["revision"])
+            != (p["isl"], p["osl"], 1234 + rid, revision)
+            or (hw == "a100" and r["decode_slots_per_gpu"] not in (1, 64))
+            or (hw == "v6e" and r["native_cohort_size"] != 1)
+            or r["rate"] != p["rate"]
+            or r["prompt_i32_sha256"] != prompt_digests[w, rid]
+            or r["frozen_i32_sha256"] != i32_digest(ids)
+            or abs(r["due_ms"] - arrivals[w][rid]) > 0.001
+            or abs(r["ttft_ms"] - (r["first_ms"] - r["due_ms"])) > 0.001
+            or abs(r["tpot_ms"] - (r["last_ms"] - r["first_ms"]) / (r["osl"] - 1)) > 0.001
+        ):
+            raise ValueError(
+                f"Native input, revision, clock or control changed: {hw}/{w}/{arm}/{rid}"
+            )
+        exact = r["output_i32_sha256"] == r["frozen_i32_sha256"]
+        if r["exact"] != exact or (
+            hw == "a100"
+            and (
+                len(r["token_ids"]) != r["osl"]
+                or i32_digest(r["token_ids"]) != r["output_i32_sha256"]
+            )
+        ):
+            raise ValueError(f"Native parity flag or token digest changed: {hw}/{w}/{arm}/{rid}")
+        groups[hw, w, arm, r["decode_slots_per_gpu"]].append(r)
+    exported = set()
+    for (hw, w, arm, cap), rs in sorted(groups.items()):
+        if (
+            sorted(r["rid"] for r in rs) != list(range(10))
+            or len({r["source_sha256"] for r in rs}) != 1
+        ):
+            raise ValueError(f"Incomplete or duplicated native run: {hw}/{w}/{arm}")
+        trace = [
+            dict(
+                rid=r["rid"], prompt_len=r["isl"], output_len=r["osl"], arrival_s=r["jan_arrival_s"]
+            )
+            for r in sorted(rs, key=lambda r: r["rid"])
+        ]
+        trace_sha256 = hashlib.sha256(
+            json.dumps(trace, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        if any(r["trace_sha256"] != trace_sha256 for r in rs):
+            raise ValueError(f"Native Jan trace digest changed: {hw}/{w}/{arm}")
+        if export_traces and w not in exported:
+            export_traces.mkdir(parents=True, exist_ok=True)
+            (export_traces / f"{w}.jsonl").write_text(
+                "".join(json.dumps(t, separators=(",", ":")) + "\n" for t in trace)
+            )
+            exported.add(w)
+        if hw == "a100":
+            widths = Counter((r["decode_rank"], t) for r in rs for t in r["token_times_us"][1:])
+            for r in rs:
+                ref, _ = refs["G", w, r["rid"]]
+                offset = next(
+                    (i for i, (a, b) in enumerate(zip(r["token_ids"], ref)) if a != b), None
+                )
+                times = r["token_times_us"]
+                if len(times) != r["osl"] or any(b <= a for a, b in zip(times, times[1:])):
+                    raise ValueError(f"Invalid GPU token timestamps in {hw}/{w}/{arm}")
+                batch = [widths[r["decode_rank"], t] for t in times[1:]]
+                if (
+                    offset,
+                    batch[offset - 1] if offset else None,
+                    max(batch[:offset], default=None) if offset is not None else None,
+                ) != (
+                    r["first_mismatch"],
+                    r["decode_batch_at_mismatch"],
+                    r["max_decode_batch_through_mismatch"],
+                ):
+                    raise ValueError(
+                        f"GPU decode cohort disagrees with saved timestamps in {hw}/{w}/{arm}"
+                    )
+        p = params[w]
+        row = dict(
+            hardware=hw,
+            workload=w,
+            placement=arm,
+            decode_slots_per_gpu=cap,
+            offered=10,
+            completed=10,
+            exact=sum(r["exact"] for r in rs),
+            fixed_ttft_ms=p["ttft"],
+            fixed_tpot_ms=p["tpot"],
+            native_source_sha256=rs[0]["source_sha256"],
+        )
+        for label, observations in (
+            ("all", rs),
+            (
+                "exact",
+                [r if r["exact"] else dict(rid=r["rid"], ttft_ms=None, tpot_ms=None) for r in rs],
+            ),
+        ):
+            point, _ = summarize(observations, p["ttft"], p["tpot"])
+            for field in (
+                "slo_passes",
+                "joint90_ttft_ms",
+                "joint90_tpot_ms",
+                "pair_passes",
+            ):
+                row[label + "_" + field] = point[field]
+        yield row
+
+
+def candidates(native, matched):
+    rows = []
+    for r in native:
+        exact = bool(r["exact_joint90_ttft_ms"])
+        metric = "exact" if exact else "all"
+        rows.append(
+            dict(
+                workload=r["workload"],
+                hardware=r["hardware"],
+                mode=MODES[1] if r["decode_slots_per_gpu"] == 1 else MODES[0],
+                placement=r["placement"],
+                parity_qualified=exact,
+                matches=int(r["exact"]),
+                fixed_passes=int(r["exact_slo_passes"]),
+                timing_slo_passes=int(r["all_slo_passes"]),
+                ttft_ms=float(r[metric + "_joint90_ttft_ms"]),
+                tpot_ms=float(r[metric + "_joint90_tpot_ms"]),
+                timing_ttft_ms=float(r["all_joint90_ttft_ms"]),
+                timing_tpot_ms=float(r["all_joint90_tpot_ms"]),
+                exact_ttft_ms=r["exact_joint90_ttft_ms"],
+                exact_tpot_ms=r["exact_joint90_tpot_ms"],
+                decode_slots_per_gpu=r["decode_slots_per_gpu"],
+                origin="native-pd-requests.jsonl.gz",
+                source_sha256=r["native_source_sha256"],
+            )
+        )
+    for r in matched:
+        if r["slots"] not in ("GGGG", "TTTT") or r["architecture"] not in (
+            "direct",
+            "split-draft",
+        ):
+            continue
+        if r["origin"] != ("ablation" if r["mode"] == "ar" else "matrix"):
+            continue
+        if int(r["offered"]) != 10 or not r["native_joint90_ttft_ms"]:
+            continue
+        # All homogeneous pinned outputs in this experiment match the native oracle;
+        # their token-qualified and timing-only scores therefore coincide.
+        if int(r["native_matches"]) != 10:
+            raise ValueError("A homogeneous pinned run needs a separate timing-only score.")
+        rows.append(
+            dict(
+                workload=r["workload"],
+                hardware="a100" if r["slots"][0] == "G" else "v6e",
+                mode=MODES[2] if r["mode"] == "ar" else r["mode"].upper(),
+                placement=r["architecture"],
+                parity_qualified=True,
+                matches=int(r["native_matches"]),
+                fixed_passes=int(r["native_fixed_slo_passes"]),
+                timing_slo_passes=int(r["native_fixed_slo_passes"]),
+                ttft_ms=float(r["native_joint90_ttft_ms"]),
+                tpot_ms=float(r["native_joint90_tpot_ms"]),
+                timing_ttft_ms=float(r["native_joint90_ttft_ms"]),
+                timing_tpot_ms=float(r["native_joint90_tpot_ms"]),
+                exact_ttft_ms=float(r["native_joint90_ttft_ms"]),
+                exact_tpot_ms=float(r["native_joint90_tpot_ms"]),
+                decode_slots_per_gpu=None,
+                origin="matched-baselines.csv",
+                source_sha256="",
+            )
+        )
+    return rows
+
+
+def select(rows):
+    selected = []
+    for w, p in presets().items():
+        for hw in HARDWARE:
+            for mode in MODES:
+                group = [
+                    r for r in rows if (r["workload"], r["hardware"], r["mode"]) == (w, hw, mode)
+                ]
+                if not group:
+                    continue
+                if len({r["placement"] for r in group}) != len(group):
+                    raise ValueError(f"Multiple repetitions for {w}/{hw}/{mode}")
+                winner = min(
+                    group,
+                    key=lambda r: (
+                        not r["parity_qualified"],
+                        max(r["ttft_ms"] / p["ttft"], r["tpot_ms"] / p["tpot"]),
+                        r["ttft_ms"],
+                        r["tpot_ms"],
+                        r["placement"],
+                    ),
+                )
+                selected.append(
+                    dict(
+                        **winner,
+                        offered=10,
+                        jan_ttft_ms=p["ttft"],
+                        jan_tpot_ms=p["tpot"],
+                    )
+                )
+    return selected
+
+
+def figure(rows, out):
+    lookup = {(r["workload"], r["hardware"], r["mode"]): r for r in rows}
+    order = [(hw, mode) for mode in MODES for hw in HARDWARE if mode != MODES[1] or hw == "a100"]
+    ys = [9, 8.2, 7.2, 5.8, 5, 3.6, 2.8, 1.4, 0.6]
+    fig = plt.figure(figsize=(17.6, 7.1), facecolor="white")
+    panels = fig.add_gridspec(1, 3, left=0.114, right=0.986, bottom=0.265, top=0.755, wspace=0.14)
+    fig.text(
+        0.026,
+        0.95,
+        "Serving latency at 90% joint attainment",
+        color="#162f3d",
+        weight="bold",
+        size=22,
+    )
+    fig.text(
+        0.026,
+        0.898,
+        "First ten Jan arrivals  ·  four chips per run  ·  each TTFT and TPOT pair comes from one measured placement",
+        color="#45616a",
+        size=12,
+    )
+    for panel, (w, p) in enumerate(presets().items()):
+        sub = panels[panel].subgridspec(1, 3, width_ratios=[1.15, 1, 0.54], wspace=0.15)
+        x0 = panels[panel].get_position(fig).x0
+        fig.text(
+            x0,
+            0.819,
+            f"{w}   {p['isl']:,} in / {p['osl']:,} out  ·  {p['rate']:g}/s",
+            weight="bold",
+            size=12,
+            color="#162f3d",
+        )
+        for col, (field, label) in enumerate(
+            (
+                ("ttft_ms", "TTFT (s, log)"),
+                ("tpot_ms", "TPOT (ms)"),
+                ("fixed_passes", "SLO / both / exact"),
+            )
+        ):
+            ax = fig.add_subplot(sub[col])
+            ax.set_ylim(0, 9.7)
+            ax.set_yticks([])
+            ax.set_title(label, fontsize=9.8, color="#45616a", pad=8)
+            for side in ("left", "top", "right", "bottom"):
+                ax.spines[side].set_visible(False)
+            domain = [
+                lookup[(w, hw, m)][field] / (1000 if col == 0 else 1)
+                for hw, m in order
+                if (w, hw, m) in lookup
+            ]
+            if col == 2:
+                ax.set_xlim(0, 1)
+                ax.set_xticks([])
+            elif col == 0:
+                ax.set_xscale("log")
+                ax.xaxis.set_minor_locator(NullLocator())
+                if domain:
+                    low = math.floor(math.log10(min(domain)))
+                    high = math.ceil(math.log10(max(domain)))
+                    ticks = [10**i for i in range(low, high + 1)]
+                    spread = max(1.0, math.log10(max(domain)) - math.log10(min(domain)))
+                    ax.set_xlim(
+                        min(domain) / 10 ** (0.1 * spread),
+                        max(domain) * 10 ** (0.30 * spread),
+                    )
+                    ax.set_xticks([t for t in ticks if ax.get_xlim()[0] < t < ax.get_xlim()[1]])
+                    ax.set_xticklabels(
+                        [f"{t:g}" for t in ticks if ax.get_xlim()[0] < t < ax.get_xlim()[1]]
+                    )
+            else:
+                ax.set_xlim(0, (max(domain) if domain else 1) * 1.32)
+                ax.xaxis.set_major_locator(MaxNLocator(nbins=3, min_n_ticks=2))
+            if col < 2:
+                ax.tick_params(axis="x", labelsize=8.5, length=0, pad=5, colors="#536c72")
+                ax.grid(axis="x", color="#dce5e3", lw=0.7, zorder=0)
+            for separator in (6.5, 4.3, 2.1):
+                ax.axhline(separator, color="#e2e8e7", lw=0.7, zorder=0)
+            for y, (hw, mode) in zip(ys, order):
+                row = lookup.get((w, hw, mode))
+                if col == 0 and panel == 0:
+                    ax.text(
+                        -0.09,
+                        y,
+                        f"{mode}  ·  {'A100' if hw == 'a100' else 'v6e'}",
+                        transform=ax.get_yaxis_transform(),
+                        ha="right",
+                        va="center",
+                        color=COLORS[hw],
+                        size=9.5,
+                    )
+                if not row:
+                    if col == 2:
+                        ax.text(0.5, y, "—", ha="center", va="center", color="#789299")
+                    continue
+                if col == 2:
+                    ax.text(
+                        0.5,
+                        y,
+                        f"{row['timing_slo_passes']} / {row['fixed_passes']} / {row['matches']}",
+                        ha="center",
+                        va="center",
+                        size=9.5,
+                        color=COLORS[hw],
+                    )
+                    continue
+                val = row[field] / (1000 if col == 0 else 1)
+                color = COLORS[hw]
+                ax.plot(
+                    val,
+                    y,
+                    marker="o",
+                    mec=color,
+                    mfc=color if row["parity_qualified"] else "white",
+                    ms=5.3,
+                    mew=1.1,
+                    zorder=3,
+                )
+                text = f"{val:.2f}" if col == 0 and val < 10 else f"{val:.1f}"
+                ax.annotate(
+                    text,
+                    (val, y),
+                    xytext=(5, 0),
+                    textcoords="offset points",
+                    va="center",
+                    color=color,
+                    size=8.4,
+                    zorder=4,
+                )
+    notes = (
+        "Of ten requests, SLO meets both Jan timing limits, both also matches frozen greedy, and exact matches greedy at any latency.",
+        "Filled dots cover nine frozen-matching outputs. Open dots use timing only where every production placement fell below nine matches.",
+        "Native P/D uses up to 64 A100 decode slots or batch-one queues on v6e. One-slot P/D repeats the selected A100 placement with one slot per decoder.",
+        "Each mode selects the placement minimizing the worse of TTFT / Jan’s TTFT limit and TPOT / 26 ms. The CSV gives placement IDs and exact bounds.",
+    )
+    for y, note in zip((0.173, 0.124, 0.075, 0.026), notes):
+        fig.text(0.026, y, note, size=10, color="#37515a")
+    fig.savefig(out / "measured-baselines.png", dpi=170, facecolor="white")
+    plt.close(fig)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--requests", type=Path, default=HERE / "native-pd-requests.jsonl.gz")
+    p.add_argument("--oracle", type=Path, default=HERE / "exact-native.jsonl.gz")
+    p.add_argument("--matched", type=Path, default=HERE / "matched-baselines.csv")
+    p.add_argument("--out", type=Path, default=HERE)
+    p.add_argument(
+        "--export-traces",
+        type=Path,
+        help="Also write the three ten-request JSONL inputs for native replay.",
+    )
+    a = p.parse_args()
+    native = list(score_native(a.requests, a.oracle, a.export_traces))
+    if len(native) != 27:
+        raise ValueError(f"Only {len(native)}/27 native P/D configurations completed")
+    all_rows = candidates(native, read(a.matched))
+    rows = select(all_rows)
+    if len(rows) != 27:
+        raise ValueError(f"Only {len(rows)}/27 workload/hardware/mode combinations are available")
+    a.out.mkdir(parents=True, exist_ok=True)
+
+    def key(r):
+        return tuple(r[f] for f in ("workload", "hardware", "mode", "placement"))
+
+    selected = {key(r) for r in rows}
+    params = presets()
+    for r in all_rows:
+        w = params[r["workload"]]
+        r.update(
+            selected=key(r) in selected, offered=10, jan_ttft_ms=w["ttft"], jan_tpot_ms=w["tpot"]
+        )
+    fields = (
+        "workload",
+        "hardware",
+        "mode",
+        "placement",
+        "selected",
+        "offered",
+        "matches",
+        "timing_slo_passes",
+        "fixed_passes",
+        "parity_qualified",
+        "ttft_ms",
+        "tpot_ms",
+        "jan_ttft_ms",
+        "jan_tpot_ms",
+        "timing_ttft_ms",
+        "timing_tpot_ms",
+        "exact_ttft_ms",
+        "exact_tpot_ms",
+        "decode_slots_per_gpu",
+        "origin",
+        "source_sha256",
+    )
+    write_table(
+        a.out / "measured-baselines.csv",
+        ({k: r[k] for k in fields} for r in sorted(all_rows, key=key)),
+    )
+    figure(rows, a.out)
+
+
+if __name__ == "__main__":
+    main()
