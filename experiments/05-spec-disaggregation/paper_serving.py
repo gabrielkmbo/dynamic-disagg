@@ -8,6 +8,7 @@ import json
 import math
 from pathlib import Path
 import sys
+from types import MethodType
 from zipfile import ZipFile
 
 
@@ -20,6 +21,41 @@ class LocalPaperFabric:
 
     def handoff(self, src, dst, rid, isl, capacity):
         return self.transfer(src.request(rid), dst.admission(rid), isl, capacity)
+
+
+def install_block(worker, hardware, policy, depth):
+    """Use the same block implementations as the four-chip K=5 control archive."""
+    if policy == "sequential":
+        return
+    archive = Path(__file__).with_name("block-serving.zip")
+    directory = "a100" if hardware == "a100" else "tpu"
+    sys.path.insert(0, f"{archive}/scripts/{directory}")
+    try:
+        if hardware == "a100":
+            from block_gpu import ParallelVerifier
+
+            runner = worker.runner
+            kernel = "fixed-tile" if policy == "grouped" else "row-linear"
+            ParallelVerifier.capture(runner, kernel, depth)
+            runner.verify = MethodType(ParallelVerifier.verify, runner)
+        else:
+            from block_rows import install
+
+            def verify(owner, rid, tokens, pos):
+                ctx = owner.request(rid)
+                if len(tokens) == 1:
+                    return type(ctx).verify(ctx, tokens, pos)
+                if "verify" not in vars(ctx):
+                    install(
+                        ctx,
+                        single_projection=policy == "singleton",
+                        attention="batch" if policy == "grouped" else "unroll",
+                    )
+                return ctx.verify(tokens, pos)
+
+            worker.verify = MethodType(verify, worker)
+    finally:
+        sys.path.pop(0)
 
 
 def arrivals(value):
@@ -109,6 +145,11 @@ def main():
         "--layout", choices=["direct", "split-draft", "pd-1p3d"], required=True
     )
     ap.add_argument("--depths", type=int, nargs="+", required=True)
+    ap.add_argument(
+        "--verifier",
+        choices=["sequential", "grouped", "singleton"],
+        default="sequential",
+    )
     ap.add_argument("--modes", choices=["ar", "sd"], nargs="+", default=["ar", "sd"])
     ap.add_argument(
         "--arrivals",
@@ -129,7 +170,11 @@ def main():
     args = ap.parse_args()
     if len(args.slots) != 4 or not set(args.slots) <= {"G", "T"}:
         ap.error("--slots must describe exactly four GPU or TPU roles")
-    if args.layout == "pd-1p3d" and (len(set(args.slots)) != 1 or args.modes != ["ar"]):
+    if args.layout == "pd-1p3d" and (
+        len(set(args.slots)) != 1
+        or args.modes != ["ar"]
+        or args.verifier != "sequential"
+    ):
         ap.error("--layout pd-1p3d requires one hardware type and --modes ar")
     if len(set(args.depths)) != len(args.depths) or min(args.depths) < 1:
         ap.error("draft depths must be unique and positive")
@@ -164,13 +209,19 @@ def main():
             for i, depth in enumerate(args.depths):
                 fabric.depth = depth
                 fabric.ar_only = args.modes == ["ar"]
+                if not fabric.ar_only:
+                    install_block(roles[-1], args.hardware, args.verifier, depth)
                 warm(fabric, roles, args.layout, control["prompt_ids"], capacity)
                 for mode in args.modes:
                     if mode == "ar" and i > 0:
                         continue
                     for offsets in args.arrivals:
                         fabric.run_metadata.update(
-                            arrival_s=offsets, draft_depth=0 if mode == "ar" else depth
+                            arrival_s=offsets,
+                            draft_depth=0 if mode == "ar" else depth,
+                            verifier_policy="sequential"
+                            if mode == "ar"
+                            else args.verifier,
                         )
                         refs = [dict(control, rid=rid) for rid in range(len(offsets))]
                         print(
