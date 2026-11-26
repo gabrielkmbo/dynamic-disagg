@@ -61,11 +61,15 @@ class Protocol:
 
     def rpc(self, link, op="propose"):
         link = link.removesuffix("-loo")
+        if link == "compute-only":
+            return 0.0
         if link == "framed-ssh":
             return self.control[op]
         return 2 * delay_ms(link, 16)
 
     def handoff(self, link, src, dst, size, w=None, role=None):
+        if link == "compute-only":
+            return 0.0
         if link.endswith("-loo"):
             base, slope = self.device_fits[w, role, src, dst]
             return base + size * slope
@@ -149,6 +153,7 @@ def simulate(corpus, protocol, w, p, arch, slots, mode, link):
             dict(rid=rid, ttft_ms=first - due, tpot_ms=(last - first) / (p["osl"] - 1))
         )
     result, _ = summarize(rows, p["ttft"], p["tpot"])
+    result["trace_drain_s"] = last / 1000
     return result, "|".join(sorted(flags))
 
 
@@ -215,6 +220,10 @@ def run(args):
     write_table(args.handoffs, edges)
     corpus = Corpus(checked_samples([args.profiles]))
     params = presets()
+    drains = defaultdict(dict)
+    for rec in records([args.raw]):
+        key = rec["workload"], rec["architecture"], rec["slots"], rec["mode"]
+        drains[key][rec["rid"]] = rec["last_ms"] / 1000
     with args.measured.open() as f:
         observed = list(csv.DictReader(f))
     results = []
@@ -232,7 +241,7 @@ def run(args):
             edge_keys.append((w, "draft", slots[ids[1]], slots[ids[2]]))
         if all(edge in protocol.device_fits for edge in edge_keys):
             links = (*links, links[-1] + "-loo")
-        for link in links:
+        for link in ("compute-only", *links):
             model, flag = simulate(
                 corpus, protocol, w, params[w], layout, slots, mode, link
             )
@@ -245,6 +254,12 @@ def run(args):
                 qualification=flag,
                 measured_status=r["status"],
                 pred_slo_passes=model["slo_passes"],
+                predicted_trace_drain_s=round(model["trace_drain_s"], 3),
+                observed_trace_drain_s=(
+                    round(max(drains[w, layout, slots, mode].values()), 3)
+                    if len(drains[w, layout, slots, mode]) == 10
+                    else ""
+                ),
             )
             for metric in ("ttft", "tpot"):
                 col = "joint90_" + metric + "_ms"

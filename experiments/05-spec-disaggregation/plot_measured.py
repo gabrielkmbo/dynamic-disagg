@@ -21,6 +21,7 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.patches import Rectangle
 
+from physical_serving import placement_check
 from plot_joint import CASES, COLS, HERE, INK, MUTED, ROLES
 from score import summarize, write_table
 from spec_replay import DRAFT_KV, TARGET_KV, arrival_trace, linear_flops_per_token
@@ -72,7 +73,28 @@ def placement(roles, col):
     return "split-draft", p + ("G" if col == COLS[1] else "T") + d + v
 
 
-def audit(rows, refs):
+def placed_controls(path):
+    by_chip = defaultdict(dict)
+    arrivals = {w: arrival_trace(p)[:N] for w, p in CASES.items()}
+    for _, r in records([path]):
+        if r.get("run_kind") == "physical-serving" and r.get("mode") == "ar":
+            p, _, _, v = r["role_chip_ids"]
+            w, rid = r["workload"], r["rid"]
+            if not (
+                rid in range(N)
+                and r["trace_n"] == N
+                and r["batch_size"] == 1
+                and r["scheduler"] == SCHEDULER
+                and v == 3
+                and p == (rid % 2 if r["architecture"] == "direct" else 0)
+                and math.isclose(r["due_ms"], arrivals[w][rid], abs_tol=0.01)
+            ):
+                raise ValueError(f"Unexpected placement AR control {w}/{rid}")
+            placement_check(by_chip[p, v], r)
+    return by_chip
+
+
+def audit(rows, refs, placed=None):
     groups = defaultdict(dict)
     arrivals = {w: arrival_trace(p)[:N] for w, p in CASES.items()}
     sources = defaultdict(set)
@@ -151,11 +173,18 @@ def audit(rows, refs):
             )
         flag = r.get("matches_reference")
         disagreement = flag is not None and exact is not None and flag != exact
+        native_exact = exact
+        if placed is not None:
+            p, _, _, v = r["role_chip_ids"]
+            control = placement_check(placed.get((p, v), {}), r)
+            exact = control.get("matches_placement_ar")
+            difference = control.get("placement_ar_first_difference")
         groups[key][rid] = dict(
             rid=rid,
             ttft_ms=ttft,
             tpot_ms=tpot,
             exact=exact,
+            native_exact=native_exact,
             prefill_exact=ids == pref if pref is not None else None,
             disagreement=disagreement,
             first_difference=difference,
@@ -329,7 +358,7 @@ def scores(groups, sources):
     return summary, frontiers
 
 
-def figures(rows, out, full):
+def figures(rows, out, full, placed=False):
     ix = {(r["workload"], r["architecture"], r["slots"], r["mode"]): r for r in rows}
     homogeneous = [
         h
@@ -359,7 +388,7 @@ def figures(rows, out, full):
             wspace=0.15,
         )
         fig.suptitle(
-            f"Measured {title} at 90% joint attainment",
+            f"{'Placement-greedy' if placed else 'Measured'} {title} at 90% joint attainment",
             x=0.035,
             y=0.97,
             ha="left",
@@ -421,13 +450,17 @@ def figures(rows, out, full):
                     if status == "measured":
                         number = round(r[f"min_{metric}_ms"] / divisor, 2)
                         label = f"{number:,.2f}"
+                        if placed and r["native_token_matches"] < r["recorded"]:
+                            label += "†"
                         bold = not compact and number == value
                     elif status == "token mismatch":
                         label = f"{r['token_matches']}/{r['recorded']} exact"
                     elif status == "incomplete":
                         label = f"{r['recorded']}/{N} run"
+                    elif status == "unmeasured":
+                        label = "—"
                     else:
-                        label = "—" if status == "unmeasured" else "unverified"
+                        label = "AR pending" if placed else "unverified"
                     ax.text(
                         j,
                         i + dy,
@@ -445,10 +478,20 @@ def figures(rows, out, full):
                 f"{w}   {p['isl']:,} in / {p['osl']:,} out  ·  {p['rate']:g}/s"
             )
             if not compact:
-                complete = sum(
-                    all(r["recorded"] == N for r in modes) for modes in cells.values()
-                )
-                panel_title += f"\n{complete}/{len(cells)} tested in both modes"
+                if placed:
+                    valid = sum(
+                        all(r["status"] == "measured" for r in modes)
+                        for modes in cells.values()
+                    )
+                    panel_title += (
+                        f"\n{valid}/{len(cells)} match placement AR in both modes"
+                    )
+                else:
+                    complete = sum(
+                        all(r["recorded"] == N for r in modes)
+                        for modes in cells.values()
+                    )
+                    panel_title += f"\n{complete}/{len(cells)} tested in both modes"
             ax.set_title(
                 panel_title, fontsize=11.4, pad=10, loc="left", weight="bold", color=INK
             )
@@ -469,9 +512,17 @@ def figures(rows, out, full):
                 "Bold marks the faster eligible mode at the displayed precision. Darker cells rank faster within a workload.",
                 "A dash marks an unmeasured run. A fraction labelled exact counts outputs matching frozen greedy decoding. Latency requires ten matches.",
             )
+        if placed:
+            notes = (
+                notes[0],
+                "Latency requires ten outputs matching greedy AR on the same prefill and verifier chips. † marks disagreement with verifier-native greedy.",
+                "Darker ranks faster within a workload. AR pending = incomplete control coverage. A dash marks an unmeasured run.",
+            )
         for y, note in zip(positions, notes):
             fig.text(0.035, y, note, size=9.3, color=MUTED)
         prefix = "measured-full" if full else "measured"
+        if placed:
+            prefix = "measured-placement"
         fig.savefig(out / f"{prefix}-{metric}.png", dpi=160, facecolor="white")
         plt.close(fig)
 
@@ -482,6 +533,11 @@ def main():
         "inputs", nargs="*", type=Path, default=[HERE / "measured-requests.jsonl.gz"]
     )
     ap.add_argument("--oracle", type=Path, default=HERE / "exact-native.jsonl.gz")
+    ap.add_argument(
+        "--placement-ar",
+        type=Path,
+        help="score the full matrix against loaded AR on the same physical prefill/verifier chips",
+    )
     ap.add_argument("--out", type=Path, default=HERE)
     ap.add_argument(
         "--full",
@@ -489,11 +545,29 @@ def main():
         help="display all four-chip placements; default figures compare homogeneous hardware",
     )
     opts = ap.parse_args()
-    groups, sources = audit(records(opts.inputs), references(opts.oracle))
+    placed = placed_controls(opts.placement_ar) if opts.placement_ar else None
+    groups, sources = audit(records(opts.inputs), references(opts.oracle), placed)
     if not groups:
         ap.error("no physical serving measurements supplied")
     rows, frontiers = scores(groups, sources)
     opts.out.mkdir(parents=True, exist_ok=True)
+    if placed is not None:
+        for r in rows:
+            key = r["workload"], r["architecture"], r["slots"], r["mode"].lower()
+            r["native_token_matches"] = sum(
+                v["native_exact"] is True for v in groups.get(key, {}).values()
+            )
+            if r["recorded"] and r["recorded"] == r["unverified"]:
+                for field in ("slo_passes", "slo_pct", "pair_passes"):
+                    r[field] = ""
+        if not any(
+            r["status"] == "measured" and r["native_token_matches"] < N for r in rows
+        ):
+            return
+        write_table(opts.out / "measured-placement-serving.csv", rows)
+        write_table(opts.out / "measured-placement-frontiers.csv.gz", frontiers)
+        figures(rows, opts.out, True, placed=True)
+        return
     write_table(opts.out / "measured-serving.csv", rows)
     if frontiers:
         write_table(opts.out / "measured-frontiers.csv.gz", frontiers)

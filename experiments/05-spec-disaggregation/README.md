@@ -20,6 +20,8 @@ With SSD and a dedicated draft-prefill chip, the following TTFT/TPOT pairs cover
 
 TTFT starts at the scheduled arrival and ends when target prefill returns the first token. TPOT includes the time from that first token through the last token, divided by the remaining output length. Prefill can run ahead by one KV buffer per worker. A single first-come, first-served lane holds the drafter and verifier until that request finishes. KV transfers copy real BF16 data between chips.
 
+With drafting disabled, four-v6e autoregressive decoding (AR) achieved lower balanced joint-90 TTFT and TPOT than both SD and SSD in all six workload/layout comparisons. All 60 AR outputs matched frozen greedy. On A with split draft prefill, AR reached 156.80 s / 30.80 ms, SD reached 191.28 s / 39.07 ms, and SSD reached 176.69 s / 38.58 ms. The exact verifier advances one target decode step per emitted token. SSD can overlap work on the drafter, while each committed token still takes a serial target step. [Matched AR, SD and SSD scores](matched-baselines.csv)
+
 ![Measured joint-90 time to first token on four identical chips](measured-ttft.png)
 
 ![Measured joint-90 time per output token on four identical chips](measured-tpot.png)
@@ -49,6 +51,8 @@ For SSD with the neural drafter and verifier on different hosts, run the same mi
 ### Full placement matrices
 
 Each [TTFT](measured-full-ttft.png) and [TPOT](measured-full-tpot.png) matrix has 24 placements per workload. Each cell reports SD and SSD separately. 28 of 144 placement/workload/mode combinations have ten completed requests, and 24 matched the verifier’s independent greedy control on all ten. For a mismatching mode, the cell reports its exact-output count. On C, each mode matched 6/10 with GPU target prefill and TPU verification (GTGT), and 8/10 in the reverse placement (TGTG). Dashes mark unmeasured modes. Darker shading ranks the lowest eligible latency within each workload. Run `python3 plot_measured.py --full` to regenerate both matrices. [Results and parity by placement](measured-serving.csv)
+
+The [placement-greedy TTFT matrix](measured-placement-ttft.png) and [TPOT matrix](measured-placement-tpot.png) score against an independent autoregressive run on the same target-prefill and verifier chips. A dagger marks ten outputs equal to that AR control with fewer than ten matching the verifier’s standalone greedy output. Both modes match their placement AR on all ten C requests in GTGT and TGTG. The divergence from standalone greedy also occurs with drafting disabled. Reproduce with `python3 plot_measured.py --placement-ar ablations.jsonl.gz`. [Scores and parity counts](measured-placement-serving.csv) · [Joint threshold pairs](measured-placement-frontiers.csv.gz)
 
 ### Mixed GPU/TPU serving
 
