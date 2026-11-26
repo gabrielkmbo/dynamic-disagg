@@ -20,7 +20,14 @@ import subprocess
 import sys
 import threading
 
-from physical_serving import TPUWorker, controls_for_hardware, trace, warm
+from light_predictor import add_options, build, configure
+from physical_serving import (
+    TPUWorker,
+    controls_for_hardware,
+    load_placement_controls,
+    trace,
+    warm,
+)
 from score import presets
 from spec_replay import TARGET_KV, DRAFT_KV
 
@@ -179,6 +186,18 @@ class Node:
     def dispatch(self, op, args, data=b""):
         if data and op != "import":
             raise ValueError("unexpected body on role operation")
+        if op == "light-init":
+            device, chip, cap, depth = args
+            if (
+                device != ("gpu" if self.hw == "G" else "tpu")
+                or not 0 <= chip < 4
+                or not 1 <= depth < cap <= MAX_CAPACITY
+            ):
+                raise ValueError("invalid physical predictor placement or shape")
+            self.light = build(device, chip, cap, depth)
+            return self.light.info, b""
+        if op == "light-query":
+            return self.light(*args), b""
         if op in METHODS:
             i, *rest = args
             return getattr(self.workers[i], op)(*rest), b""
@@ -228,7 +247,7 @@ def service(node, src, out):
         with writer:
             send(out, reply, body)
 
-    with ThreadPoolExecutor(max_workers=len(node.workers)) as pool:
+    with ThreadPoolExecutor(max_workers=len(node.workers) + 1) as pool:
         while True:
             msg, data = receive(src)
             if msg["op"] == "close":
@@ -367,7 +386,9 @@ def main():
     )
     ap.add_argument("--requests", type=int, default=10)
     ap.add_argument("--workloads", nargs="+", choices=list("ABC"), default=list("CBA"))
-    ap.add_argument("--modes", nargs="+", choices=["sd", "ssd"], default=["sd", "ssd"])
+    ap.add_argument(
+        "--modes", nargs="+", choices=["ar", "sd", "ssd"], default=["sd", "ssd"]
+    )
     group = ap.add_mutually_exclusive_group(required=True)
     group.add_argument("--stdio", action="store_true")
     group.add_argument(
@@ -375,6 +396,7 @@ def main():
         nargs=argparse.REMAINDER,
         help="peer command including SSH and remote runner arguments",
     )
+    add_options(ap)
     args = ap.parse_args()
     if (
         len(args.slots) != 4
@@ -399,7 +421,13 @@ def main():
             fabric = MixedFabric(node, peer, hello)
             print(json.dumps(fabric.run_metadata), file=sys.stderr, flush=True)
             controls = controls_for_hardware(args.references, args.hardware)
-            with args.out.open("x", buffering=1) as results:
+            fabric.placement_controls = load_placement_controls(args.placement_ar)
+            fabric.require_placement = bool(args.placement_ar)
+            local_hw = "gpu" if hw == "G" else "tpu"
+            with (
+                configure(fabric, args, MAX_CAPACITY, local_hw, peer),
+                args.out.open("x", buffering=1) as results,
+            ):
                 for w in args.workloads:
                     refs = [controls[w, i] for i in range(args.requests)]
                     if any(

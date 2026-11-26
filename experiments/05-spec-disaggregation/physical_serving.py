@@ -11,6 +11,7 @@ from contextlib import AsyncExitStack
 from pathlib import Path
 from time import perf_counter
 
+from light_predictor import PredictionGate, add_options, configure
 from native_cross import timed
 from score import presets
 from spec_replay import arrival_trace
@@ -222,14 +223,21 @@ async def serve_one(fabric, stages, layout, mode, reference, due, origin, capaci
             size, wire_ms = (0, 0.0) if src == dst else await transfer(src, dst)
             return first, pf_ms, first_at, size, wire_ms
 
-    target, draft = await asyncio.gather(prepare(p, 3), prepare(dp, 2))
+    depth = getattr(fabric, "depth", 4)
+    if mode == "ar":
+        target = await prepare(p, 3)
+        draft = (None, 0.0, None, 0, 0.0)
+    else:
+        target, draft = await asyncio.gather(prepare(p, 3), prepare(dp, 2))
     first, target_prefill_ms, first_at, target_size, target_wire_ms = target
     decode_at = perf_counter()
     output, catchup, saved = [first], None, None
+    released = first_at
+    lookup_status = dict(ready=0, late=0, busy=0)
     accepted_total = proposed_total = forecasts = hits = 0
     while len(output) < osl:
         remaining = osl - len(output)
-        width = min(4, remaining - 1)
+        width = 0 if mode == "ar" else min(depth, remaining - 1)
         pos = isl + len(output) - 1
         if saved is None:
             cand = (
@@ -241,8 +249,14 @@ async def serve_one(fabric, stages, layout, mode, reference, due, origin, capaci
             cand, saved = saved, None
         decision = asyncio.create_task(stage(3, "verify", [output[-1]] + cand, pos))
         tentative = None
-        if mode == "ssd" and remaining > 10:
-            predicted, _ = predict_outcome(prompt + output, cand)
+        if mode == "ssd" and remaining > 2 * depth + 2:
+            if stages.light is None:
+                predicted, _ = predict_outcome(prompt + output, cand)
+            else:
+                predicted, status = await stages.light.try_before(
+                    decision, prompt + output, cand
+                )
+                lookup_status[status] += 1
             if predicted is not None:
                 count, bonus = predicted
                 tentative = asyncio.create_task(
@@ -253,7 +267,7 @@ async def serve_one(fabric, stages, layout, mode, reference, due, origin, capaci
                         width,
                         bonus,
                         pos + count + 1,
-                        4,
+                        depth,
                         cand[-1] if count == width else None,
                         before=decision,
                     )
@@ -277,13 +291,27 @@ async def serve_one(fabric, stages, layout, mode, reference, due, origin, capaci
                 if hit:
                     saved = branch
         catchup = cand[-1] if width and count == width else None
-    await asyncio.gather(stage(2, "evict"), stage(3, "evict"))
+    if mode == "ar":
+        await stage(3, "evict")
+    else:
+        await asyncio.gather(stage(2, "evict"), stage(3, "evict"))
     stages.turns[rid + 1].set()
     first_ms, last_ms = (first_at - origin) * 1000, (released - origin) * 1000
     diff = next((i for i, (a, b) in enumerate(zip(output, golden)) if a != b), None)
     if len(output) != osl:
         raise RuntimeError("incomplete output")
+    attributes = {}
+    if mode == "ar" or depth != 4 or getattr(fabric, "light", None):
+        attributes = dict(
+            experiment="matched-serving",
+            draft_depth=0 if mode == "ar" else depth,
+            light_device="off" if mode != "ssd" else "legacy-cpu",
+            accelerator_count=4,
+        )
+        if stages.light is not None:
+            attributes.update(fabric.light_metadata, light_lookup_status=lookup_status)
     return dict(
+        **attributes,
         run_kind="physical-serving",
         workload=reference["workload"],
         architecture=layout,
@@ -293,7 +321,7 @@ async def serve_one(fabric, stages, layout, mode, reference, due, origin, capaci
         isl=isl,
         osl=osl,
         scheduler="fcfs-pinned-batch1-one-prefill-buffer",
-        role_chip_ids=[p, dp, 2, 3],
+        role_chip_ids=[p, None, None, 3] if mode == "ar" else [p, dp, 2, 3],
         target_revision=reference["target_revision"],
         batch_size=1,
         decode_start_ms=(decode_at - origin) * 1000,
@@ -319,21 +347,74 @@ async def serve_one(fabric, stages, layout, mode, reference, due, origin, capaci
     )
 
 
+def placement_key(row):
+    p, _, _, v = row["role_chip_ids"]
+    return row["slots"][p], row["slots"][v], row["workload"], row["rid"]
+
+
+def placement_check(controls, row, required=False):
+    """Compare against width-one AR on the same target-prefill/verifier hardware."""
+    key = placement_key(row)
+    ids = row["token_ids"]
+    if len(ids) != row["osl"]:
+        raise ValueError(f"incomplete {key} output")
+    signature = (row["target_revision"], row["seed"], row["isl"], row["osl"])
+    if row["mode"] == "ar":
+        if row["proposed"] or row["draft_kv_bytes"]:
+            raise ValueError(f"speculative work in AR control {key}")
+        ref = (signature, ids, row["matches_reference"])
+        if controls.setdefault(key, ref) != ref:
+            raise ValueError(f"conflicting AR controls for {key}")
+    if key not in controls:
+        if required:
+            raise ValueError(f"missing placement AR control for {key}")
+        return {}
+    expected_signature, expected, native = controls[key]
+    if signature != expected_signature or len(expected) != len(ids):
+        raise ValueError(f"AR prompt, revision or output length differs for {key}")
+    first = next(
+        (i for i, (x, y) in enumerate(zip(ids, expected, strict=True)) if x != y), None
+    )
+    return dict(
+        target_prefill_hardware=key[0],
+        verifier_hardware=key[1],
+        matches_placement_ar=first is None,
+        placement_ar_first_difference=first,
+        placement_ar_matches_native=native,
+    )
+
+
+def load_placement_controls(paths):
+    controls = {}
+    for path in paths:
+        opener = gzip.open if path.suffix == ".gz" else open
+        with opener(path, "rt") as stream:
+            for line in stream:
+                row = json.loads(line)
+                if row.get("run_kind") == "physical-serving" and row["mode"] == "ar":
+                    placement_check(controls, row)
+    return controls
+
+
 def warm(fabric, roles, layout, prompt, cap):
     rid, isl = -1, len(prompt)
+    depth = getattr(fabric, "depth", 4)
     p0, p1, d, v = roles
     for p in [p0, p1] if layout == "direct" else [p0]:
         first = p.start(rid, prompt, cap)
-        for n in range(1, 6):
+        for n in range(1, 2 if getattr(fabric, "ar_only", False) else depth + 2):
             fabric.handoff(p, v, rid, isl, cap)
             v.verify(rid, [first] * n, isl)
         p.evict(rid)
+    if getattr(fabric, "ar_only", False):
+        v.evict(rid)
+        return
     dp = d if layout == "direct" else p1
     dp.start(rid, prompt, cap)
     if dp is not d:
         fabric.handoff(dp, d, rid, isl, cap)
-    d.propose(rid, first, isl, 4, None)
-    d.forecast(rid, isl, 4, first, isl + 1, 4, None)
+    d.propose(rid, first, isl, depth, None)
+    d.forecast(rid, isl, depth, first, isl + 1, depth, None)
     d.resolve(rid, False)
     for role in roles:
         role.evict(rid)
@@ -341,27 +422,45 @@ def warm(fabric, roles, layout, prompt, cap):
 
 async def trace(fabric, roles, layout, mode, slots, refs, params, cap, out):
     stages = Stages(roles, len(refs))
+    lookup = getattr(fabric, "light", None)
+    stages.light = PredictionGate(lookup) if lookup and mode == "ssd" else None
     origin = perf_counter()
     due = arrival_trace(dict(params, n=len(refs)))
     pending = [
         asyncio.create_task(serve_one(fabric, stages, layout, mode, r, at, origin, cap))
         for r, at in zip(refs, due, strict=True)
     ]
-    for future in asyncio.as_completed(pending):
-        row = await future
-        print(
-            json.dumps(
-                {
-                    **getattr(fabric, "run_metadata", {}),
-                    "slots": slots,
-                    "trace_n": len(refs),
-                    **row,
-                },
-                separators=(",", ":"),
-            ),
-            file=out,
-            flush=True,
-        )
+    try:
+        for future in asyncio.as_completed(pending):
+            row = await future
+            if hasattr(fabric, "placement_controls"):
+                row.update(
+                    placement_check(
+                        fabric.placement_controls,
+                        dict(row, slots=slots),
+                        fabric.require_placement,
+                    )
+                )
+            print(
+                json.dumps(
+                    {
+                        **getattr(fabric, "run_metadata", {}),
+                        "slots": slots,
+                        "trace_n": len(refs),
+                        **row,
+                    },
+                    separators=(",", ":"),
+                ),
+                file=out,
+                flush=True,
+            )
+    finally:
+        for task in pending:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        if stages.light is not None:
+            await stages.light.finish()
 
 
 def controls_for_hardware(path, hardware):
@@ -402,7 +501,9 @@ def main():
         choices=["direct", "split-draft"],
         default=["direct", "split-draft"],
     )
-    p.add_argument("--modes", nargs="+", choices=["sd", "ssd"], default=["sd", "ssd"])
+    p.add_argument(
+        "--modes", nargs="+", choices=["ar", "sd", "ssd"], default=["sd", "ssd"]
+    )
     p.add_argument("--requests", type=int, default=10)
     p.add_argument(
         "--references",
@@ -411,6 +512,7 @@ def main():
     )
     for name in ("target", "draft", "out"):
         p.add_argument("--" + name, type=Path, required=True)
+    add_options(p)
     args = p.parse_args()
     if not 1 <= args.requests <= 10:
         p.error("the frozen archive contains the first ten request IDs")
@@ -435,7 +537,13 @@ def main():
         ),
         flush=True,
     )
-    with args.out.open("x", buffering=1) as out:
+    fabric.placement_controls = load_placement_controls(args.placement_ar)
+    fabric.require_placement = bool(args.placement_ar)
+    local_hw = "gpu" if slots == "GGGG" else "tpu"
+    with (
+        configure(fabric, args, max(capacities.values()), local_hw),
+        args.out.open("x", buffering=1) as out,
+    ):
         for w in args.workloads:
             refs = [controls[w, rid] for rid in range(args.requests)]
             cap = capacities[w]
