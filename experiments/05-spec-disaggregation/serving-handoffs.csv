@@ -8,6 +8,10 @@ B,draft,T,T,198180864,20,5.225,5.413,configured intra-node fabric,2.497,-52.21,5
 B,target,G,G,254803968,40,4.628,4.908,configured intra-node fabric,3.169,-31.52,4.553,-1.62
 B,target,T,T,254803968,40,6.611,6.718,configured intra-node fabric,3.169,-52.06,6.635,0.36
 C,draft,G,G,227540992,20,2.67,2.719,configured intra-node fabric,2.846,6.57,2.527,-5.36
+C,draft,G,T,227540992,20,6008.817,6051.354,framed SSH host fit,4401.215,-26.75,,
+C,draft,T,G,227540992,20,6711.229,6780.093,framed SSH host fit,4501.642,-32.92,,
 C,draft,T,T,227540992,20,5.687,5.832,configured intra-node fabric,2.846,-49.96,5.718,0.54
 C,target,G,G,292552704,40,4.601,4.859,configured intra-node fabric,3.617,-21.37,4.693,2.0
+C,target,G,T,292552704,20,6786.089,6894.187,framed SSH host fit,5653.577,-16.69,,
+C,target,T,G,292552704,20,6188.074,6236.052,framed SSH host fit,5782.601,-6.55,,
 C,target,T,T,292552704,40,7.304,7.418,configured intra-node fabric,3.617,-50.47,7.275,-0.39

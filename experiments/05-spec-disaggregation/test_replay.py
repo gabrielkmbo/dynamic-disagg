@@ -28,6 +28,12 @@ class Replay(unittest.TestCase):
         self.assertEqual(link.handoff("framed-ssh", "G", "T", 20), 49)
         self.assertEqual(link.handoff("framed-ssh", "T", "G", 20), 61)
         self.assertEqual(link.handoff("zero", "G", "T", 20), 0)
+        edges = [dict(workload=w, role="target", source="G", destination="T",
+                      bytes=size, device_handoff_p50_ms=ms) for w,size,ms in
+                 (("A",1,5),("B",2,8),("C",3,1000))]
+        link.fit_other_workloads(edges)
+        self.assertEqual(link.handoff("framed-ssh-loo", "G", "T", 3, "C", "target"), 11)
+        self.assertNotIn(("C","draft","G","T"), link.device_fits)
 
     def test_remote_ssd_forecast_and_resolve_are_charged_on_misses(self):
         from types import SimpleNamespace
