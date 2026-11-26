@@ -1,0 +1,176 @@
+"""Pair loaded speculative trials with both the native verifier and the placed greedy control."""
+
+import argparse
+from collections import defaultdict
+import gzip
+import json
+from pathlib import Path
+
+from physical_serving import placement_check
+from score import HERE, presets, summarize, write_table
+from spec_replay import DRAFT_KV, TARGET_KV, arrival_trace
+from ssd import records
+
+
+def pack(paths, dest):
+    """Keep the raw provenance of each repetition when combining VM archives."""
+    with (
+        dest.open("wb") as f,
+        gzip.GzipFile(filename="", fileobj=f, mode="wb", mtime=0) as gz,
+    ):
+        for path in sorted(paths):
+            for r in records([path]):
+                if "source_file" in r:
+                    raise ValueError(f"unexpected nested source in {path}")
+                gz.write(
+                    (
+                        json.dumps(
+                            dict(source_file=path.name, **r), separators=(",", ":")
+                        )
+                        + "\n"
+                    ).encode()
+                )
+
+
+def load_native(path):
+    refs = {}
+    for r in records([path]):
+        if r.get("mode") != "ar":
+            continue
+        if r.get("target_device") == "a100" and r.get("draft_impl") == "flash2":
+            hw = "G"
+        elif r.get("target_device") == "v6e" and r.get("argmax") == "device":
+            hw = "T"
+        else:
+            continue
+        key = hw, r["workload"], r["rid"]
+        if refs.setdefault(key, (r["token_ids"], r["target_revision"])) != (
+            r["token_ids"],
+            r["target_revision"],
+        ):
+            raise ValueError(f"conflicting native controls at {key}")
+    return refs
+
+
+def score_runs(aux, matrix, reference):
+    native = load_native(reference)
+    params = presets()
+    placed = {}
+    runs = defaultdict(list)
+    for origin, path in (("ablation", aux), ("matrix", matrix)):
+        for r in records([path]):
+            if r["run_kind"] != "physical-serving":
+                raise ValueError(path)
+            w, mode, slots, rid = r["workload"], r["mode"], r["slots"], r["rid"]
+            p = params[w]
+            ids, revision = native[slots[-1], w, rid]
+            if (
+                r["seed"] != p["seed"] + rid
+                or r["target_revision"] != revision
+                or r["isl"] != p["isl"]
+                or r["osl"] != p["osl"]
+                or len(r["token_ids"]) != p["osl"]
+                or r["trace_n"] != 10
+                or r["batch_size"] != 1
+                or abs(r["due_ms"] - arrival_trace(dict(p, n=10))[rid]) > 1e-4
+                or r["target_kv_bytes"] != p["isl"] * TARGET_KV
+                or r["draft_kv_bytes"]
+                != (
+                    p["isl"] * DRAFT_KV
+                    if r["architecture"] == "split-draft" and mode != "ar"
+                    else 0
+                )
+                or abs(r["ttft_ms"] - (r["first_ms"] - r["due_ms"])) > 1e-4
+                or abs(r["tpot_ms"] - (r["last_ms"] - r["first_ms"]) / (p["osl"] - 1))
+                > 1e-4
+            ):
+                raise ValueError(
+                    f"shape, time, payload or revision changed in {path}/{w}/{rid}"
+                )
+            r["native"] = ids == r["token_ids"]
+            if r["matches_reference"] != r["native"]:
+                raise ValueError(f"incorrect native parity flag in {path}/{w}/{rid}")
+            if mode == "ar":
+                placement_check(placed, r)
+            source = (
+                r.get("source_file", path.name)
+                if origin == "ablation"
+                else "physical matrix"
+            )
+            key = (
+                w,
+                r["architecture"],
+                slots,
+                mode,
+                r.get("draft_depth", 4),
+                r.get("light_device", "legacy-cpu" if mode == "ssd" else "off"),
+                r.get("predictor_shares_slot"),
+                origin,
+                source,
+            )
+            runs[key].append(r)
+    for key, rs in sorted(runs.items(), key=lambda item: str(item[0])):
+        w, layout, slots, mode, depth, device, chip, origin, source = key
+        if sorted(r["rid"] for r in rs) != list(range(10)):
+            raise ValueError(f"incomplete or repeated {key}")
+        p = params[w]
+        for r in rs:
+            matched = placement_check(placed, r)
+            r["placed"] = matched.get("matches_placement_ar")
+        row = dict(
+            workload=w,
+            architecture=layout,
+            slots=slots,
+            mode=mode,
+            depth=depth,
+            predictor=device,
+            shared_slot=chip,
+            origin=origin,
+            source=source,
+            offered=10,
+            ttft_limit_ms=p["ttft"],
+            tpot_limit_ms=p["tpot"],
+            verification_rounds=sum(r["osl"] - 1 - r["accepted"] for r in rs),
+            proposed=sum(r["proposed"] for r in rs),
+            accepted=sum(r["accepted"] for r in rs),
+            forecasts=sum(r["forecasts"] for r in rs),
+            hits=sum(r["hits"] for r in rs),
+        )
+        for name in ("ready", "late", "busy"):
+            row["lookups_" + name] = (
+                sum(r["light_lookup_status"][name] for r in rs)
+                if "light_lookup_status" in rs[0]
+                else ""
+            )
+        for name in ("native", "placed"):
+            known = sum(r[name] is not None for r in rs)
+            matches = sum(r[name] is True for r in rs)
+            scored = [
+                r if r[name] is True else dict(rid=r["rid"], ttft_ms=None, tpot_ms=None)
+                for r in rs
+            ]
+            m, _ = summarize(scored, p["ttft"], p["tpot"])
+            row[name + "_controls"] = known
+            row[name + "_matches"] = matches if known else ""
+            row[name + "_mismatching_rids"] = ",".join(
+                str(r["rid"])
+                for r in sorted(rs, key=lambda r: r["rid"])
+                if r[name] is False
+            )
+            row[name + "_fixed_slo_passes"] = m["slo_passes"] if known == 10 else ""
+            for k in ("joint90_ttft_ms", "joint90_tpot_ms"):
+                row[name + "_" + k] = round(m[k], 4) if matches == 10 else ""
+        yield row
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--pack", type=Path, nargs="+")
+    ap.add_argument("--aux", type=Path, default=HERE / "ablations.jsonl.gz")
+    ap.add_argument("--matrix", type=Path, default=HERE / "measured-requests.jsonl.gz")
+    ap.add_argument("--reference", type=Path, default=HERE / "exact-native.jsonl.gz")
+    ap.add_argument("--out", type=Path, default=HERE / "matched-baselines.csv")
+    args = ap.parse_args()
+    if args.pack:
+        pack(args.pack, args.aux)
+    write_table(args.out, score_runs(args.aux, args.matrix, args.reference))
