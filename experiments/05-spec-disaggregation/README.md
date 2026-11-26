@@ -51,6 +51,13 @@ On four A100s, the workload C SSD controls produced 640 exact tokens each. The C
 
 Both serving runners accept `--modes ar sd ssd --depth 4 --light-device cpu`. AR uses the same arrivals, target prefill, KV handoff and pinned verifier as SD and SSD. Each row records the full output and its equality to the verifier host’s frozen greedy reference. Running AR first also compares each later output to greedy decoding with the same prefill hardware, verifier hardware, workload, request ID, seed, revision and token lengths. Use `--placement-ar controls.jsonl` to require these matches in a later run. A remote prefill can change greedy tokens through numerical differences; the two parity fields expose that case.
 
+With drafting disabled, the two layouts produced identical greedy tokens for all 60 combinations of prompt and cross-host prefill direction. Comparing those outputs to greedy with both target stages on the verifier host gives the following full-sequence match counts. They provide independent controls for evaluating speculation after moving prefill. [Greedy timings](matched-baselines.csv) · [Request outputs](ablations.jsonl.gz)
+
+| Target prefill → verifier | A (10 requests) | B (10 requests) | C (10 requests) |
+|---|---:|---:|---:|
+| A100 → v6e | 2 | 5 | 6 |
+| v6e → A100 | 2 | 6 | 8 |
+
 Repeat `--modes ssd` at the same depth and offer with `--light-device gpu --light-chip I` and `--light-device tpu --light-chip J`. The CPU, CUDA and JAX/XLA implementations predict the same accepted prefix and correction or bonus from committed history and the current proposal. Lookup runs concurrently with verification. Only predictions ready before verification can launch the following draft round. Records count ready, late and busy lookups, executed forecasts and correct forecasts. Choosing an assigned prefill slot shares the four-chip inventory. An unassigned accelerator is recorded as a fifth chip. A mixed placement uses the existing role stream for remote prediction. An auxiliary remote predictor for a homogeneous placement accepts a persistent command ending in `light_predictor.py` via `--light-peer`.
 
 Use `light_predictor.py --check --device gpu --chip 0 --capacity 2048 --depth 4` (or `tpu`) to verify physical outcomes before timing. The original four-chip matrix uses its pinned synchronous CPU lookup; for a matched device comparison, rerun the CPU arm with explicit `--light-device cpu`.
