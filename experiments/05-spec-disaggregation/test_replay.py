@@ -58,6 +58,27 @@ class Replay(unittest.TestCase):
         self.assertEqual(metrics['slo_passes'], 8)
         self.assertEqual(frontier, [[1, 100], [100, 1]])
 
+    def test_async_predictor_skips_late_and_busy_lookups(self):
+        from matched_replay import decode
+
+        rounds = [[4, 1, 0, 0, 1, True]] * 3 + [[4, 1, 0, 0, 0, None]]
+        costs = [(4, 10)] * len(rounds)
+        def run(latency):
+            calls = []
+            def lookup(produced, index):
+                self.assertTrue(produced)
+                calls.append(index)
+                return latency
+            elapsed = decode(None, None, "C", "ssd", "intra", False,
+                             {"rounds": rounds}, costs, lookup)
+            return elapsed, calls
+
+        # Early predictions hide all three next proposals. A tie goes to verify.
+        self.assertEqual(run(1), (44, [0, 1, 2]))
+        self.assertEqual(run(10), (56, [0, 1, 2]))
+        # The second round begins before the first lookup has returned.
+        self.assertEqual(run(20), (56, [0, 2]))
+
     def test_two_lanes_share_kv_serialization(self):
         posts = [(1.0, ('a100', 'v6e'), 3.0, 7.0)]
         metrics, _, _ = serve(PARAMS, [0.0, 0.0], [(1.0, 12.0)], 2, (1.0, 11.0, posts))

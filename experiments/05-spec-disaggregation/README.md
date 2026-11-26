@@ -45,6 +45,8 @@ For workload C, the table below integrates sampled power on the two assigned A10
 | GTGT | 9.67 | 12.55 | 11.97 |
 | TGTG | 10.78 | 11.85 | 11.33 |
 
+On four A100s, the workload C SSD controls produced 640 exact tokens each. The CPU n-gram predictor used 4.50 kJ across the four GPU boards (0.142 output tokens/J). Sharing the target-prefill GPU for prediction used 5.90 kJ (0.109 tokens/J). Each placement ran once. Host power is outside this measurement.
+
 ### Matched AR, SD and SSD
 
 Both serving runners accept `--modes ar sd ssd --depth 4 --light-device cpu`. AR uses the same arrivals, target prefill, KV handoff and pinned verifier as SD and SSD. Each row records the full output and its equality to the verifier host’s frozen greedy reference. Running AR first also compares each later output to greedy decoding with the same prefill hardware, verifier hardware, workload, request ID, seed, revision and token lengths. Use `--placement-ar controls.jsonl` to require these matches in a later run. A remote prefill can change greedy tokens through numerical differences; the two parity fields expose that case.

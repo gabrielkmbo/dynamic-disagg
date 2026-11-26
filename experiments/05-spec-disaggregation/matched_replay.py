@@ -81,30 +81,74 @@ class Protocol:
         return delay_ms(link, size) + delay_ms(link, 8)
 
 
-def decode(corpus, protocol, w, mode, link, remote, sample, durations):
+def decode(corpus, protocol, w, mode, link, remote, sample, durations, lookup=None):
+    """A filled next-round branch bypasses the next neural proposal on a hit."""
     rounds = sample["rounds"]
     propose = protocol.rpc(link) if remote else 0.0
     forecast = protocol.rpc(link, "forecast") if remote else 0.0
     resolve = protocol.rpc(link, "resolve") if remote else 0.0
-    elapsed = 0.0
+    elapsed = lookup_free = 0.0
+    saved = False
     for i, (width, _, _, _, calls, hit) in enumerate(rounds):
         draft, verify = durations[i]
-        if width:
+        if width and not saved:
             elapsed += draft + propose
+        saved = False
+        start = elapsed
         elapsed += verify
-        if mode == "ssd":
-            # Frozen physical runner evaluates the host predictor before dispatching
-            # the two async tasks, including requests where it ultimately abstains.
+        if mode != "ssd" or not calls:
+            continue
+        if lookup is None:
+            # The original host policy runs before the verifier task is dispatched.
             elapsed += calls * corpus.ngram[w]
-            if hit is not None and i + 1 < len(rounds):
-                next_draft = durations[i + 1][0]
-                elapsed += max(0.0, forecast + next_draft - verify) + resolve
-                if hit:
-                    elapsed -= next_draft + propose
+            ready_after_dispatch = 0.0
+        else:
+            if lookup_free > start:
+                continue
+            ready_after_dispatch = lookup(hit is not None, i)
+            lookup_free = start + ready_after_dispatch
+            if ready_after_dispatch >= verify:
+                continue
+        if hit is not None and i + 1 < len(rounds):
+            elapsed += (
+                max(0.0, ready_after_dispatch + forecast + durations[i + 1][0] - verify)
+                + resolve
+            )
+            saved = hit
     return elapsed
 
 
-def simulate(corpus, protocol, w, p, arch, slots, mode, link):
+def fit_predictors(samples):
+    """Fit CPU lookup time per outcome type, leaving the evaluated request ID out."""
+    fitted = {}
+    for w in presets():
+        for v, origin in (("G", "a100"), ("T", "v6e")):
+            for rid in range(10):
+                for produced in (False, True):
+                    rs = [
+                        r
+                        for r in samples
+                        if r["workload"] == w
+                        and r["origin"] == origin
+                        and r["rid"] != rid
+                        and r["ready"] is produced
+                    ]
+                    if not rs:
+                        rs = [
+                            r
+                            for r in samples
+                            if r["origin"] == origin
+                            and r["rid"] != rid
+                            and r["ready"] is produced
+                        ]
+                    fitted[w, v, rid, produced] = tuple(
+                        median(r[k] for r in rs)
+                        for k in ("local_ms", "remote_compute_ms", "remote_rtt_ms")
+                    )
+    return fitted
+
+
+def simulate(corpus, protocol, w, p, arch, slots, mode, link, light=None):
     pfree = [0.0] * 4
     turn = 0.0
     v = slots[3]
@@ -144,8 +188,29 @@ def simulate(corpus, protocol, w, p, arch, slots, mode, link):
             pfree[src] = end + (rpc if slots[src] != v else 0.0)  # source evict
             ready = max(ready, pfree[src])
         networked_draft = slots[d] != v
+
+        def cpu_lookup(produced, index):
+            local, peer, cloud = protocol.light[w, v, rid, produced]
+            if light == "cpu":
+                return local
+            if link.removesuffix("-loo") == "framed-ssh":
+                return cloud
+            if link == "compute-only":
+                return peer
+            return (
+                peer + delay_ms(link, sample["light_bytes"][index]) + delay_ms(link, 16)
+            )
+
         elapsed = decode(
-            corpus, protocol, w, mode, link, networked_draft, sample, costs
+            corpus,
+            protocol,
+            w,
+            mode,
+            link,
+            networked_draft,
+            sample,
+            costs,
+            cpu_lookup if light else None,
         )
         last = ready + elapsed
         turn = last + (rpc if networked_draft else 0.0)  # final remote eviction
@@ -219,6 +284,7 @@ def run(args):
         )
     write_table(args.handoffs, edges)
     corpus = Corpus(checked_samples([args.profiles]))
+    protocol.light = fit_predictors(list(records([args.cpu_probe])))
     params = presets()
     drains = defaultdict(dict)
     for rec in records([args.raw]):
@@ -226,8 +292,46 @@ def run(args):
         drains[key][rec["rid"]] = rec["last_ms"] / 1000
     with args.measured.open() as f:
         observed = list(csv.DictReader(f))
-    results = []
+    with args.baselines.open() as f:
+        extra = {
+            (r["workload"], r["architecture"], r["slots"], r["predictor"]): r
+            for r in csv.DictReader(f)
+            if r["predictor"] in ("cpu", "peer-cpu")
+            and r["mode"] == "ssd"
+            and r["depth"] == "4"
+        }
+    cases = []
     for r in observed:
+        w, layout, slots, mode = (
+            r["workload"],
+            r["architecture"],
+            r["slots"],
+            r["mode"].lower(),
+        )
+        if not args.light:
+            times = drains[w, layout, slots, mode]
+            cases.append(
+                (r, None, round(max(times.values()), 3) if len(times) == 10 else "")
+            )
+        if mode != "ssd":
+            continue
+        for light in ("cpu", "peer-cpu"):
+            if (args.light and args.light != light) or (
+                light == "peer-cpu" and len(set(slots)) == 1
+            ):
+                continue
+            a = extra.get((w, layout, slots, light))
+            status = (
+                ("measured" if a["native_matches"] == "10" else "token mismatch")
+                if a
+                else "unmeasured"
+            )
+            case = dict(r, status=status)
+            for m in ("ttft", "tpot"):
+                case[f"joint90_{m}_ms"] = a[f"native_joint90_{m}_ms"] if a else ""
+            cases.append((case, light, ""))
+    results = []
+    for r, light, drain in cases:
         w, layout, slots, mode = (
             r["workload"],
             r["architecture"],
@@ -243,7 +347,7 @@ def run(args):
             links = (*links, links[-1] + "-loo")
         for link in ("compute-only", *links):
             model, flag = simulate(
-                corpus, protocol, w, params[w], layout, slots, mode, link
+                corpus, protocol, w, params[w], layout, slots, mode, link, light
             )
             row = dict(
                 workload=w,
@@ -251,15 +355,12 @@ def run(args):
                 slots=slots,
                 mode=mode,
                 link=link,
+                predictor=light or ("legacy-cpu" if mode == "ssd" else "off"),
                 qualification=flag,
                 measured_status=r["status"],
                 pred_slo_passes=model["slo_passes"],
                 predicted_trace_drain_s=round(model["trace_drain_s"], 3),
-                observed_trace_drain_s=(
-                    round(max(drains[w, layout, slots, mode].values()), 3)
-                    if len(drains[w, layout, slots, mode]) == 10
-                    else ""
-                ),
+                observed_trace_drain_s=drain,
             )
             for metric in ("ttft", "tpot"):
                 col = "joint90_" + metric + "_ms"
@@ -281,10 +382,24 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--light",
+        choices=("cpu", "peer-cpu"),
+        help="model the deadline-aware CPU predictor, local or across the role link",
+    )
+    parser.add_argument(
+        "--cpu-probe", type=Path, default=HERE / "cpu-predictor-link.jsonl.gz"
+    )
+    parser.add_argument(
+        "--baselines", type=Path, default=HERE / "matched-baselines.csv"
+    )
     parser.add_argument("--profiles", type=Path, default=HERE / "exact-native.jsonl.gz")
     parser.add_argument("--probe", type=Path, default=HERE / "serving-link.jsonl")
     parser.add_argument("--measured", type=Path, default=HERE / "measured-serving.csv")
     parser.add_argument("--raw", type=Path, default=HERE / "measured-requests.jsonl.gz")
     parser.add_argument("--handoffs", type=Path, default=HERE / "serving-handoffs.csv")
     parser.add_argument("--out", type=Path, default=HERE / "matched-replay.csv.gz")
-    run(parser.parse_args())
+    args = parser.parse_args()
+    if args.light and args.out == HERE / "matched-replay.csv.gz":
+        args.out = HERE / f"matched-replay-{args.light}.csv.gz"
+    run(args)

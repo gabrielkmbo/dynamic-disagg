@@ -91,7 +91,10 @@ def checked_samples(files):
             raise ValueError(
                 "speculation and its oracle used different target checkpoints"
             )
-        rounds, pos = [], 1
+        rounds, pos, light_bytes = [], 1, []
+        history_bytes = (
+            len(json.dumps(prompt, separators=(",", ":"))) + 1 + len(str(tokens[0]))
+        )
         for q in r["rounds"] if d else ():
             cand = q["proposed_token_ids"]
             accepted, count = q["accepted"], q["emitted"]
@@ -116,6 +119,10 @@ def checked_samples(files):
             ):
                 raise ValueError("live and offline forecasts disagree")
             rounds.append([len(cand), count, q["draft_ms"], q["verify_ms"], calls, hit])
+            light_bytes.append(
+                3 + history_bytes + len(json.dumps(cand, separators=(",", ":")))
+            )
+            history_bytes += sum(1 + len(str(t)) for t in tokens[pos : pos + count])
             pos += count
         if d and pos != len(tokens):
             raise ValueError(f"incomplete exact trace {filename}/{seed}")
@@ -161,6 +168,7 @@ def checked_samples(files):
                 ttft=r["ttft_ms"],
                 tpot=r["tpot_ms"],
                 rounds=rounds,
+                light_bytes=light_bytes,
             )
         )
     if not output:
@@ -241,7 +249,9 @@ class Corpus:
             if key[0] == w and key[1] == v and key[5] == source_mode and key[3]
         ]
         if seed is not None:
-            found = [(key, [r for r in group if r["seed"] == seed]) for key, group in found]
+            found = [
+                (key, [r for r in group if r["seed"] == seed]) for key, group in found
+            ]
             found = [(key, group) for key, group in found if group]
         if not found:
             return None, ""
@@ -319,6 +329,7 @@ class Corpus:
 
     def stages(self, w, p, slots, ids, link, mode, row):
         _, _, d, v = ids
+
         def name(i):
             return slots[i] + "." + str(i)
 
