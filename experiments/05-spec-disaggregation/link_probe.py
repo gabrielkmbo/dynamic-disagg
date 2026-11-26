@@ -1,15 +1,17 @@
 """Measure speculative control RPCs and checksummed mock KV on the serving SSH transport."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import random
 import socket
 import subprocess
 import sys
+from threading import Barrier, Event, local
 from time import perf_counter_ns
 
-from mixed_serving import receive, send
+from mixed_serving import Peer, receive, send, service
 from score import HERE, presets
 from ssd import jan_prompt, predict_outcome, records
 from spec_replay import DRAFT_KV, TARGET_KV
@@ -116,6 +118,122 @@ def measure(peer, samples, warmups):
             raise RuntimeError("benchmark peer failed")
 
 
+class DuplexPeer:
+    """CPU substitute for a pair of device workers behind the normal role stream."""
+
+    workers = range(2)
+
+    def dispatch(self, op, args, data=b""):
+        if op == "prepare":
+            src, dst = args
+            self.incoming = payload(src)
+            self.outgoing = payload(dst)
+            return True, b""
+        if op == "import" and data == self.incoming:
+            return len(data), b""
+        if op == "export":
+            return len(self.outgoing), self.outgoing
+        raise ValueError("unexpected synthetic KV or operation")
+
+
+class FrameOrder:
+    """Observe the first writer while Peer holds its normal frame lock."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.started = Event()
+        self.worker = local()
+        self.first = None
+
+    def write(self, data):
+        if self.first is None and getattr(self.worker, "op", None):
+            self.first = self.worker.op
+            self.started.set()
+        return self.stream.write(data)
+
+    def flush(self):
+        return self.stream.flush()
+
+
+def duplex(peer_command, samples, warmups, order="race", workloads="ABC"):
+    if not peer_command:
+        service(DuplexPeer(), sys.stdin.buffer, sys.stdout.buffer)
+        return
+    with subprocess.Popen(
+        peer_command, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as proc:
+        stream = FrameOrder(proc.stdin)
+        peer = Peer(proc.stdout, stream)
+        try:
+            for w in workloads:
+                p = presets()[w]
+                for outbound_role in ("target", "draft"):
+                    sizes = (p["isl"] * TARGET_KV, p["isl"] * DRAFT_KV)
+                    size_out, size_in = (
+                        sizes if outbound_role == "target" else sizes[::-1]
+                    )
+                    blob, expected = (
+                        payload(size_out),
+                        hashlib.sha256(payload(size_in)).digest(),
+                    )
+                    peer.call("prepare", size_out, size_in)
+                    for i in range(warmups + samples):
+                        gate = Barrier(3)
+                        stream.first = None
+                        stream.started.clear()
+
+                        def xfer(op):
+                            stream.worker.op = op
+                            gate.wait()
+                            start = perf_counter_ns()
+                            if order not in ("race", op) and not stream.started.wait(
+                                30
+                            ):
+                                raise TimeoutError("first KV frame was never admitted")
+                            n, body = peer.call(
+                                op, data=blob if op == "import" else b""
+                            )
+                            end = perf_counter_ns()
+                            if op == "import":
+                                if n != size_out:
+                                    raise ValueError("incomplete import")
+                            elif (
+                                n != size_in
+                                or hashlib.sha256(body).digest() != expected
+                            ):
+                                raise ValueError("incomplete export")
+                            return start, end
+
+                        with ThreadPoolExecutor(2) as pool:
+                            push, pull = [
+                                pool.submit(xfer, mode) for mode in ("import", "export")
+                            ]
+                            gate.wait()
+                            a, b = push.result(), pull.result()
+                        if i >= warmups:
+                            print(
+                                json.dumps(
+                                    dict(
+                                        workload=w,
+                                        gpu_to_tpu_role=outbound_role,
+                                        order=order,
+                                        first_frame=stream.first,
+                                        gpu_to_tpu_bytes=size_out,
+                                        tpu_to_gpu_bytes=size_in,
+                                        export_tpu_ms=(b[1] - b[0]) / 1e6,
+                                        import_tpu_ms=(a[1] - a[0]) / 1e6,
+                                        both_ms=(max(a[1], b[1]) - min(a[0], b[0]))
+                                        / 1e6,
+                                    )
+                                ),
+                                flush=True,
+                            )
+        finally:
+            peer.close()
+        if proc.wait():
+            raise RuntimeError("duplex peer failed")
+
+
 def cpu_responder(src, out):
     while True:
         msg, _ = receive(src)
@@ -211,8 +329,21 @@ if __name__ == "__main__":
     parser.add_argument("--warmups", type=int, default=1)
     parser.add_argument("--peer", nargs=argparse.REMAINDER)
     parser.add_argument("--cpu-predictor", action="store_true")
+    parser.add_argument(
+        "--duplex",
+        action="store_true",
+        help="time concurrent full-size target and draft KV in opposite directions",
+    )
+    parser.add_argument(
+        "--first-frame", choices=("race", "import", "export"), default="race"
+    )
+    parser.add_argument(
+        "--workloads", choices=tuple("ABC"), nargs="+", default=list("ABC")
+    )
     args = parser.parse_args()
-    if args.cpu_predictor and (args.peer or args.stdio):
+    if args.duplex and (args.peer or args.stdio):
+        duplex(args.peer, args.samples, args.warmups, args.first_frame, args.workloads)
+    elif args.cpu_predictor and (args.peer or args.stdio):
         predictor_probe(args.peer)
     elif args.stdio:
         server()
