@@ -36,9 +36,17 @@ Run `python3 physical_serving.py --target "$TARGET" --draft "$DRAFT" --out servi
 
 The native schedulers ran these same ten arrivals with four colocated replicas, 1P/3D, 2P/2D and 3P/1D. With 64 decode slots per A100, 119/120 executions met Jan’s fixed timing limits. All 51 executions that matched frozen batch-one greedy also met those limits. All 69 differing streams had the same first token and shared at least one decode step with another request before or at the first differing token. With one slot per decoder, all 30 selected-placement outputs matched the frozen control, and 12/30 met both fixed SLOs. The v6e native scheduler uses batch-one queues and matched 120/120 frozen outputs. Its fixed SLOs held for 33/120. Each workload reuses ten distinct prompts across placements.
 
-The figure selects one jointly attainable TTFT/TPOT pair per mode and workload. Filled dots require nine frozen-matching outputs. Open dots show timing for nine requests where every tested placement fell below nine matches. The one-slot A100 controls repeat the selected 64-slot placement. The results table contains all placements, the selected rows and both timing-only and token-qualified scores. [Scores and SLO counts](measured-baselines.csv) · [Per-request clocks, A100 token IDs and v6e output digests](native-pd-requests.jsonl.gz)
+Four colocated A100s ran vLLM 0.30.0 and the frozen Flash2 engine with the same BF16 weights, 64 slots per replica and the same ten timed requests. The latency pair in each column covers at least nine requests by timing. Counts give fixed timing passes and then the subset that also reproduced every frozen greedy token. vLLM timestamps host-streamed tokens. Flash2 timestamps worker token readiness. Both runs exclude HTTP.
 
-From this directory, run `python3 plot_baselines.py --export-traces /tmp/jan-prefix` to rebuild the figure and write the three JSONL inputs with their original Poisson arrival offsets. Use one file with the [native A100 runner](../../scripts/run_experiment.py) or [v6e scheduler](../../backends/tpu/replay.py), ten requests and seed 1234. The GPU runs use Flash2, one prompt per prefill, 2,048 sequence capacity and four NCCL P2P channels.
+| Workload | vLLM TTFT / TPOT (ms) | Frozen TTFT / TPOT (ms) | vLLM timing / exact passes | Frozen timing / exact passes |
+|---|---:|---:|---:|---:|
+| A | 72.69 / 13.52 | 56.67 / 13.59 | 10 / 3 | 10 / 3 |
+| B | 156.89 / 14.29 | 128.69 / 14.31 | 10 / 4 | 10 / 4 |
+| C | 160.37 / 17.13 | 142.28 / 17.55 | 10 / 4 | 10 / 5 |
+
+The figure selects one jointly attainable TTFT/TPOT pair per mode and workload. Filled dots require nine frozen-matching outputs. Open dots show timing for nine requests in configurations with fewer than nine matches to frozen greedy. The one-slot A100 controls repeat the selected 64-slot placement. The results table contains all placements, the selected rows and both timing-only and token-qualified scores. [Scores and SLO counts](measured-baselines.csv) · [Per-request clocks, A100 token IDs and v6e output digests](native-pd-requests.jsonl.gz)
+
+From this directory, run `python3 plot_baselines.py --export-traces /tmp/jan-prefix` to rebuild the figure and write the three JSONL inputs with their original Poisson arrival offsets. Use one file with the [native A100 runner](../../scripts/run_experiment.py) or [v6e scheduler](../../backends/tpu/replay.py), ten requests and seed 1234. The native A100 runs use Flash2, one prompt per prefill, 2,048 sequence capacity and four NCCL P2P channels. To repeat the colocated vLLM comparison, run `python -m scripts.bench_vllm --trace /tmp/jan-prefix/A.jsonl --n-requests 10 --max-slots 64 --seed 1234 --out vllm-A.jsonl` from the repository root under vLLM 0.30.0. Substitute the B or C trace for its corresponding run. [vLLM reference runner](../../scripts/bench_vllm.py)
 
 ### Compute and reserved capacity
 
@@ -72,6 +80,19 @@ With drafting disabled, the two layouts produced identical greedy tokens for all
 
 In a separate four-chip control, two resident target/drafter pairs served alternating C requests with no target or draft KV handoff. All 60 A100 and v6e outputs matched frozen greedy. On A100 the two pairs completed 2.05, 1.63 and 1.62 requests/s for AR, SD and SSD. On v6e the rates were 1.87, 1.53 and 1.53. Every group met both Jan limits on two of ten requests. [Paired timings, throughput and exact-output counts](matched-baselines.csv)
 
+On workload B, a one-token draft gave the lowest balanced joint latency on both four-A100 layouts. Moving the whole drafter to v6e favored eight tokens per proposal. All ten requests reproduced frozen greedy in every arm. Each TTFT (s) / TPOT (ms) pair covers at least nine of the same ten requests.
+
+| Draft depth | Four A100s, whole drafter | Four A100s, split drafter | A100 target, whole v6e drafter |
+|---:|---:|---:|---:|
+| 1 | **29.51 / 47.15** | **34.45 / 31.24** | 65.26 / 108.19 |
+| 2 | 29.69 / 47.73 | 34.66 / 31.68 | 57.67 / 95.66 |
+| 4 | 30.29 / 49.85 | 35.66 / 33.31 | 49.87 / 86.97 |
+| 5 | 30.65 / 51.16 | 36.23 / 34.48 | 48.37 / 86.29 |
+| 8 | 31.57 / 55.20 | 37.68 / 38.17 | **45.38 / 85.81** |
+| 15 | 34.48 / 65.01 | 41.99 / 46.37 | 47.52 / 99.81 |
+
+On the four-A100 whole-drafter placement, the longer horizons K=10, 20 and 40 yielded 32.32 / 57.62, 36.71 / 72.91, 45.40 / 102.98 respectively. The best homogeneous and mixed depths each met Jan’s fixed SLO on one of ten requests. The mixed K=1 and K=2 runs met it on zero. [Matched timings, token counts and throughput](matched-baselines.csv)
+
 Repeat `--modes ssd` at the same depth and offer with `--light-device gpu --light-chip I` and `--light-device tpu --light-chip J`. The CPU, CUDA and JAX/XLA implementations predict the same accepted prefix and correction or bonus from committed history and the current proposal. Lookup runs concurrently with verification. Only predictions ready before verification can launch the following draft round. Records count ready, late and busy lookups, executed forecasts and correct forecasts. Choosing an assigned prefill slot shares the four-chip inventory. An unassigned accelerator is recorded as a fifth chip. A mixed placement uses the existing role stream for remote prediction. An auxiliary remote predictor for a homogeneous placement accepts a persistent command ending in `light_predictor.py` via `--light-peer`.
 
 Use `light_predictor.py --check --device gpu --chip 0 --capacity 2048 --depth 4` (or `tpu`) to verify physical outcomes before timing. The original four-chip matrix uses its pinned synchronous CPU lookup; for a matched device comparison, rerun the CPU arm with explicit `--light-device cpu`.
@@ -82,17 +103,17 @@ On C with a split drafter and four A100s, the CPU predictor reached **6.606 s TT
 
 ### Full placement matrices
 
-Each [TTFT](measured-full-ttft.png) and [TPOT](measured-full-tpot.png) matrix has 24 placements per workload. Each cell reports SD and SSD separately. 104 of 144 placement/workload/mode combinations have ten completed requests, and 56 matched the verifier’s independent greedy control on all ten. For a mismatching mode, the cell reports its exact-output count. Dashes mark unmeasured modes. Darker shading ranks the lowest eligible latency within each workload. Run `python3 plot_measured.py --full` to regenerate both matrices. [Results and parity by placement](measured-serving.csv)
+Each [TTFT](measured-full-ttft.png) and [TPOT](measured-full-tpot.png) matrix has 24 placements per workload. Each cell reports SD and SSD separately. 106 of 144 placement/workload/mode combinations have ten completed requests, and 56 matched the verifier’s independent greedy control on all ten. For a mismatching mode, the cell reports its exact-output count. Dashes mark unmeasured modes. Darker shading ranks the lowest eligible latency within each workload. Run `python3 plot_measured.py --full` to regenerate both matrices. [Results and parity by placement](measured-serving.csv)
 
 This table selects the frozen-exact mode and placement with the smallest worst normalized joint latency. Each listed pair covers at least nine of ten requests. TTFT is in seconds and TPOT in ms/token.
 
 | Workload | Tested placements | Best overall | Best mixed | Highest fixed-SLO count |
 |---|---:|---|---|---:|
-| A | 4/24 | GGGG together SSD · 125.75 / 45.17 | — | 1/10 |
+| A | 5/24 | GGGG together SSD · 125.75 / 45.17 | — | 1/10 |
 | B | 24/24 | GGGG together SSD · 27.13 / 48.26 | GGTG together SSD · 47.05 / 87.19 | 1/10 |
 | C | 24/24 | GGGG together SSD · 5.63 / 52.47 | GGTG together SSD · 9.86 / 101.04 | 1/10 |
 
-The [placement-greedy TTFT matrix](measured-placement-ttft.png) and [TPOT matrix](measured-placement-tpot.png) score against an independent autoregressive run on the same target-prefill and verifier chips. A dagger marks equality with placement AR and a divergence from the verifier’s standalone greedy output. 104 of 104 measured modes matched all ten placement-greedy streams. Against standalone greedy, the two crossed target directions (A100 prefill → v6e verify, then the reverse) matched B: 5/10 and 6/10 · C: 6/10 and 8/10. The same divergence also occurred with drafting disabled. Reproduce with `python3 plot_measured.py --placement-ar ablations.jsonl.gz`. [Scores and parity counts](measured-placement-serving.csv) · [Joint threshold pairs](measured-placement-frontiers.csv.gz)
+The [placement-greedy TTFT matrix](measured-placement-ttft.png) and [TPOT matrix](measured-placement-tpot.png) score against an independent autoregressive run on the same target-prefill and verifier chips. A dagger marks equality with placement AR and a divergence from the verifier’s standalone greedy output. 106 of 106 measured modes matched all ten placement-greedy streams. Against standalone greedy, the two crossed target directions (A100 prefill → v6e verify, then the reverse) matched B: 5/10 and 6/10 · C: 6/10 and 8/10. The same divergence also occurred with drafting disabled. Reproduce with `python3 plot_measured.py --placement-ar ablations.jsonl.gz`. [Scores and parity counts](measured-placement-serving.csv) · [Joint threshold pairs](measured-placement-frontiers.csv.gz)
 
 ### Mixed GPU/TPU serving
 

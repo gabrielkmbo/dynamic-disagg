@@ -13,12 +13,20 @@ import math
 import os
 from pathlib import Path
 import random
+import struct
 import tempfile
 import time
 
 import constants
 from scripts.jan_workload import add_trace_arguments, apply_workload, workload_metadata
 from scripts.run_experiment import load_max_slots, load_trace, prepare_trace
+
+
+def clock_anchor():
+    """Bracket the wall-clock read so monotonic token times can be joined to telemetry."""
+    before = time.monotonic_ns()
+    wall = time.time_ns()
+    return before, wall, time.monotonic_ns()
 
 
 async def run_replica(rank, config, work, gate, start):
@@ -94,6 +102,7 @@ async def run_replica(rank, config, work, gate, start):
             (rid, prompt(config["seed"] + rid, length), output, offset)
             for rid, length, output, offset in work
         ]
+        clock_before = clock_anchor()
         if gate.wait(timeout=900) == 0:
             start.value = time.monotonic() + 1
         gate.wait(timeout=30)
@@ -103,9 +112,11 @@ async def run_replica(rank, config, work, gate, start):
                 for rid, ids, size, offset in jobs
             )
         )
-        return dict(
-            vllm=vllm.__version__, device=torch.cuda.get_device_name(0), rows=rows
-        )
+        clock_after = clock_anchor()
+        for row, (_, ids, _, _) in zip(rows, jobs):
+            row["prompt_i32_sha256"] = hashlib.sha256(struct.pack(f"<{len(ids)}i", *ids)).hexdigest()
+        return dict(vllm=vllm.__version__, device=torch.cuda.get_device_name(0), rows=rows,
+                    clocks=[clock_before, clock_after])
     finally:
         engine.shutdown()
 
@@ -218,7 +229,9 @@ def main():
             (r for replica in ranks for r in replica["rows"]), key=lambda r: r["rid"]
         )
         config.update(
-            vllm_version=ranks[0]["vllm"], devices=[r["device"] for r in ranks]
+            vllm_version=ranks[0]["vllm"], devices=[r["device"] for r in ranks],
+            replica_clocks=[r["clocks"] for r in ranks],
+            runner_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         )
         output = scratch / "run.jsonl"
         with output.open("w") as stream:
