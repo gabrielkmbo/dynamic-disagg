@@ -71,6 +71,12 @@ We then controlled which frame the GPU coordinator wrote first, testing both tar
 
 For opposing target and draft KV flows, `framed-ssh-serialized` makes both directions share one transfer queue. Independent-direction versus serialized replay put the C SD trace drain at **77.0–121.9 s** for GPU target prefill and **77.4–121.4 s** in reverse. The measured traces drained in **95.2 s** and **82.1 s** respectively. These are full-trace comparisons, distinct from per-request TTFT and TPOT. [Queue-model outputs and observed drains](matched-replay.csv.gz)
 
+### Does the calibrated link predict loaded serving?
+
+![Calibrated SSH replay against actual mixed-cluster serving](replay-validation.png)
+
+We compared each prediction with a full ten-request run that reproduced greedy output on the same target-prefill and verifier hardware. Across all 40 mixed SD/SSD configurations on B, the median absolute error was **5.26% for joint-90 TTFT** and **4.90% for TPOT**. On C it was **9.96% and 8.95%**. Both metrics were within 20% of observation for 37/40 B configurations and 38/40 C configurations. The largest discrepancy was a 24.8% underestimate of B TPOT. These figures validate the existing cloud link and scheduler on these traces. RDMA numbers use assumed bandwidth and latency. Run `python3 matched_replay.py --validation-plot replay-validation.png` to reproduce the comparison. [Per-placement predictions and observations](matched-replay.csv.gz)
+
 ### Repeating the placement study
 
 1. Hold Jan's preset, first ten arrivals, model revisions and kernel versions fixed. Measure four colocated target replicas and ordinary 1P/3D, 2P/2D and 3P/1D as serving baselines. The matched batch-one AR control uses the same target-prefill and verifier placement as its speculative comparison.

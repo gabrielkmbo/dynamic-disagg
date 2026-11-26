@@ -280,6 +280,78 @@ def handoff_scores(raw, protocol):
         )
 
 
+def plot_validation(source, destination):
+    """Compare the pre-calibrated SSH replay to exact, same-placement greedy trials."""
+    import gzip
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
+
+    with gzip.open(source, "rt") as stream:
+        rows = [
+            r for r in csv.DictReader(stream)
+            if r["link"] == "framed-ssh" and r["measured_source"] == "physical matrix"
+            and r["placed_greedy_matches"] == "10" and len(set(r["slots"])) == 2
+            and r["predictor"] == ("off" if r["mode"] == "sd" else "legacy-cpu")
+        ]
+    if not rows:
+        raise ValueError("no mixed matrix trials with ten placement-greedy matches")
+
+    palette = {
+        (False, False): ("Token/control only", "#286b84"),
+        (True, False): ("Target KV", "#a55026"),
+        (False, True): ("Draft KV", "#46825c"),
+        (True, True): ("Both caches", "#81558e"),
+    }
+    fig, axes = plt.subplots(1, 2, figsize=(10.2, 5.8))
+    fig.subplots_adjust(left=.09, right=.975, bottom=.268, top=.75, wspace=.26)
+    for axis, metric, scale, label in zip(
+        axes, ("ttft", "tpot"), (1000, 1),
+        ("Time to first token (s)", "Time per output token (ms)"), strict=True,
+    ):
+        points = []
+        for r in rows:
+            slots = r["slots"]
+            route = (slots[0] != slots[3], r["architecture"] == "split-draft" and slots[1] != slots[2])
+            observed = float(r[f"placed_{metric}_ms"]) / scale
+            predicted = float(r[f"pred_{metric}_ms"]) / scale
+            points.append((observed, predicted))
+            color = palette[route][1]
+            axis.scatter(observed, predicted, s=25, edgecolor=color, linewidth=.9,
+                         facecolor=color if r["measured_status"] == "measured" else "none", alpha=.8)
+        low = min(min(q) for q in points) / 1.22
+        high = max(max(q) for q in points) * 1.22
+        axis.fill_between([low, high], [low * .8, high * .8], [low * 1.2, high * 1.2],
+                          color="#efefed", zorder=0)
+        axis.plot([low, high], [low, high], "--", lw=.9, color="#627177", zorder=1)
+        axis.set(xscale="log", yscale="log", xlim=(low, high), ylim=(low, high),
+                 aspect="equal", xlabel="Measured", ylabel="Predicted")
+        for ax in (axis.xaxis, axis.yaxis):
+            ax.set_major_locator(LogLocator(base=10, subs=(1, 2, 5)))
+            ax.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}"))
+            ax.set_minor_formatter(NullFormatter())
+        axis.set_title(label, loc="left", fontweight="bold", fontsize=12)
+        axis.grid(which="major", color="#d4d9da", lw=.5, alpha=.6)
+        axis.spines[["top", "right"]].set_visible(False)
+    fig.text(.06, .94, "Can isolated compute and link timings predict a serving run?",
+             fontsize=16, weight="bold", color="#163032")
+    counts = {w:sum(r["workload"] == w for r in rows) for w in "ABC"}
+    fig.text(.06, .885, "Real mixed GPU/TPU link  ·  Joint-90 bounds  ·  " +
+             " / ".join(f"{w} {n}" for w, n in counts.items()) + " measured configurations", fontsize=10)
+    handles = [Line2D([], [], marker="o", linestyle="none", color=color, label=label)
+               for label, color in palette.values()]
+    fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(.5, .13),
+               ncol=4, frameon=False, fontsize=9)
+    fig.text(.06, .082, "The gray band is ±20% of measured latency. Outlined points match greedy with the same "
+             "prefill and verifier placement.", fontsize=9)
+    fig.text(.06, .047, "Filled points also match greedy computed entirely on the verifier’s hardware. Each point uses ten arrivals.", fontsize=9)
+    fig.savefig(destination, dpi=170, facecolor="white")
+    plt.close(fig)
+
+
 def run(args):
     with args.probe.open() as f:
         probes = list(map(json.loads, f))
@@ -439,7 +511,10 @@ if __name__ == "__main__":
     parser.add_argument("--raw", type=Path, default=HERE / "measured-requests.jsonl.gz")
     parser.add_argument("--handoffs", type=Path, default=HERE / "serving-handoffs.csv")
     parser.add_argument("--out", type=Path, default=HERE / "matched-replay.csv.gz")
+    parser.add_argument("--validation-plot", type=Path, help="draw predicted versus measured mixed-serving latency")
     args = parser.parse_args()
     if args.light and args.out == HERE / "matched-replay.csv.gz":
         args.out = HERE / f"matched-replay-{args.light}.csv.gz"
     run(args)
+    if args.validation_plot:
+        plot_validation(args.out, args.validation_plot)

@@ -82,9 +82,17 @@ On C with a split drafter and four A100s, the CPU predictor reached **6.606 s TT
 
 ### Full placement matrices
 
-Each [TTFT](measured-full-ttft.png) and [TPOT](measured-full-tpot.png) matrix has 24 placements per workload. Each cell reports SD and SSD separately. 32 of 144 placement/workload/mode combinations have ten completed requests, and 28 matched the verifier’s independent greedy control on all ten. For a mismatching mode, the cell reports its exact-output count. On C, each mode matched 6/10 with GPU target prefill and TPU verification (GTGT), and 8/10 in the reverse placement (TGTG). Dashes mark unmeasured modes. Darker shading ranks the lowest eligible latency within each workload. Run `python3 plot_measured.py --full` to regenerate both matrices. [Results and parity by placement](measured-serving.csv)
+Each [TTFT](measured-full-ttft.png) and [TPOT](measured-full-tpot.png) matrix has 24 placements per workload. Each cell reports SD and SSD separately. 104 of 144 placement/workload/mode combinations have ten completed requests, and 56 matched the verifier’s independent greedy control on all ten. For a mismatching mode, the cell reports its exact-output count. Dashes mark unmeasured modes. Darker shading ranks the lowest eligible latency within each workload. Run `python3 plot_measured.py --full` to regenerate both matrices. [Results and parity by placement](measured-serving.csv)
 
-The [placement-greedy TTFT matrix](measured-placement-ttft.png) and [TPOT matrix](measured-placement-tpot.png) score against an independent autoregressive run on the same target-prefill and verifier chips. A dagger marks ten outputs equal to that AR control with fewer than ten matching the verifier’s standalone greedy output. Both modes match their placement AR on all ten C requests in GTGT and TGTG. The divergence from standalone greedy also occurs with drafting disabled. Reproduce with `python3 plot_measured.py --placement-ar ablations.jsonl.gz`. [Scores and parity counts](measured-placement-serving.csv) · [Joint threshold pairs](measured-placement-frontiers.csv.gz)
+This table selects the frozen-exact mode and placement with the smallest worst normalized joint latency. Each listed pair covers at least nine of ten requests. TTFT is in seconds and TPOT in ms/token.
+
+| Workload | Tested placements | Best overall | Best mixed | Highest fixed-SLO count |
+|---|---:|---|---|---:|
+| A | 4/24 | GGGG together SSD · 125.75 / 45.17 | — | 1/10 |
+| B | 24/24 | GGGG together SSD · 27.13 / 48.26 | GGTG together SSD · 47.05 / 87.19 | 1/10 |
+| C | 24/24 | GGGG together SSD · 5.63 / 52.47 | GGTG together SSD · 9.86 / 101.04 | 1/10 |
+
+The [placement-greedy TTFT matrix](measured-placement-ttft.png) and [TPOT matrix](measured-placement-tpot.png) score against an independent autoregressive run on the same target-prefill and verifier chips. A dagger marks equality with placement AR and a divergence from the verifier’s standalone greedy output. 104 of 104 measured modes matched all ten placement-greedy streams. Against standalone greedy, the two crossed target directions (A100 prefill → v6e verify, then the reverse) matched B: 5/10 and 6/10 · C: 6/10 and 8/10. The same divergence also occurred with drafting disabled. Reproduce with `python3 plot_measured.py --placement-ar ablations.jsonl.gz`. [Scores and parity counts](measured-placement-serving.csv) · [Joint threshold pairs](measured-placement-frontiers.csv.gz)
 
 ### Mixed GPU/TPU serving
 
