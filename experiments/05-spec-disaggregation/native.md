@@ -2,7 +2,7 @@
 
 These are synchronized, batch-one service measurements with real model weights. Jan's A/B/C prompts come from the frozen engine's deterministic generator. The paper-shaped prompts use repository Python source at 4,096/512 and 8,192/1,024 input/output tokens. Each worker has its own KV cache. The GPU/TPU cross-host workers exchange token IDs through a persistent SSH connection.
 
-The target is [Qwen3-8B](https://huggingface.co/Qwen/Qwen3-8B/tree/b968826d9c46dd6066d109eabc6255188de91218). The neural drafter is [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B/tree/c1899de289a04d12100db370d81485cdf75e47ca). Both have the same tokenizer JSON SHA-256. We also profiled [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B/tree/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e) on v6e. A100-SXM4-40GB runs use BF16 Hugging Face SDPA. V6e uses the project JAX block verifier. The GPU VM's Intel Xeon uses FP32 for CPU neural drafting. CPU stage microbenchmarks used six threads, direct CPU draft requests used eight, and CPU lookup microbenchmarks used one. A draft prefilled on the A100 and decoded on the CPU crosses the link in BF16, then converts KV to FP32. The CUDA runs shared a node across concurrent experiments on separate GPUs.
+The target is [Qwen3-8B](https://huggingface.co/Qwen/Qwen3-8B/tree/b968826d9c46dd6066d109eabc6255188de91218). The neural drafter is [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B/tree/c1899de289a04d12100db370d81485cdf75e47ca). Both have the same tokenizer JSON SHA-256. We also profiled [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B/tree/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e) on v6e. The original survey used BF16 Hugging Face SDPA on A100-SXM4-40GB and the project JAX block verifier on v6e. The GPU VM's Intel Xeon uses FP32 for CPU neural drafting. CPU stage microbenchmarks used six threads, direct CPU draft requests used eight, and CPU lookup microbenchmarks used one. A draft prefilled on the A100 and decoded on the CPU crosses the link in BF16, then converts KV to FP32. The CUDA runs shared a node across concurrent experiments on separate GPUs.
 
 ## Reading the measurements
 
@@ -15,6 +15,25 @@ On C the colocated A100 HF target-only control passed token parity on 10/10, wit
 On one A100 8,192/1,024 coding prompt, depths 5/10/20/40 took 54.16/68.79/100.43/170.37 ms per token versus 50.71 ms for natural AR. All four streams diverged from that reference. At 4,096/512, depths 8 and 15 took 73.73 and 105.86 ms per token versus 56.06 ms for AR on the same prompt.
 
 On v6e, the natural 8,192/1,024 coding trial fell from 19.39 ms/token for AR to 12.43 ms/token at K=5, but each K diverged from AR at output token index 108. Padding every query to width 41 made all four speculative streams identical to *padded* AR. Padded AR itself differed from natural AR. Under a fixed width-nine verifier at 4,096/512, the 0.6B drafter reached 9.40 ms/token at K=4 versus 10.59 ms/token with the 1.7B drafter. Each configuration used one code prompt and matched its paired width-nine AR. Across Jan A/B/C seeds 0 and 1, natural width-one verification matched the frozen TPU decoder at all 3,712 checked token positions. The strict serial K=4 verifier with early exit matched both full Jan A streams but took 18.90/18.61 ms per token versus 15.71/15.37 for AR.
+
+## Physical verifier and paper-size controls
+
+Gimlet’s verifier scores K draft tokens and a bonus position in one target forward pass. The frozen A100 engine advances a one-token CUDA graph until rejection. The v6e runs that same sequential rule in a compiled loop. We tested the parallel and frozen algorithms on pinned Qwen3-8B and 0.6B checkpoints. Each result below measures one request at a time. The serving matrix measures joint attainment under load. [Gimlet’s disaggregation method](https://gimletlabs.ai/blog/draft-model-disaggregation) · [Corsair benchmark](https://gimletlabs.ai/blog/low-latency-spec-decode-corsair)
+
+**Parallel verification.** For Jan request 7 on A/B/C, the A100 Hugging Face SDPA run at K=5 matched its own width-one greedy output on C alone. All three differed from frozen Flash2. Even width-one HF diverged from frozen on B and C. Swapping the accumulated KV and next-token decoder independently showed BF16 near-ties. On B, either frozen component changed the winner. On C both were required. On v6e, K=5 cut TPOT from 15.28 to 5.84 ms on A and 15.28 to 9.46 ms on B, but changed the generated token at output index 34 and 319, respectively (zero-based).
+
+On v6e C request 7, the first K=5 run compiled partial final-verifier shapes during decoding and took 72.24 ms/token. Prewarming widths 1–6 lowered it to **13.26 ms/token**, versus 15.25 for a freshly measured width-one run. TTFT was 66.59 versus 66.62 ms. All 64 tokens matched both that run and frozen greedy. This result covers one prompt.
+
+**Frozen paper-size trials.** We used one repository-code prompt per shape and compared every depth against the same device’s greedy output. Each target and drafter shared one chip. Both A100 models used Flash2. All speculative outputs matched their paired greedy run, and every tested depth increased TPOT. A separate 4K A100 trial using the HF drafter took 71.59 and 93.62 ms/token at K=8 and 15. The current prompts first differ from the older archived code at input token 3299. [Full outputs, input manifests, per-round timings and scoring code](paper-controls.zip)
+
+| Device and input/output tokens | K | TPOT in K order (ms) | TTFT range (ms) |
+|---|---|---|---|
+| A100 · 4,096/512 | 0, 8, 15 | 13.35, 17.20, 18.64 | 265.20–266.49 |
+| v6e · 4,096/512 | 0, 8, 15 | 19.25, 22.33, 24.57 | 154.32–154.48 |
+| A100 · 8,192/1,024 | 0, 5, 10, 20, 40 | 13.83, 17.27, 18.15, 19.95, 24.34 | 574.12–578.16 |
+| v6e · 8,192/1,024 | 0, 5, 10, 20, 40 | 20.32, 25.80, 27.25, 31.28, 39.69 | 437.17–437.21 |
+
+The 8K A100 diagnostic raised the 8,192-token admission ceiling to 9,216 in one process and used the same kernels with a larger KV allocation. The fresh width-one control used that same capacity. Native v6e supports the larger capacity directly. Greedy outputs differed between devices on both code prompts.
 
 ## Reproducing a run
 
