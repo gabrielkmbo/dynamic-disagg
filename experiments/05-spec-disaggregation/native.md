@@ -26,6 +26,17 @@ Gimlet’s verifier scores K draft tokens and a bonus position in one target for
 
 **TPU block implementation.** Mapping one-query attention with `lax.map` produced an incorrect second token on all three request-7 pilots. For C it predicted 90,689 instead of 151,645. A block-causality check traced the difference to layer 0 and ruled out the KV write method, the choice of future candidates and buffer donation for that case. Batched queries and statically unrolled attention both recovered the expected second token. With grouped projections they still diverged later on A and B. Statically unrolled attention with single-row QKV, feed-forward and vocabulary projections matched **all 18,560 frozen output tokens** on the first ten Jan prompts for each workload at K=5. Median isolated TPOT was 21.23, 18.76 and 34.53 ms on A, B and C, respectively, with target and draft on separate v6e chips. [Kernel variants, layer diagnostics and complete outputs](paper-controls.zip)
 
+### Loaded verification at depth five
+
+On four v6e chips, both the frozen sequential verifier and the parallel verifier reproduced the complete greedy stream in every workload C trial. Each table entry is a TTFT in seconds and TPOT in ms/token attained by the same nine of ten arrivals. One of ten met Jan’s fixed limits in each of the ten measured groups.
+
+| C on four v6e | Frozen AR | Frozen SD | Parallel SD | Frozen SSD | Parallel SSD |
+|---|---:|---:|---:|---:|---:|
+| Whole drafter | 5.20 / 45.40 | 6.70 / 62.70 | 8.87 / 115.76 | 6.40 / 62.97 | 8.52 / 115.97 |
+| Split draft prefill | 6.18 / 29.89 | 7.97 / 41.34 | 11.11 / 78.52 | 7.69 / 41.59 | 10.81 / 78.98 |
+
+The parallel variant scored all proposed positions in one model pass with singleton projections. Its TPOT was 1.84–1.90× the matched frozen verifier’s TPOT under load. All 100 complete outputs matched frozen greedy. The archive contains the per-request tokens and clocks, both 90% threshold frontiers and commands to reproduce them. [Loaded K5 serving archive](block-serving.zip)
+
 **Frozen paper-size trials.** We used one repository-code prompt per shape and compared every depth against the same device’s greedy output. Each target and drafter shared one chip. Both A100 models used Flash2. All speculative outputs matched their paired greedy run, and every tested depth increased TPOT. A separate 4K A100 trial using the HF drafter took 71.59 and 93.62 ms/token at K=8 and 15. The current prompts first differ from the older archived code at input token 3299. [Full outputs, input manifests, per-round timings and scoring code](paper-controls.zip)
 
 | Device and input/output tokens | K | TPOT in K order (ms) | TTFT range (ms) |
