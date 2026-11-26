@@ -58,6 +58,21 @@ class Replay(unittest.TestCase):
         self.assertEqual(metrics['slo_passes'], 8)
         self.assertEqual(frontier, [[1, 100], [100, 1]])
 
+    def test_opposite_bulk_frames_can_overlap_or_serialize_on_one_stream(self):
+        from types import SimpleNamespace
+        from matched_replay import simulate as replay
+
+        corpus = SimpleNamespace(source=lambda *a, **kw: ([{"rounds": []}], "exact"),
+                                 stage_costs=lambda *a: (0, 0, []))
+        protocol = SimpleNamespace(rpc=lambda *a: 0, handoff=lambda *a: 10)
+        with patch("matched_replay.arrival_trace", return_value=[0.0, 0.0]):
+            def drain(link):
+                result, _ = replay(corpus, protocol, "C", dict(PARAMS, isl=1, seed=1234),
+                                   "split-draft", "TGTG", "sd", link)
+                return result["trace_drain_s"]
+            self.assertEqual(drain("framed-ssh"), 0.020)
+            self.assertEqual(drain("framed-ssh-serialized"), 0.040)
+
     def test_async_predictor_skips_late_and_busy_lookups(self):
         from matched_replay import decode
 

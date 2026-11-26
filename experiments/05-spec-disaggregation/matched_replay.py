@@ -63,7 +63,7 @@ class Protocol:
         link = link.removesuffix("-loo")
         if link == "compute-only":
             return 0.0
-        if link == "framed-ssh":
+        if link in ("framed-ssh", "framed-ssh-serialized"):
             return self.control[op]
         return 2 * delay_ms(link, 16)
 
@@ -75,7 +75,7 @@ class Protocol:
             return base + size * slope
         if src == dst:
             return wire(src + ".0", dst + ".1", "intra", size)
-        if link == "framed-ssh":
+        if link in ("framed-ssh", "framed-ssh-serialized"):
             base, slope = self.bulk["import" if src == "G" else "export"]
             return max(0.0, base + size * slope)
         return delay_ms(link, size) + delay_ms(link, 8)
@@ -177,14 +177,28 @@ def simulate(corpus, protocol, w, p, arch, slots, mode, link, light=None):
         # per directed route on both endpoints of the physical runner.
         routes = {}
         ready = max(first, draft_at, turn)
-        for at, src, dst, unit in sorted(transfers):
+
+        def transfer_order(item):
+            at, src, _, _ = item
+            return (
+                max(turn, at),
+                (slots[src] != v if link == "framed-ssh-serialized" else False),
+                at,
+            )
+
+        for at, src, dst, unit in sorted(transfers, key=transfer_order):
             path = slots[src], slots[dst]
-            end = max(at, turn, routes.get(path, 0.0)) + protocol.handoff(
+            route = (
+                "shared-stream"
+                if link == "framed-ssh-serialized" and path[0] != path[1]
+                else path
+            )
+            end = max(at, turn, routes.get(route, 0.0)) + protocol.handoff(
                 link, *path, unit * p["isl"], w, "target" if dst == 3 else "draft"
             )
             if path[0] == path[1] and path[0] != v:
                 end += rpc  # coordinator invokes a remote device-to-device copy
-            routes[path] = end
+            routes[route] = end
             pfree[src] = end + (rpc if slots[src] != v else 0.0)  # source evict
             ready = max(ready, pfree[src])
         networked_draft = slots[d] != v
@@ -193,7 +207,7 @@ def simulate(corpus, protocol, w, p, arch, slots, mode, link, light=None):
             local, peer, cloud = protocol.light[w, v, rid, produced]
             if light == "cpu":
                 return local
-            if link.removesuffix("-loo") == "framed-ssh":
+            if link.removesuffix("-loo") in ("framed-ssh", "framed-ssh-serialized"):
                 return cloud
             if link == "compute-only":
                 return peer
@@ -358,6 +372,10 @@ def run(args):
             edge_keys.append((w, "draft", slots[ids[1]], slots[ids[2]]))
         if all(edge in protocol.device_fits for edge in edge_keys):
             links = (*links, links[-1] + "-loo")
+        if len(edge_keys) == 2:
+            _, _, src, dst = edge_keys[0]
+            if src != dst and edge_keys[1][2:] == (dst, src):
+                links = (*links, "framed-ssh-serialized")
         for link in ("compute-only", *links):
             model, flag = simulate(
                 corpus, protocol, w, params[w], layout, slots, mode, link, light
