@@ -431,7 +431,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--hardware", required=True, choices=["a100", "v6e"])
     ap.add_argument("--slots", required=True)
-    ap.add_argument("--layout", choices=["direct", "split-draft"], required=True)
+    ap.add_argument(
+        "--layout", choices=["direct", "split-draft", "paired"], required=True
+    )
     ap.add_argument("--target", type=Path, required=True)
     ap.add_argument("--draft", type=Path, required=True)
     ap.add_argument("--out", type=Path, help="required on the verifier host")
@@ -466,6 +468,10 @@ def main():
     ):
         ap.error("specify a mixed four-chip placement and 1–10 requests")
     hw = "G" if args.hardware == "a100" else "T"
+    if args.layout == "paired" and (args.slots[0] != args.slots[3] or args.drafter_rpc):
+        ap.error(
+            "paired serving requires both target workers on the verifier host and the default RPC policy"
+        )
     if args.drafter_rpc and (args.slots[2] == args.slots[3] or args.modes != ["ssd"]):
         ap.error("--drafter-rpc requires a remote neural drafter and --modes ssd")
     coordinator = hw == args.slots[-1]

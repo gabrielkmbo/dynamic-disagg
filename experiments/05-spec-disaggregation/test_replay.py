@@ -226,6 +226,20 @@ class Replay(unittest.TestCase):
             self.assertTrue(all(b["decode_start_ms"] >= a["last_ms"] for a,b in zip(rows,rows[1:])))
             self.assertTrue(all(r["draft_kv_bytes"] == (0 if layout == "direct" else 20) for r in rows))
 
+        # Each target/drafter pair serves its own FIFO and keeps both model caches resident.
+        for mode in ("ar", "sd", "ssd"):
+            output = io.StringIO()
+            asyncio.run(trace(Fabric(), [Worker() for _ in range(4)], "paired", mode, "GTTG",
+                              refs, dict(rate=1e8,seed=1234), 8, output))
+            rows = sorted(map(json.loads, output.getvalue().splitlines()), key=lambda row: row["rid"])
+            for r in rows:
+                target, draft = (0, 1) if r["rid"] % 2 == 0 else (3, 2)
+                self.assertEqual(r["role_chip_ids"], [target, None, None, target] if mode == "ar"
+                                 else [target, draft, draft, target])
+                self.assertTrue(r["matches_reference"])
+                self.assertEqual((r["target_kv_bytes"], r["draft_kv_bytes"]), (0, 0))
+            self.assertTrue(all(b["first_ms"] >= a["last_ms"] for a, b in zip(rows, rows[2:])))
+
     def test_gpu_slot_requires_correct_request_across_handoffs(self):
         from unittest.mock import Mock
         from physical_serving import GPUWorker

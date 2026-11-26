@@ -169,11 +169,13 @@ class LocalRoles:
 class Stages:
     """FIFO per chip; a KV handoff reserves both physical endpoints until admission."""
 
-    def __init__(self, roles, n):
+    def __init__(self, roles, n, lanes=1):
         self.roles = roles
         self.buffers = [asyncio.Lock() for _ in roles]
-        self.turns = [asyncio.Event() for _ in range(n + 1)]
-        self.turns[0].set()
+        self.lanes = lanes
+        self.turns = [asyncio.Event() for _ in range(n + lanes)]
+        for event in self.turns[:lanes]:
+            event.set()
         self.bulk = defaultdict(asyncio.Lock)
         self.locks = [asyncio.Lock() for _ in roles]
 
@@ -196,8 +198,13 @@ async def serve_one(fabric, stages, layout, mode, reference, due, origin, capaci
     isl, osl = len(prompt), len(golden)
     await asyncio.sleep(max(0, origin + due / 1000 - perf_counter()))
     admitted = perf_counter()
-    p = rid % 2 if layout == "direct" else 0
-    dp = 2 if layout == "direct" else 1
+    draft_chip, verifier = 2, 3
+    if layout == "paired":
+        verifier, draft_chip = (0, 1) if rid % 2 == 0 else (3, 2)
+        p, dp = verifier, draft_chip
+    else:
+        p = rid % 2 if layout == "direct" else 0
+        dp = 2 if layout == "direct" else 1
     roles = stages.roles
     turn = stages.turns[rid]
 
@@ -225,10 +232,12 @@ async def serve_one(fabric, stages, layout, mode, reference, due, origin, capaci
 
     depth = getattr(fabric, "depth", 4)
     if mode == "ar":
-        target = await prepare(p, 3)
+        target = await prepare(p, verifier)
         draft = (None, 0.0, None, 0, 0.0)
     else:
-        target, draft = await asyncio.gather(prepare(p, 3), prepare(dp, 2))
+        target, draft = await asyncio.gather(
+            prepare(p, verifier), prepare(dp, draft_chip)
+        )
     first, target_prefill_ms, first_at, target_size, target_wire_ms = target
     decode_at = perf_counter()
     output, catchup, saved = [first], None, None
@@ -241,13 +250,15 @@ async def serve_one(fabric, stages, layout, mode, reference, due, origin, capaci
         pos = isl + len(output) - 1
         if saved is None:
             cand = (
-                (await stage(2, "propose", output[-1], pos, width, catchup))[0]
+                (await stage(draft_chip, "propose", output[-1], pos, width, catchup))[0]
                 if width
                 else []
             )
         else:
             cand, saved = saved, None
-        decision = asyncio.create_task(stage(3, "verify", [output[-1]] + cand, pos))
+        decision = asyncio.create_task(
+            stage(verifier, "verify", [output[-1]] + cand, pos)
+        )
         tentative = None
         if mode == "ssd" and remaining > 2 * depth + 2:
             if stages.light is None:
@@ -261,7 +272,7 @@ async def serve_one(fabric, stages, layout, mode, reference, due, origin, capaci
                 count, bonus = predicted
                 tentative = asyncio.create_task(
                     stage(
-                        2,
+                        draft_chip,
                         "forecast",
                         pos,
                         width,
@@ -287,15 +298,15 @@ async def serve_one(fabric, stages, layout, mode, reference, due, origin, capaci
                 hit = (count, verified[-1]) == predicted
                 forecasts += 1
                 hits += int(hit)
-                await stage(2, "resolve", hit)
+                await stage(draft_chip, "resolve", hit)
                 if hit:
                     saved = branch
         catchup = cand[-1] if width and count == width else None
     if mode == "ar":
-        await stage(3, "evict")
+        await stage(verifier, "evict")
     else:
-        await asyncio.gather(stage(2, "evict"), stage(3, "evict"))
-    stages.turns[rid + 1].set()
+        await asyncio.gather(stage(draft_chip, "evict"), stage(verifier, "evict"))
+    stages.turns[rid + stages.lanes].set()
     first_ms, last_ms = (first_at - origin) * 1000, (released - origin) * 1000
     diff = next((i for i, (a, b) in enumerate(zip(output, golden)) if a != b), None)
     if len(output) != osl:
@@ -320,8 +331,14 @@ async def serve_one(fabric, stages, layout, mode, reference, due, origin, capaci
         seed=reference["seed"],
         isl=isl,
         osl=osl,
-        scheduler="fcfs-pinned-batch1-one-prefill-buffer",
-        role_chip_ids=[p, None, None, 3] if mode == "ar" else [p, dp, 2, 3],
+        scheduler=(
+            "round-robin-two-target-draft-pairs"
+            if layout == "paired"
+            else "fcfs-pinned-batch1-one-prefill-buffer"
+        ),
+        role_chip_ids=[p, None, None, verifier]
+        if mode == "ar"
+        else [p, dp, draft_chip, verifier],
         target_revision=reference["target_revision"],
         batch_size=1,
         decode_start_ms=(decode_at - origin) * 1000,
@@ -400,6 +417,19 @@ def warm(fabric, roles, layout, prompt, cap):
     rid, isl = -1, len(prompt)
     depth = getattr(fabric, "depth", 4)
     p0, p1, d, v = roles
+    if layout == "paired":
+        for target, drafter in ((p0, p1), (v, d)):
+            first = target.start(rid, prompt, cap)
+            for n in range(1, 2 if getattr(fabric, "ar_only", False) else depth + 2):
+                target.verify(rid, [first] * n, isl)
+            target.evict(rid)
+            if not getattr(fabric, "ar_only", False):
+                drafter.start(rid, prompt, cap)
+                drafter.propose(rid, first, isl, depth, None)
+                drafter.forecast(rid, isl, depth, first, isl + 1, depth, None)
+                drafter.resolve(rid, False)
+                drafter.evict(rid)
+        return
     for p in [p0, p1] if layout == "direct" else [p0]:
         first = p.start(rid, prompt, cap)
         for n in range(1, 2 if getattr(fabric, "ar_only", False) else depth + 2):
@@ -421,7 +451,7 @@ def warm(fabric, roles, layout, prompt, cap):
 
 
 async def trace(fabric, roles, layout, mode, slots, refs, params, cap, out):
-    stages = Stages(roles, len(refs))
+    stages = Stages(roles, len(refs), lanes=2 if layout == "paired" else 1)
     lookup = getattr(fabric, "light", None)
     stages.light = PredictionGate(lookup) if lookup and mode == "ssd" else None
     origin = perf_counter()
@@ -500,7 +530,7 @@ def main():
     p.add_argument(
         "--layouts",
         nargs="+",
-        choices=["direct", "split-draft"],
+        choices=["direct", "split-draft", "paired"],
         default=["direct", "split-draft"],
     )
     p.add_argument(

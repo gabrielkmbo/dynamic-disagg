@@ -73,7 +73,8 @@ def score_runs(aux, matrix, reference):
                 or r["trace_n"] != 10
                 or r["batch_size"] != 1
                 or abs(r["due_ms"] - arrival_trace(dict(p, n=10))[rid]) > 1e-4
-                or r["target_kv_bytes"] != p["isl"] * TARGET_KV
+                or r["target_kv_bytes"]
+                != (0 if r["architecture"] == "paired" else p["isl"] * TARGET_KV)
                 or r["draft_kv_bytes"]
                 != (
                     p["isl"] * DRAFT_KV
