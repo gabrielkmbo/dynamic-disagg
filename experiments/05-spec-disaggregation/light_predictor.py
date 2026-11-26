@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 from random import Random
 import shlex
+import socket
 import subprocess
 import sys
 
@@ -97,7 +98,7 @@ class AcceleratorPredictor:
 
 
 class CPUPredictor:
-    info = {"hardware": "cpu", "device": "coordinator CPU"}
+    info = {"hardware": "cpu", "device": "host CPU", "hostname": socket.gethostname()}
     __call__ = staticmethod(predict_outcome)
 
 
@@ -195,8 +196,8 @@ def add_options(parser):
     )
     parser.add_argument(
         "--light-device",
-        choices=("cpu", "gpu", "tpu"),
-        help="measure a deadline-aware SSD predictor on this hardware",
+        choices=("cpu", "peer-cpu", "gpu", "tpu"),
+        help="measure SSD prediction on the coordinating CPU, peer CPU, CUDA or TPU",
     )
     parser.add_argument("--light-chip", default=0, type=int)
     parser.add_argument(
@@ -220,7 +221,10 @@ def configure(fabric, args, cap, local_hw, peer=None):
             raise ValueError("--light-peer requires --light-device")
         yield
         return
-    device = args.light_device
+    placement = args.light_device
+    device = "cpu" if placement == "peer-cpu" else placement
+    if placement == "peer-cpu" and (peer is None or args.light_peer):
+        raise ValueError("peer-cpu uses the existing mixed serving connection")
     resident = [
         i for i, s in enumerate(args.slots) if s == ("G" if device == "gpu" else "T")
     ]
@@ -229,7 +233,7 @@ def configure(fabric, args, cap, local_hw, peer=None):
             args.light_peer, device, args.light_chip, cap, args.depth
         )
         transport = "command-stdio"
-    elif device == "cpu" or device == local_hw:
+    elif placement == "cpu" or placement == local_hw:
         lookup = build(device, args.light_chip, cap, args.depth)
         transport = "local"
     else:
@@ -258,7 +262,7 @@ def configure(fabric, args, cap, local_hw, peer=None):
         fabric.light = lookup
         shared = device != "cpu" and args.light_chip in resident and not args.light_peer
         fabric.light_metadata = dict(
-            light_device=device,
+            light_device=placement,
             light_worker=lookup.info,
             light_transport=transport,
             light_query_payload="full committed prefix and current proposal",

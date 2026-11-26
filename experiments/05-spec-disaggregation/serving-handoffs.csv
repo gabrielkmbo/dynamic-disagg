@@ -1,0 +1,13 @@
+workload,role,source,destination,bytes,measurements,device_handoff_p50_ms,device_handoff_p90_ms,predictor,predicted_ms,error_pct,other_workloads_pred_ms,other_workloads_error_pct
+A,draft,G,G,66060288,20,1.884,2.139,configured intra-node fabric,0.929,-50.69,1.24,-34.18
+A,draft,T,T,66060288,20,3.008,3.212,configured intra-node fabric,0.929,-69.11,3.146,4.59
+A,target,G,G,84934656,40,4.336,4.863,configured intra-node fabric,1.153,-73.4,4.614,6.42
+A,target,T,T,84934656,40,3.622,3.776,configured intra-node fabric,1.153,-68.17,3.492,-3.58
+B,draft,G,G,198180864,20,2.41,2.443,configured intra-node fabric,2.497,3.63,2.527,4.86
+B,draft,T,T,198180864,20,5.225,5.413,configured intra-node fabric,2.497,-52.21,5.2,-0.48
+B,target,G,G,254803968,40,4.628,4.908,configured intra-node fabric,3.169,-31.52,4.553,-1.62
+B,target,T,T,254803968,40,6.611,6.718,configured intra-node fabric,3.169,-52.06,6.635,0.36
+C,draft,G,G,227540992,20,2.67,2.719,configured intra-node fabric,2.846,6.57,2.527,-5.36
+C,draft,T,T,227540992,20,5.687,5.832,configured intra-node fabric,2.846,-49.96,5.718,0.54
+C,target,G,G,292552704,40,4.601,4.859,configured intra-node fabric,3.617,-21.37,4.693,2.0
+C,target,T,T,292552704,40,7.304,7.418,configured intra-node fabric,3.617,-50.47,7.275,-0.39

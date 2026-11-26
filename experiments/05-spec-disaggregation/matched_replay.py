@@ -7,7 +7,9 @@ from isolated exact-greedy experiments, independently of the loaded traces.
 """
 
 import argparse
+from collections import defaultdict
 import csv
+import math
 import json
 from pathlib import Path
 from statistics import median
@@ -15,6 +17,7 @@ from statistics import median
 from exact_replay import Corpus, checked_samples, role_slots
 from score import HERE, presets, summarize, write_table
 from spec_replay import DRAFT_KV, TARGET_KV, arrival_trace, wire
+from ssd import records
 from transport import LINKS, delay_ms
 
 
@@ -22,6 +25,7 @@ class Protocol:
     def __init__(self, rows):
         self.control = {}
         self.bulk = {}
+        self.device_fits = {}
         for r in rows:
             if r["case"] == "controls":
                 self.control[r["op"]] = median(r["rtt_ms"])
@@ -37,12 +41,34 @@ class Protocol:
                 raise ValueError("bulk calibration has a nonpositive slope")
             self.bulk[op] = median(a["rtt_ms"]) - a["body_bytes"] * slope, slope
 
+    def fit_other_workloads(self, edges):
+        """Fit device-to-device costs on the two other Jan shapes for each held-out case."""
+        by_path = defaultdict(dict)
+        for r in edges:
+            by_path[r["role"], r["source"], r["destination"]][r["workload"]] = (
+                r["bytes"],
+                r["device_handoff_p50_ms"],
+            )
+        for path, points in by_path.items():
+            for held_out in presets():
+                anchors = sorted(pair for w, pair in points.items() if w != held_out)
+                if len(anchors) != 2:
+                    continue
+                (a, t0), (b, t1) = anchors
+                slope = max(0.0, (t1 - t0) / (b - a))
+                base = max(0.0, ((t0 - a * slope) + (t1 - b * slope)) / 2)
+                self.device_fits[(held_out, *path)] = (base, slope)
+
     def rpc(self, link, op="propose"):
+        link = link.removesuffix("-loo")
         if link == "framed-ssh":
             return self.control[op]
         return 2 * delay_ms(link, 16)
 
-    def handoff(self, link, src, dst, size):
+    def handoff(self, link, src, dst, size, w=None, role=None):
+        if link.endswith("-loo"):
+            base, slope = self.device_fits[w, role, src, dst]
+            return base + size * slope
         if src == dst:
             return wire(src + ".0", dst + ".1", "intra", size)
         if link == "framed-ssh":
@@ -106,7 +132,7 @@ def simulate(corpus, protocol, w, p, arch, slots, mode, link):
         for at, src, dst, unit in sorted(transfers):
             path = slots[src], slots[dst]
             end = max(at, turn, routes.get(path, 0.0)) + protocol.handoff(
-                link, *path, unit * p["isl"]
+                link, *path, unit * p["isl"], w, "target" if dst == 3 else "draft"
             )
             if path[0] == path[1] and path[0] != v:
                 end += rpc  # coordinator invokes a remote device-to-device copy
@@ -126,10 +152,67 @@ def simulate(corpus, protocol, w, p, arch, slots, mode, link):
     return result, "|".join(sorted(flags))
 
 
+def handoff_scores(raw, protocol):
+    """Actual device export, transfer and import, including token-divergent runs."""
+    groups = defaultdict(list)
+    seen = set()
+    for r in records([raw]):
+        key = (r["workload"], r["architecture"], r["slots"], r["mode"], r["rid"])
+        if key in seen:
+            raise ValueError(f"duplicated serving request in edge comparison: {key}")
+        seen.add(key)
+        tp, dp, d, v = r["role_chip_ids"]
+        for role, src, dst, unit in (
+            ("target", tp, v, TARGET_KV),
+            ("draft", dp, d, DRAFT_KV),
+        ):
+            size = r[role + "_kv_bytes"]
+            if src == dst and size == 0:
+                continue
+            if size != unit * r["isl"] or src == dst:
+                raise ValueError(f"incorrect {role} cache at {key}")
+            groups[r["workload"], role, r["slots"][src], r["slots"][dst], size].append(
+                r[role + "_kv_ms"]
+            )
+    for (w, role, src, dst, size), samples in sorted(groups.items()):
+        observed = median(samples)
+        pred = protocol.handoff("framed-ssh", src, dst, size)
+        yield dict(
+            workload=w,
+            role=role,
+            source=src,
+            destination=dst,
+            bytes=size,
+            measurements=len(samples),
+            device_handoff_p50_ms=round(observed, 3),
+            device_handoff_p90_ms=round(
+                sorted(samples)[math.ceil(0.9 * len(samples)) - 1], 3
+            ),
+            predictor="configured intra-node fabric"
+            if src == dst
+            else "framed SSH host fit",
+            predicted_ms=round(pred, 3),
+            error_pct=round(100 * (pred / observed - 1), 2),
+        )
+
+
 def run(args):
     with args.probe.open() as f:
         probes = list(map(json.loads, f))
     protocol = Protocol(probes)
+    edges = list(handoff_scores(args.raw, protocol))
+    protocol.fit_other_workloads(edges)
+    for r in edges:
+        key = (r["workload"], r["role"], r["source"], r["destination"])
+        fitted = protocol.device_fits.get(key)
+        pred = fitted[0] + r["bytes"] * fitted[1] if fitted else None
+        r["other_workloads_pred_ms"] = round(pred, 3) if pred is not None else ""
+        r["other_workloads_error_pct"] = (
+            round(100 * (pred / r["device_handoff_p50_ms"] - 1), 2)
+            if pred is not None
+            else ""
+        )
+    write_table(args.handoffs, edges)
     corpus = Corpus(checked_samples([args.profiles]))
     params = presets()
     with args.measured.open() as f:
@@ -143,6 +226,12 @@ def run(args):
             r["mode"].lower(),
         )
         links = ("intra",) if len(set(slots)) == 1 else (*LINKS, "framed-ssh")
+        ids = role_slots(layout, 0, 0)
+        edge_keys = [(w, "target", slots[ids[0]], slots[ids[3]])]
+        if ids[1] != ids[2]:
+            edge_keys.append((w, "draft", slots[ids[1]], slots[ids[2]]))
+        if all(edge in protocol.device_fits for edge in edge_keys):
+            links = (*links, links[-1] + "-loo")
         for link in links:
             model, flag = simulate(
                 corpus, protocol, w, params[w], layout, slots, mode, link
@@ -165,7 +254,7 @@ def run(args):
                 row["measured_" + metric + "_ms"] = (
                     round(measured, 3) if measured is not None else ""
                 )
-                actual_link = link in ("framed-ssh", "intra")
+                actual_link = link.removesuffix("-loo") in ("framed-ssh", "intra")
                 row[metric + "_error_pct"] = (
                     round(100 * (pred / measured - 1), 2)
                     if actual_link and measured
@@ -180,5 +269,7 @@ if __name__ == "__main__":
     parser.add_argument("--profiles", type=Path, default=HERE / "exact-native.jsonl.gz")
     parser.add_argument("--probe", type=Path, default=HERE / "serving-link.jsonl")
     parser.add_argument("--measured", type=Path, default=HERE / "measured-serving.csv")
+    parser.add_argument("--raw", type=Path, default=HERE / "measured-requests.jsonl.gz")
+    parser.add_argument("--handoffs", type=Path, default=HERE / "serving-handoffs.csv")
     parser.add_argument("--out", type=Path, default=HERE / "matched-replay.csv.gz")
     run(parser.parse_args())

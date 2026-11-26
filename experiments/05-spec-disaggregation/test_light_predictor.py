@@ -63,6 +63,27 @@ class Predictor(unittest.TestCase):
 
         asyncio.run(exercise())
 
+    def test_other_hosts_cpu_reuses_the_existing_four_chip_connection(self):
+        with loopback("GTGT") as (fabric, _, _):
+            args = Namespace(
+                slots="GTGT",
+                depth=2,
+                modes=["ssd"],
+                light_device="peer-cpu",
+                light_peer=None,
+                light_chip=0,
+            )
+            with configure(fabric, args, 64, "tpu", fabric.peer):
+                self.assertEqual(
+                    fabric.light([1] * 12, [1, 1]), predict_outcome([1] * 12, [1, 1])
+                )
+                self.assertEqual(fabric.light_metadata["accelerator_count"], 4)
+                self.assertEqual(fabric.light_metadata["light_device"], "peer-cpu")
+                self.assertEqual(
+                    fabric.light_metadata["light_transport"], "existing-role-pipe"
+                )
+                self.assertIn("hostname", fabric.light_metadata["light_worker"])
+
     def test_mixed_ar_skips_the_draft_and_checks_the_matching_prefill(self):
         # Direct alternates P0 GPU and P1 TPU; the verifier is on TPU.
         with loopback("GTTT", "direct") as (fabric, workers, _):

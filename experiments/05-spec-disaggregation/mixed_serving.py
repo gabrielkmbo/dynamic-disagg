@@ -189,7 +189,7 @@ class Node:
         if op == "light-init":
             device, chip, cap, depth = args
             if (
-                device != ("gpu" if self.hw == "G" else "tpu")
+                device not in ("cpu", "gpu" if self.hw == "G" else "tpu")
                 or not 0 <= chip < 4
                 or not 1 <= depth < cap <= MAX_CAPACITY
             ):
