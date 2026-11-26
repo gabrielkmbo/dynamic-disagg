@@ -1,45 +1,51 @@
 workload,architecture,slots,mode,depth,predictor,shared_slot,origin,source,offered,ttft_limit_ms,tpot_limit_ms,verification_rounds,proposed,accepted,forecasts,hits,lookups_ready,lookups_late,lookups_busy,native_controls,native_matches,native_mismatching_rids,native_fixed_slo_passes,native_joint90_ttft_ms,native_joint90_tpot_ms,placed_controls,placed_matches,placed_mismatching_rids,placed_fixed_slo_passes,placed_joint90_ttft_ms,placed_joint90_tpot_ms
-A,direct,GGGG,sd,4,off,,matrix,physical matrix,10,170.89009504293116,26.0,3489,13935,11221,0,0,,,,10,10,,1,139253.3681,48.5391,0,,,,,
-A,direct,GGGG,ssd,4,legacy-cpu,,matrix,physical matrix,10,170.89009504293116,26.0,3489,13935,11221,2461,2212,,,,10,10,,1,125747.9575,45.1739,0,,,,,
+A,direct,GGGG,ar,0,off,,ablation,direct-GGGG-CBA-ar-4-default-0.jsonl,10,170.89009504293116,26.0,14710,0,0,0,0,,,,10,10,,1,114532.2762,39.5223,10,10,,1,114532.2762,39.5223
+A,direct,GGGG,sd,4,off,,matrix,physical matrix,10,170.89009504293116,26.0,3489,13935,11221,0,0,,,,10,10,,1,139253.3681,48.5391,10,10,,1,139253.3681,48.5391
+A,direct,GGGG,ssd,4,legacy-cpu,,matrix,physical matrix,10,170.89009504293116,26.0,3489,13935,11221,2461,2212,,,,10,10,,1,125747.9575,45.1739,10,10,,1,125747.9575,45.1739
 A,direct,GGGT,ar,0,off,,ablation,direct-GGGT-CBA-ar-4-default-0.jsonl,10,170.89009504293116,26.0,14710,0,0,0,0,,,,10,2,"0,1,2,3,4,6,7,8",0,,,10,10,,1,149267.6648,49.3373
 A,direct,TTTG,ar,0,off,,ablation,direct-TTTG-CBA-ar-4-default-0.jsonl,10,170.89009504293116,26.0,14710,0,0,0,0,,,,10,2,"0,1,2,3,4,6,7,8",0,,,10,10,,1,126754.146,41.8169
 A,direct,TTTT,ar,0,off,,ablation,direct-TTTT-A-ar-4-default-0.jsonl,10,170.89009504293116,26.0,14710,0,0,0,0,,,,10,10,,1,133948.0331,46.1441,10,10,,1,133948.0331,46.1441
 A,direct,TTTT,sd,4,off,,matrix,physical matrix,10,170.89009504293116,26.0,4072,16263,10638,0,0,,,,10,10,,1,161928.3079,57.3504,10,10,,1,161928.3079,57.3504
 A,direct,TTTT,ssd,4,legacy-cpu,,matrix,physical matrix,10,170.89009504293116,26.0,4072,16263,10638,2019,1723,,,,10,10,,1,148068.7345,55.2657,10,10,,1,148068.7345,55.2657
-A,split-draft,GGGG,sd,4,off,,matrix,physical matrix,10,170.89009504293116,26.0,3489,13935,11221,0,0,,,,10,10,,1,162181.89,32.9141,0,,,,,
-A,split-draft,GGGG,ssd,4,legacy-cpu,,matrix,physical matrix,10,170.89009504293116,26.0,3489,13935,11221,2461,2212,,,,10,10,,1,145537.0457,31.9602,0,,,,,
+A,split-draft,GGGG,ar,0,off,,ablation,split-draft-GGGG-CBA-ar-4-default-0.jsonl,10,170.89009504293116,26.0,14710,0,0,0,0,,,,10,10,,1,133615.0898,26.2627,10,10,,1,133615.0898,26.2627
+A,split-draft,GGGG,sd,4,off,,matrix,physical matrix,10,170.89009504293116,26.0,3489,13935,11221,0,0,,,,10,10,,1,162181.89,32.9141,10,10,,1,162181.89,32.9141
+A,split-draft,GGGG,ssd,4,legacy-cpu,,matrix,physical matrix,10,170.89009504293116,26.0,3489,13935,11221,2461,2212,,,,10,10,,1,145537.0457,31.9602,10,10,,1,145537.0457,31.9602
 A,split-draft,GTGT,ar,0,off,,ablation,split-draft-GTGT-BA-ar-4-default-0.jsonl,10,170.89009504293116,26.0,14710,0,0,0,0,,,,10,2,"0,1,2,3,4,6,7,8",0,,,10,10,,1,173586.8431,32.2178
 A,split-draft,TGTG,ar,0,off,,ablation,split-draft-TGTG-BA-ar-4-default-0.jsonl,10,170.89009504293116,26.0,14710,0,0,0,0,,,,10,2,"0,1,2,3,4,6,7,8",0,,,10,10,,1,147766.6866,27.4878
 A,split-draft,TTTT,ar,0,off,,ablation,split-draft-TTTT-A-ar-4-default-0.jsonl,10,170.89009504293116,26.0,14710,0,0,0,0,,,,10,10,,1,156795.4784,30.804,10,10,,1,156795.4784,30.804
 A,split-draft,TTTT,sd,4,off,,matrix,physical matrix,10,170.89009504293116,26.0,4072,16263,10638,0,0,,,,10,10,,1,191281.0811,39.0744,10,10,,1,191281.0811,39.0744
 A,split-draft,TTTT,ssd,4,legacy-cpu,,matrix,physical matrix,10,170.89009504293116,26.0,4072,16263,10638,2019,1723,,,,10,10,,1,176689.6059,38.5766,10,10,,1,176689.6059,38.5766
-B,direct,GGGG,sd,4,off,,matrix,physical matrix,10,443.2340113415808,26.0,921,3659,2269,0,0,,,,10,10,,1,30293.6628,49.8465,0,,,,,
-B,direct,GGGG,ssd,4,legacy-cpu,,matrix,physical matrix,10,443.2340113415808,26.0,921,3659,2269,346,324,,,,10,10,,1,27125.875,48.2585,0,,,,,
+B,direct,GGGG,ar,0,off,,ablation,direct-GGGG-CBA-ar-4-default-0.jsonl,10,443.2340113415808,26.0,3190,0,0,0,0,,,,10,10,,1,24479.3949,39.2656,10,10,,1,24479.3949,39.2656
+B,direct,GGGG,sd,4,off,,matrix,physical matrix,10,443.2340113415808,26.0,921,3659,2269,0,0,,,,10,10,,1,30293.6628,49.8465,10,10,,1,30293.6628,49.8465
+B,direct,GGGG,ssd,4,legacy-cpu,,matrix,physical matrix,10,443.2340113415808,26.0,921,3659,2269,346,324,,,,10,10,,1,27125.875,48.2585,10,10,,1,27125.875,48.2585
 B,direct,GGGT,ar,0,off,,ablation,direct-GGGT-CBA-ar-4-default-0.jsonl,10,443.2340113415808,26.0,3190,0,0,0,0,,,,10,5,"4,5,6,7,9",0,,,10,10,,0,68622.1094,81.6013
 B,direct,TTTG,ar,0,off,,ablation,direct-TTTG-CBA-ar-4-default-0.jsonl,10,443.2340113415808,26.0,3190,0,0,0,0,,,,10,6,"1,6,7,9",0,,,10,10,,0,61201.5242,72.452
 B,direct,TTTT,ar,0,off,,ablation,direct-TTTT-CB-ar-4-default-0.jsonl,10,443.2340113415808,26.0,3190,0,0,0,0,,,,10,10,,1,28516.3162,46.05,10,10,,1,28516.3162,46.05
 B,direct,TTTT,sd,4,off,,matrix,physical matrix,10,443.2340113415808,26.0,883,3511,2307,0,0,,,,10,10,,1,34667.6692,55.8248,10,10,,1,34667.6692,55.8248
 B,direct,TTTT,ssd,4,legacy-cpu,,matrix,physical matrix,10,443.2340113415808,26.0,883,3511,2307,400,385,,,,10,10,,1,31299.1357,51.4722,10,10,,1,31299.1357,51.4722
-B,split-draft,GGGG,sd,4,off,,matrix,physical matrix,10,443.2340113415808,26.0,921,3659,2269,0,0,,,,10,10,,1,35657.8036,33.3063,0,,,,,
-B,split-draft,GGGG,ssd,4,legacy-cpu,,matrix,physical matrix,10,443.2340113415808,26.0,921,3659,2269,346,324,,,,10,10,,1,32503.7188,33.5487,0,,,,,
+B,split-draft,GGGG,ar,0,off,,ablation,split-draft-GGGG-CBA-ar-4-default-0.jsonl,10,443.2340113415808,26.0,3190,0,0,0,0,,,,10,10,,1,28738.5202,26.1218,10,10,,1,28738.5202,26.1218
+B,split-draft,GGGG,sd,4,off,,matrix,physical matrix,10,443.2340113415808,26.0,921,3659,2269,0,0,,,,10,10,,1,35657.8036,33.3063,10,10,,1,35657.8036,33.3063
+B,split-draft,GGGG,ssd,4,legacy-cpu,,matrix,physical matrix,10,443.2340113415808,26.0,921,3659,2269,346,324,,,,10,10,,1,32503.7188,33.5487,10,10,,1,32503.7188,33.5487
 B,split-draft,GTGT,ar,0,off,,ablation,split-draft-GTGT-BA-ar-4-default-0.jsonl,10,443.2340113415808,26.0,3190,0,0,0,0,,,,10,5,"4,5,6,7,9",0,,,10,10,,0,78932.0277,48.0518
 B,split-draft,TGTG,ar,0,off,,ablation,split-draft-TGTG-BA-ar-4-default-0.jsonl,10,443.2340113415808,26.0,3190,0,0,0,0,,,,10,6,"1,6,7,9",0,,,10,10,,0,70721.0666,42.8219
 B,split-draft,TTTT,ar,0,off,,ablation,split-draft-TTTT-CB-ar-4-default-0.jsonl,10,443.2340113415808,26.0,3190,0,0,0,0,,,,10,10,,1,33445.9288,30.6581,10,10,,1,33445.9288,30.6581
 B,split-draft,TTTT,sd,4,off,,matrix,physical matrix,10,443.2340113415808,26.0,883,3511,2307,0,0,,,,10,10,,1,40383.7546,37.6463,10,10,,1,40383.7546,37.6463
 B,split-draft,TTTT,ssd,4,legacy-cpu,,matrix,physical matrix,10,443.2340113415808,26.0,883,3511,2307,400,385,,,,10,10,,1,36218.5225,35.2038,10,10,,1,36218.5225,35.2038
-C,direct,GGGG,sd,4,off,,matrix,physical matrix,10,508.67756545470723,26.0,238,919,392,0,0,,,,10,10,,1,5921.4635,52.0689,0,,,,,
-C,direct,GGGG,ssd,4,legacy-cpu,,matrix,physical matrix,10,508.67756545470723,26.0,238,919,392,27,27,,,,10,10,,1,5625.0021,52.474,0,,,,,
+C,direct,GGGG,ar,0,off,,ablation,direct-GGGG-CBA-ar-4-default-0.jsonl,10,508.67756545470723,26.0,630,0,0,0,0,,,,10,10,,1,4492.7402,37.9231,10,10,,1,4492.7402,37.9231
+C,direct,GGGG,sd,4,off,,matrix,physical matrix,10,508.67756545470723,26.0,238,919,392,0,0,,,,10,10,,1,5921.4635,52.0689,10,10,,1,5921.4635,52.0689
+C,direct,GGGG,ssd,4,legacy-cpu,,matrix,physical matrix,10,508.67756545470723,26.0,238,919,392,27,27,,,,10,10,,1,5625.0021,52.474,10,10,,1,5625.0021,52.474
 C,direct,GGGT,ar,0,off,,ablation,direct-GGGT-CBA-ar-4-default-0.jsonl,10,508.67756545470723,26.0,630,0,0,0,0,,,,10,6,"4,5,6,8",0,,,10,10,,0,50811.9969,249.606
-C,direct,GGTG,sd,4,off,,matrix,physical matrix,10,508.67756545470723,26.0,239,923,391,0,0,,,,10,10,,1,10236.1743,100.9212,0,,,,,
-C,direct,GGTG,ssd,4,legacy-cpu,,matrix,physical matrix,10,508.67756545470723,26.0,239,923,391,27,27,,,,10,10,,1,9864.3918,101.0447,0,,,,,
+C,direct,GGTG,sd,4,off,,matrix,physical matrix,10,508.67756545470723,26.0,239,923,391,0,0,,,,10,10,,1,10236.1743,100.9212,10,10,,1,10236.1743,100.9212
+C,direct,GGTG,ssd,4,legacy-cpu,,matrix,physical matrix,10,508.67756545470723,26.0,239,923,391,27,27,,,,10,10,,1,9864.3918,101.0447,10,10,,1,9864.3918,101.0447
 C,direct,TTTG,ar,0,off,,ablation,direct-TTTG-CBA-ar-4-default-0.jsonl,10,508.67756545470723,26.0,630,0,0,0,0,,,,10,8,"2,8",0,,,10,10,,0,46567.3876,230.1197
 C,direct,TTTT,ar,0,off,,ablation,direct-TTTT-CB-ar-4-default-0.jsonl,10,508.67756545470723,26.0,630,0,0,0,0,,,,10,10,,1,5185.4585,45.3066,10,10,,1,5185.4585,45.3066
 C,direct,TTTT,sd,4,off,,matrix,physical matrix,10,508.67756545470723,26.0,234,902,396,0,0,,,,10,10,,1,6559.7128,59.6662,10,10,,1,6559.7128,59.6662
 C,direct,TTTT,ssd,4,legacy-cpu,,matrix,physical matrix,10,508.67756545470723,26.0,234,902,396,28,28,,,,10,10,,1,6205.5144,59.7847,10,10,,1,6205.5144,59.7847
-C,split-draft,GGGG,sd,4,off,,matrix,physical matrix,10,508.67756545470723,26.0,238,919,392,0,0,,,,10,10,,1,6886.0462,33.792,0,,,,,
-C,split-draft,GGGG,ssd,4,cpu,,ablation,split-draft-GGGG-C-ssd-4-cpu-0.jsonl,10,508.67756545470723,26.0,238,919,392,27,27,200,0,0,10,10,,1,6606.2051,34.0972,0,,,,,
-C,split-draft,GGGG,ssd,4,gpu,0,ablation,split-draft-GGGG-C-ssd-4-gpu-0.jsonl,10,508.67756545470723,26.0,238,919,392,27,27,167,9,24,10,10,,1,6614.7414,33.9867,0,,,,,
-C,split-draft,GGGG,ssd,4,legacy-cpu,,matrix,physical matrix,10,508.67756545470723,26.0,238,919,392,27,27,,,,10,10,,1,6600.9801,34.0079,0,,,,,
+C,split-draft,GGGG,ar,0,off,,ablation,split-draft-GGGG-CBA-ar-4-default-0.jsonl,10,508.67756545470723,26.0,630,0,0,0,0,,,,10,10,,2,5337.8684,24.6466,10,10,,2,5337.8684,24.6466
+C,split-draft,GGGG,sd,4,off,,matrix,physical matrix,10,508.67756545470723,26.0,238,919,392,0,0,,,,10,10,,1,6886.0462,33.792,10,10,,1,6886.0462,33.792
+C,split-draft,GGGG,ssd,4,cpu,,ablation,split-draft-GGGG-C-ssd-4-cpu-0.jsonl,10,508.67756545470723,26.0,238,919,392,27,27,200,0,0,10,10,,1,6606.2051,34.0972,10,10,,1,6606.2051,34.0972
+C,split-draft,GGGG,ssd,4,gpu,0,ablation,split-draft-GGGG-C-ssd-4-gpu-0.jsonl,10,508.67756545470723,26.0,238,919,392,27,27,167,9,24,10,10,,1,6614.7414,33.9867,10,10,,1,6614.7414,33.9867
+C,split-draft,GGGG,ssd,4,legacy-cpu,,matrix,physical matrix,10,508.67756545470723,26.0,238,919,392,27,27,,,,10,10,,1,6600.9801,34.0079,10,10,,1,6600.9801,34.0079
 C,split-draft,GTGT,ar,0,off,,ablation,split-draft-GTGT-C-ar-4-default-0.jsonl,10,508.67756545470723,26.0,630,0,0,0,0,,,,10,6,"4,5,6,8",0,,,10,10,,0,58135.3066,131.2456
 C,split-draft,GTGT,sd,4,off,,matrix,physical matrix,10,508.67756545470723,26.0,239,923,391,0,0,,,,10,6,"4,5,6,8",0,,,10,10,,0,73273.9791,180.3001
 C,split-draft,GTGT,ssd,4,legacy-cpu,,matrix,physical matrix,10,508.67756545470723,26.0,239,923,391,27,27,,,,10,6,"4,5,6,8",0,,,10,10,,0,72531.1432,179.9298
