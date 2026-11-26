@@ -60,6 +60,21 @@ On the 8K code prompt, mean accepted draft tokens per full-width round at K=5/10
 
 The 8K A100 diagnostic raised the 8,192-token admission ceiling to 9,216 in one process and used the same kernels with a larger KV allocation. The fresh width-one control used that same capacity. Native v6e supports the larger capacity directly. Greedy outputs differed between devices on both code prompts.
 
+### Two-chip verification on Gimlet’s prompt lengths
+
+On each host the target and neural drafter ran on separate chips. We warmed greedy decoding and every verifier width from one through K+1, including partial final rounds. All 16 outputs matched both fresh and archived greedy streams from the same backend. Each row below is one code prompt, with a single measurement per method. The A100 used row-linear projections and v6e used statically unrolled single-row verification. [Prompt IDs, full outputs, timings and independent scorer](paper-controls.zip)
+
+| Device | Input / output | K | AR TPOT (ms) | Sequential SD TPOT (ms) | Block SD TPOT (ms) | TTFT, all methods (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| A100 | 8,192 / 1,024 | 5 | 13.79 | 17.57 | 19.31 | 574.79–580.82 |
+| v6e | 8,192 / 1,024 | 5 | 19.10 | 25.28 | 23.77 | 437.71–438.79 |
+| A100 | 4,096 / 512 | 8 / 15 | 13.30 | 17.45 / 18.61 | 24.03 / 32.66 | 267.16–268.95 |
+| v6e | 4,096 / 512 | 8 / 15 | 16.70 | 22.13 / 24.41 | 24.17 / 31.27 | 154.78–155.43 |
+
+On the 8K v6e prompt, K=5 block verification reduced TPOT by 6.0% relative to sequential SD. It still took 24.4% more time per token than AR. AR had the lowest TPOT in every comparison. For both devices, each pair of SD implementations accepted the same tokens at the same depth. Greedy streams first diverged **between** devices at output index 6 on the 8K prompt and 41 on the 4K prompt. Single-request timings do not establish 90% workload attainment.
+
+For the 8K prompt, the two A100 boards consumed 5.00 kJ for AR, 5.71 kJ for sequential K=5 and 7.01 kJ for block K=5. These totals include the reserved draft board during AR. At 4K, sequential and block K=15 consumed 3.31 and 5.55 kJ respectively, and block K=8 consumed 4.34 kJ. The 4K AR and sequential K=8 runs had too few power readings for integration. The v6e sensor supplied duty cycle only. [Energy by board and sensor coverage](measured-activity.zip)
+
 ## Reproducing a run
 
 These commands reproduce the archived study at [`dad8ee3`](https://github.com/gabrielkmbo/dynamic-disagg/tree/dad8ee3569420ac699b08ee1ba07eb7f10701525). The [current experiment guide](README.md) describes the frozen verifier and new parity checks.
