@@ -23,7 +23,7 @@ from matplotlib.patches import Rectangle
 
 from plot_joint import CASES, COLS, HERE, INK, MUTED, ROLES
 from score import summarize, write_table
-from spec_replay import DRAFT_KV, TARGET_KV, arrival_trace
+from spec_replay import DRAFT_KV, TARGET_KV, arrival_trace, linear_flops_per_token
 
 N = 10
 SCHEDULER = "fcfs-pinned-batch1-one-prefill-buffer"
@@ -159,6 +159,7 @@ def audit(rows, refs):
             prefill_exact=ids == pref if pref is not None else None,
             disagreement=disagreement,
             first_difference=difference,
+            due=due,
             decode=decode,
             last=last,
             first_to_decode_ms=decode - first,
@@ -167,6 +168,8 @@ def audit(rows, refs):
             accepted=r["accepted"],
             forecasts=r["forecasts"],
             hits=r["hits"],
+            target_prefill_ms=r["target_prefill_ms"],
+            draft_prefill_ms=r["draft_prefill_ms"],
             target_kv_ms=r["target_kv_ms"],
             draft_kv_ms=r["draft_kv_ms"],
         )
@@ -180,8 +183,39 @@ def audit(rows, refs):
     return groups, sources
 
 
+def resource_cost(rs, workload):
+    """Useful dense work per measured second. The decode lane includes stalls and RPC."""
+    fields = (
+        "reserved_chip_s",
+        "decode_lane_busy_pct",
+        "target_prefill_linear_tflops",
+        "draft_prefill_linear_tflops",
+        "target_decode_linear_tflops",
+        "draft_decode_linear_tflops",
+    )
+    if len(rs) != N:
+        return dict.fromkeys(fields, "")
+    wall = max(r["last"] for r in rs) - min(r["due"] for r in rs)
+    decode = sum(r["last"] - r["decode"] for r in rs)
+    if not 0 < decode <= wall:
+        raise ValueError("Pinned decode lane exceeds the measured serving interval")
+    p = CASES[workload]
+    cost = dict(
+        reserved_chip_s=4 * wall / 1000, decode_lane_busy_pct=100 * decode / wall
+    )
+    for model in ("target", "draft"):
+        flops = linear_flops_per_token(model)
+        prefill = sum(r[model + "_prefill_ms"] for r in rs)
+        tokens = (
+            N * (p["osl"] - 1) if model == "target" else sum(r["proposed"] for r in rs)
+        )
+        cost[model + "_prefill_linear_tflops"] = flops * N * p["isl"] / (prefill * 1e9)
+        cost[model + "_decode_linear_tflops"] = flops * tokens / (decode * 1e9)
+    return cost
+
+
 def scores(groups, sources):
-    # Include the full matrix even if today's hardware allocation covers only TPU.
+    # Retain unmeasured configurations in the coverage table.
     expected = {
         (*placement(row, col), m)
         for row, col, m in itertools.product(ROLES, COLS, MODES)
@@ -266,6 +300,7 @@ def scores(groups, sources):
                     ),
                     source_files=";".join(sorted(sources.get(key, set()))),
                     raw_slo_passes=raw_pass if rs else "",
+                    **resource_cost(rs, w),
                     **{
                         "median_" + field: median(r[field] for r in rs) if rs else ""
                         for field in (
@@ -294,50 +329,37 @@ def scores(groups, sources):
     return summary, frontiers
 
 
-def cell(index, w, roles, col, metric, modes=MODES):
-    arch, slots = placement(roles, col)
-    rs = [index[w, arch, slots, m.upper()] for m in modes]
-    eligible = [r for r in rs if r["status"] == "measured"]
-    status = {r["status"] for r in rs}
-    if eligible:
-        other = "tpot" if metric == "ttft" else "ttft"
-        r = min(
-            eligible,
-            key=lambda x: (x[f"min_{metric}_ms"], x[f"at_{other}_ms"], x["mode"]),
-        )
-        return r, r["mode"] + (
-            " †"
-            if "token mismatch" in status
-            else (" only" if len(eligible) < len(modes) else "")
-        )
-    if "token mismatch" in status:
-        return None, "Token mismatch"
-    if "unverified" in status:
-        return None, "Unverified"
-    if "incomplete" in status:
-        return None, f"Partial {max(r['recorded'] for r in rs)}/{N}"
-    return None, "Unmeasured"
-
-
 def figures(rows, out, full):
     ix = {(r["workload"], r["architecture"], r["slots"], r["mode"]): r for r in rows}
-    measured_slots = {r["slots"] for r in rows if r["recorded"]}
-    tpu = measured_slots == {"TTTT"} and not full
-    roles, cols = (MODES, [COLS[0], COLS[2]]) if tpu else (ROLES, COLS)
-    for metric in ("ttft", "tpot"):
-        ttft = metric == "ttft"
-        unit = "s" if ttft else "ms/token"
-        divisor = 1000 if ttft else 1
-        fig, axs = plt.subplots(1, 3, figsize=(13.5, 4.7 if tpu else 8))
+    homogeneous = [
+        h
+        for h in ("G", "T")
+        if any(r["slots"] == h * 4 and r["recorded"] for r in rows)
+    ]
+    compact = bool(homogeneous) and not full
+    if compact:
+        # Each row has a single hardware and mode. Both columns use that hardware.
+        roles = [(h * 3, (m,)) for h in homogeneous for m in ("SD", "SSD")]
+        cols = ["Together", "Split drafter"]
+        yticks = [f"{'A100' if r[0] == 'G' else 'v6e'}  {m[0]}" for r, m in roles]
+    else:
+        roles = [(r, ("SD", "SSD")) for r in ROLES]
+        cols = COLS
+        yticks = [" / ".join(r) for r in ROLES]
+    for metric, title, unit, divisor in (
+        ("ttft", "time to first token", "s", 1000),
+        ("tpot", "time per output token", "ms/token", 1),
+    ):
+        fig, axs = plt.subplots(1, 3, figsize=(13.5, 5.7 if compact else 8))
         fig.subplots_adjust(
             left=0.125,
             right=0.98,
-            top=0.68 if tpu else 0.77,
-            bottom=0.30 if tpu else 0.19,
+            top=0.75 if compact else 0.77,
+            bottom=0.26 if compact else 0.19,
             wspace=0.15,
         )
         fig.suptitle(
-            f"Measured {'time to first token' if ttft else 'time per output token'} at 90% joint attainment",
+            f"Measured {title} at 90% joint attainment",
             x=0.035,
             y=0.97,
             ha="left",
@@ -347,44 +369,39 @@ def figures(rows, out, full):
         )
         fig.text(
             0.035,
-            0.84 if tpu else 0.895,
-            ("First ten Jan arrivals at the published rate • lower is faster • "
-             "each bound covers at least nine of the same ten requests")
-            if tpu else (
-                f"{'Seconds' if ttft else 'Milliseconds per output token'} • "
-                "first ten arrivals at Jan’s rate • each bound has a companion "
-                "threshold met by the same nine requests"
-            ),
+            0.87 if compact else 0.895,
+            f"Values in {unit}  •  first ten arrivals at Jan’s rate  •  "
+            "each bound has a companion threshold met by the same nine requests",
             color=MUTED,
             fontsize=11,
         )
         for ax, (w, p) in zip(axs, CASES.items()):
-            cells = {
-                (i, j): cell(ix, w, "TTT", c, metric, (r,))
-                if tpu
-                else cell(ix, w, r, c, metric)
-                for i, r in enumerate(roles)
-                for j, c in enumerate(cols)
-            }
-            vals = [
-                r[f"min_{metric}_ms"] / divisor
-                for r, _ in cells.values()
-                if r is not None
-            ]
-            digits = 2
-            ranks = sorted(set(round(v, digits) for v in vals))
-            for (i, j), (r, label) in cells.items():
-                if r is None:
-                    face = {"Token mismatch": "#f1c9ba", "Unverified": "#eee0c5"}.get(
-                        label, "#eef0f0"
-                    )
-                    txt = "—" if not tpu and label == "Unmeasured" else label
+            cells = {}
+            for i, (row, modes) in enumerate(roles):
+                for j, col in enumerate(cols):
+                    column = COLS[1 if row[0] == "G" else 2] if compact and j else col
+                    arch, slots = placement(row, column)
+                    cells[i, j] = [ix[w, arch, slots, m] for m in modes]
+            values = {}
+            for loc, modes in cells.items():
+                eligible = [
+                    r[f"min_{metric}_ms"] / divisor
+                    for r in modes
+                    if r["status"] == "measured"
+                ]
+                if eligible:
+                    values[loc] = round(min(eligible), 2)
+            ranks = sorted(set(values.values()))
+            for (i, j), modes in cells.items():
+                value = values.get((i, j))
+                if value is not None:
+                    face = PALETTE(ranks.index(value) / max(1, len(ranks) - 1))
+                elif any(r["status"] == "token mismatch" for r in modes):
+                    face = "#f1c9ba"
+                elif any(r["status"] == "unverified" for r in modes):
+                    face = "#eee0c5"
                 else:
-                    v = r[f"min_{metric}_ms"] / divisor
-                    face = PALETTE(
-                        ranks.index(round(v, digits)) / max(1, len(ranks) - 1)
-                    )
-                    txt = f"{v:,.{digits}f} {unit}"
+                    face = "#eef0f0"
                 ax.add_patch(
                     Rectangle(
                         (j - 0.5, i - 0.5),
@@ -395,57 +412,62 @@ def figures(rows, out, full):
                         lw=2,
                     )
                 )
-                if not tpu and r is not None:
-                    arch, slots = placement(roles[i], cols[j])
-                    for mode, dy in zip(MODES, (-0.20, 0.20)):
-                        result = ix[w, arch, slots, mode.upper()]
-                        value = result["status"]
-                        if value == "measured":
-                            value = f"{result[f'min_{metric}_ms'] / divisor:,.2f}"
-                        ax.text(
-                            j, i + dy, f"{mode.upper()}  {value}", ha="center",
-                            va="center", color=INK, fontsize=9,
-                            weight="bold" if result is r else "normal",
-                        )
-                else:
+                if not any(r["recorded"] for r in modes):
+                    ax.text(j, i, "—", ha="center", va="center", color="#859499")
+                    continue
+                for r, dy in zip(modes, (0,) if compact else (-0.2, 0.2)):
+                    status = r["status"]
+                    bold = False
+                    if status == "measured":
+                        number = round(r[f"min_{metric}_ms"] / divisor, 2)
+                        label = f"{number:,.2f}"
+                        bold = not compact and number == value
+                    elif status == "token mismatch":
+                        label = f"{r['token_matches']}/{r['recorded']} exact"
+                    elif status == "incomplete":
+                        label = f"{r['recorded']}/{N} run"
+                    else:
+                        label = "—" if status == "unmeasured" else "unverified"
                     ax.text(
-                        j, i, txt, ha="center", va="center",
-                        color="#859499" if txt == "—" else INK,
-                        fontsize=(14 if r else 10) if tpu else 9,
+                        j,
+                        i + dy,
+                        label if compact else f"{r['mode']}  {label}",
+                        ha="center",
+                        va="center",
+                        color=INK,
+                        fontsize=12 if compact else 9,
+                        weight="bold" if bold else "normal",
                     )
             ax.set(xlim=(-0.5, len(cols) - 0.5), ylim=(len(roles) - 0.5, -0.5))
             ax.set_xticks(range(len(cols)), cols, fontsize=9)
-            ax.set_yticks(
-                range(len(roles)),
-                [(r.upper() if tpu else " / ".join(r)) for r in roles]
-                if ax is axs[0]
-                else [],
-            )
-            ax.set_title(
+            ax.set_yticks(range(len(roles)), yticks if ax is axs[0] else [], fontsize=9)
+            panel_title = (
                 f"{w}   {p['isl']:,} in / {p['osl']:,} out  ·  {p['rate']:g}/s"
-                + ("" if tpu else f"\n{len(vals)} of {len(cells)} placements measured"),
-                fontsize=11.4,
-                pad=10,
-                loc="left",
-                color=INK,
-                weight="bold",
+            )
+            if not compact:
+                complete = sum(
+                    all(r["recorded"] == N for r in modes) for modes in cells.values()
+                )
+                panel_title += f"\n{complete}/{len(cells)} tested in both modes"
+            ax.set_title(
+                panel_title, fontsize=11.4, pad=10, loc="left", weight="bold", color=INK
             )
             ax.tick_params(length=0, pad=6)
             for spine in ax.spines.values():
                 spine.set_visible(False)
-        if tpu:
-            positions = (0.182, 0.117, 0.052)
+        if compact:
+            positions = (0.145, 0.085, 0.03)
             notes = (
-                "All four chips are TPU v6e. Together uses one chip for draft prefill and decode. Split uses a dedicated chip for draft prefill.",
-                "Darker cells rank faster within each workload. TTFT and TPOT can select different points on the joint frontier.",
-                "GPU and mixed placements have no measurements in this run. Gray cells show missing or partial runs. Coral flags a token mismatch.",
+                "Each row uses four chips of one hardware type. Together keeps draft prefill and decode on one chip. Split uses a dedicated draft-prefill chip.",
+                "Darker cells rank faster within a workload. The TTFT and TPOT charts can select different joint threshold pairs.",
+                "A dash marks an unmeasured run. Coral cells show how many outputs matched frozen greedy decoding.",
             )
         else:
             positions = (0.115, 0.073, 0.031)
             notes = (
                 "Rows give target prefill / draft decode / target verify. Columns give draft prefill placement. G = A100. T = TPU v6e.",
-                f"Values in {unit}. Bold marks the faster measured mode. Darker cells rank faster within each workload.",
-                "A dash marks an unmeasured placement. Each metric has its own companion threshold for joint 90% attainment.",
+                "Bold marks the faster eligible mode at the displayed precision. Darker cells rank faster within a workload.",
+                "A dash marks an unmeasured run. A fraction labelled exact counts outputs matching frozen greedy decoding. Latency requires ten matches.",
             )
         for y, note in zip(positions, notes):
             fig.text(0.035, y, note, size=9.3, color=MUTED)
@@ -464,7 +486,7 @@ def main():
     ap.add_argument(
         "--full",
         action="store_true",
-        help="display all GPU/TPU placements even in a homogeneous TPU-only sweep",
+        help="display all four-chip placements; default figures compare homogeneous hardware",
     )
     opts = ap.parse_args()
     groups, sources = audit(records(opts.inputs), references(opts.oracle))

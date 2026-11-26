@@ -2,21 +2,39 @@
 
 This experiment starts from the frozen engines, Jan’s committed A/B/C workloads and Andrew’s link model at [`7ffe3a6`](https://github.com/gabrielkmbo/dynamic-disagg/tree/7ffe3a6dfa8fe2170fc15fc80e092e816bca286b).
 
-## Measured four-TPU placements
+<a id="measured-four-tpu-placements"></a>
 
-The four v6e chips served the first ten Poisson arrivals of each of Jan’s committed traces (seed 1234). Each workload ran with ordinary speculative decoding (SD) and next-round speculative decoding (SSD), once with draft prefill and decode together and once with a separate draft-prefill chip. In the together layout, two target-prefill replicas alternate requests. In the split layout, target prefill, draft prefill, draft decode and verification each have one chip.
+## Measured four-chip serving
 
-All 120 request executions (30 distinct prompts, 74,240 generated tokens) matched the frozen TPU greedy outputs. Each of the 12 runs met Jan’s fixed TTFT and 26 ms/token TPOT limits on one of ten requests. Splitting draft prefill lowered TPOT and increased TTFT on all three workloads. On A with SSD and split draft prefill, nine requests met 176.69 s and 38.58 ms/token together. To reach the lowest TPOT, 35.47 ms/token, the companion TTFT rose to 204.59 s.
+We replay the first ten Poisson arrivals of Jan’s committed A, B and C traces (seed 1234) with ordinary speculative decoding (SD) and next-round speculative decoding (SSD). In the together layout, two target-prefill replicas alternate requests and the draft chip handles both prefill and decode. The split layout gives target prefill, draft prefill, draft decode and verification one chip each.
+
+All 240 homogeneous executions (30 distinct prompts, 148,480 generated tokens) matched the frozen greedy output for their verifier hardware. Every run met both fixed SLOs on one of ten requests. A single pinned decode lane queues requests at these arrival rates.
+
+With SSD and a dedicated draft-prefill chip, the following TTFT/TPOT pairs cover the same nine requests. Each pair minimizes the larger latency relative to Jan’s two limits. TTFT is in seconds and TPOT in ms/token.
+
+| Workload | Four A100s | Four v6e | Jan’s fixed SLOs met (A100 / v6e) |
+|---|---:|---:|---:|
+| A | 145.54 / 31.96 | 176.69 / 38.58 | 1/10 · 1/10 |
+| B | 32.50 / 33.55 | 36.22 / 35.20 | 1/10 · 1/10 |
+| C | 6.60 / 34.01 | 7.42 / 39.40 | 1/10 · 1/10 |
 
 TTFT starts at the scheduled arrival and ends when target prefill returns the first token. TPOT includes the time from that first token through the last token, divided by the remaining output length. Prefill can run ahead by one KV buffer per worker. A single first-come, first-served lane holds the drafter and verifier until that request finishes. KV transfers copy real BF16 data between chips.
 
-![Measured time to first token on four TPUs](measured-ttft.png)
+![Measured joint-90 time to first token on four identical chips](measured-ttft.png)
 
-![Measured time per output token on four TPUs](measured-tpot.png)
+![Measured joint-90 time per output token on four identical chips](measured-tpot.png)
 
 Each cell shows one mode and placement. It minimizes the named metric subject to a companion threshold that lets the same nine of ten requests meet both. The two charts can select different pairs. Use the companion threshold in the results table when quoting a pair. These are short-trace results at 5, 8.5 and 11.5 requests/s. The full-trace simulations below use 900, 510 and 690 requests, respectively. [Per-mode results and Jan’s fixed-SLO counts](measured-serving.csv) · [Joint frontiers](measured-frontiers.csv.gz) · [Timed requests and output token IDs](measured-requests.jsonl.gz)
 
 Run `python3 physical_serving.py --target "$TARGET" --draft "$DRAFT" --out serving.jsonl` on the four-chip TPU VM with the repository on `PYTHONPATH`. On the four-A100 VM, add `--hardware a100` and use the local pinned checkpoints. The runner selects the frozen greedy controls for the chosen hardware. Use `python3 plot_measured.py` from this directory to reproduce both figures from the saved requests. The recorded runs used target revision `b968826` and draft revision `c1899de`. [Exact runner used on the TPU](https://github.com/gabrielkmbo/dynamic-disagg/blob/ed31691/experiments/05-spec-disaggregation/physical_serving.py)
+
+### Compute and reserved capacity
+
+The per-mode table reports four reserved chip-seconds per wall second, from the first scheduled arrival to the last token. `decode_lane_busy_pct` measures the fraction of that interval spent between decode admission and the last token, including waits for the peer. A reserved prefill worker can sit idle while this lane runs. [Per-mode results](measured-serving.csv)
+
+The four `*_linear_tflops` fields estimate useful projection work per measured second. The pinned Qwen3-8B target uses 13.892 GFLOPs per token and its 0.6B drafter uses 0.881 GFLOPs per token across Q/K/V/O and gate/up/down, counting multiply-adds as two FLOPs. Prefill divides actual input-token work by the summed per-worker prefill times. Decode divides emitted target-token work (after the first token) or consumed draft-proposal work by the summed decode intervals. This lower bound excludes attention score/value products, vocabulary projection, rejected lookahead branches and cache management. The SSD n-gram lookup uses integer token comparisons and contributes zero to these neural FLOP counts. [Calculation](spec_replay.py) · [Serving clocks and scoring](plot_measured.py)
+
+In the four-A100 A split-draft SSD trace, sampled kernel activity by slot averaged target prefill 0.4% · draft prefill 0.1% · draft decode 20.1% · verify 91.3%. The activity archive contains trace windows, per-slot samples and coverage. GPU activity is the sampled fraction of time a kernel ran. TPU duty cycle is time executing HLO programs. Both are distinct from model FLOP utilization. [Hardware samples and per-role means](measured-activity.zip) · [NVIDIA sensor definitions](https://docs.nvidia.com/deploy/nvidia-smi/index.html) · [Google TPU monitoring](https://docs.cloud.google.com/tpu/docs/tpu-monitoring-library)
 
 ### Matched AR, SD and SSD
 
@@ -28,7 +46,7 @@ Use `light_predictor.py --check --device gpu --chip 0 --capacity 2048 --depth 4`
 
 ### Full placement matrices
 
-The [full TTFT matrix](measured-full-ttft.png) and [full TPOT matrix](measured-full-tpot.png) show all 24 four-chip placements for each workload. The all-TPU row has measured SD and SSD results for the together and split-to-TPU columns. Dashes mark the 22 remaining placements per workload. The earlier isolated GPU trials and private-link checks used different measurement procedures. Run `python3 plot_measured.py --full` to regenerate the full matrices from the saved requests.
+Each [TTFT](measured-full-ttft.png) and [TPOT](measured-full-tpot.png) matrix has 24 placements per workload. Each cell reports SD and SSD separately. 24 of 144 placement/workload/mode combinations have ten completed requests, and 24 matched the verifier’s independent greedy control on all ten. Dashes mark unmeasured modes. Darker shading ranks the lowest eligible latency within each workload. Run `python3 plot_measured.py --full` to regenerate both matrices. [Results and parity by placement](measured-serving.csv)
 
 ### Mixed GPU/TPU serving
 

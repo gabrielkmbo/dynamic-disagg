@@ -20,6 +20,16 @@ TARGET_KV = 36 * 2 * 8 * 128 * 2
 DRAFT_KV = 28 * 2 * 8 * 128 * 2
 
 
+def linear_flops_per_token(model):
+    """Q/K/V/O and gate/up/down projections, counting one multiply-add as two FLOPs."""
+    layers, h, q, kv, ff = {
+        "target": (36, 4096, 32, 8, 12288),
+        "draft": (28, 1024, 16, 8, 3072),
+    }[model]
+    head_dim = 128
+    return 2 * layers * (2 * h * (q + kv) * head_dim + 3 * h * ff)
+
+
 def technology(role):
     return role.split(".")[0]
 
@@ -63,17 +73,8 @@ def candidates(scratch):
     ]
     # Count Q/K/V/O and gate/up/down projections only. Use the non-sparse BF16 peak.
     for row in stage:
-        layers, h, q, kv, ff = (
-            (36, 4096, 32, 8, 12288)
-            if row["role"].startswith("target")
-            else (28, 1024, 16, 8, 3072)
-        )
-        flops = (
-            row["width"]
-            * 2
-            * layers
-            * (h * (q + 2 * kv) * 128 + q * 128 * h + 3 * h * ff)
-        )
+        model = row["role"].split("_")[0]
+        flops = row["width"] * linear_flops_per_token(model)
         peak = 312 if row["device"] == "a100" else 918
         row["linear_mfu_pct"] = 100 * flops / (row["ms"] * 1e9 * peak)
     write_table(HERE / "spec-costs.csv", stage)
