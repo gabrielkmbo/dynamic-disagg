@@ -18,6 +18,8 @@ With SSD and a dedicated draft-prefill chip, the following TTFT/TPOT pairs cover
 | B | 32.50 / 33.55 | 36.22 / 35.20 | 1/10 · 1/10 |
 | C | 6.60 / 34.01 | 7.42 / 39.40 | 1/10 · 1/10 |
 
+The complete mixed and homogeneous [TTFT matrix](measured-placement-ttft.png) and [TPOT matrix](measured-placement-tpot.png) show every timed placement. A dagger marks a full-output difference from the verifier’s standalone frozen greedy reference.
+
 TTFT starts at the scheduled arrival and ends when target prefill returns the first token. TPOT includes the time from that first token through the last token, divided by the remaining output length. Prefill can run ahead by one KV buffer per worker. A single first-come, first-served lane holds the drafter and verifier until that request finishes. KV transfers copy real BF16 data between chips.
 
 With drafting disabled, autoregressive decoding (AR) achieved lower balanced joint-90 TTFT **and** TPOT than both SD and SSD in all 12 homogeneous comparisons (three workloads, two layouts and two hardware types). All 120 AR outputs matched frozen greedy. On A with dedicated draft prefill, four-A100 AR reached 133.62 s / 26.26 ms, versus 145.54 s / 31.96 ms with SSD. Four-v6e AR reached 156.80 s / 30.80 ms, versus 176.69 s / 38.58 ms with SSD. The exact verifier advances one target decode step per emitted token. SSD can overlap work on the drafter, while each committed token still takes a serial target step. [Matched AR, SD and SSD scores](matched-baselines.csv)
@@ -111,17 +113,27 @@ On C with a split drafter and four A100s, the CPU predictor reached **6.606 s TT
 
 ### Full placement matrices
 
-Each [TTFT](measured-full-ttft.png) and [TPOT](measured-full-tpot.png) matrix has 24 placements per workload. Each cell reports SD and SSD separately. 124 of 144 placement/workload/mode combinations have ten completed requests, and 64 matched the verifier’s independent greedy control on all ten. For a mismatching mode, the cell reports its exact-output count. Dashes mark unmeasured modes. Darker shading ranks the lowest eligible latency within each workload. Run `python3 plot_measured.py --full` to regenerate both matrices. [Results and parity by placement](measured-serving.csv)
+Each [TTFT](measured-full-ttft.png) and [TPOT](measured-full-tpot.png) matrix has 24 placements per workload. Each cell reports SD and SSD separately. 144 of 144 placement/workload/mode combinations have ten completed requests, and 72 matched the verifier’s independent greedy control on all ten. For a mismatching mode, the cell reports its exact-output count. Darker shading ranks the lowest eligible latency within each workload. Run `python3 plot_measured.py --full` to regenerate both matrices. [Results and parity by placement](measured-serving.csv)
 
 This table selects the frozen-exact mode and placement with the smallest worst normalized joint latency. Each listed pair covers at least nine of ten requests. TTFT is in seconds and TPOT in ms/token.
 
 | Workload | Tested placements | Best overall | Best mixed | Highest fixed-SLO count |
 |---|---:|---|---|---:|
-| A | 14/24 | GGGG together SSD · 125.75 / 45.17 | GGTG together SD · 215.40 / 76.71 | 1/10 |
+| A | 24/24 | GGGG together SSD · 125.75 / 45.17 | GTGG split SSD · 155.09 / 33.78 | 1/10 |
 | B | 24/24 | GGGG together SSD · 27.13 / 48.26 | GGTG together SSD · 47.05 / 87.19 | 1/10 |
 | C | 24/24 | GGGG together SSD · 5.63 / 52.47 | GGTG together SSD · 9.86 / 101.04 | 1/10 |
 
-The [placement-greedy TTFT matrix](measured-placement-ttft.png) and [TPOT matrix](measured-placement-tpot.png) score against an independent autoregressive run on the same target-prefill and verifier chips. A dagger marks equality with placement AR and a divergence from the verifier’s standalone greedy output. 124 of 124 measured modes matched all ten placement-greedy streams. Against standalone greedy, the two crossed target directions (A100 prefill → v6e verify, then the reverse) matched A: 2/10 and 2/10 · B: 5/10 and 6/10 · C: 6/10 and 8/10. The same divergence also occurred with drafting disabled. Reproduce with `python3 plot_measured.py --placement-ar ablations.jsonl.gz`. [Scores and parity counts](measured-placement-serving.csv) · [Joint threshold pairs](measured-placement-frontiers.csv.gz)
+For the long-output A workload, GTGG puts only draft prefill on v6e and runs both draft decode and target verification on A100. Its mean draft KV handoff took 1.38 s per request, versus 2.01 ms with four A100s. Both decode roles stayed on A100 for the remaining 1,471 output tokens per request. On the shorter-output B and C workloads, moving the whole drafter to v6e gave the best mixed balanced pair.
+
+Splitting draft prefill from draft decode on four A100s gave the lowest frozen-exact TPOT on all three workloads. The companion TTFT below bounds the same nine requests.
+
+| Workload | Mode | Lowest TPOT (ms) | Companion TTFT (s) |
+|---|---|---:|---:|
+| A | SSD | 29.45 | 165.17 |
+| B | SSD | 31.30 | 37.82 |
+| C | SD | 33.79 | 6.89 |
+
+The [placement-greedy TTFT matrix](measured-placement-ttft.png) and [TPOT matrix](measured-placement-tpot.png) score against an independent autoregressive run on the same target-prefill and verifier chips. A dagger marks equality with placement AR and a divergence from the verifier’s standalone greedy output. 144 of 144 measured modes matched all ten placement-greedy streams. Against standalone greedy, the two crossed target directions (A100 prefill → v6e verify, then the reverse) matched A: 2/10 and 2/10 · B: 5/10 and 6/10 · C: 6/10 and 8/10. The same divergence also occurred with drafting disabled. Reproduce with `python3 plot_measured.py --placement-ar ablations.jsonl.gz`. [Scores and parity counts](measured-placement-serving.csv) · [Joint threshold pairs](measured-placement-frontiers.csv.gz)
 
 Across all eight whole-drafter mappings on A, the fastest mixed TTFT with ten frozen-exact outputs came from GGTG SD (215.40 s TTFT / 76.71 ms TPOT). SSD on that mapping reached 219.74 s / 81.51 ms. Under the placement-greedy control, TTGG SSD reached 141.32 s / 47.59 ms. It matched all ten placement-greedy streams and 2/10 standalone frozen streams. The latter mapping moves target prefill to v6e and keeps the drafter and verifier on A100.
 

@@ -528,6 +528,14 @@ def figures(rows, out, full, placed=False):
                 "Latency requires ten outputs matching greedy AR on the same prefill and verifier chips. † marks disagreement with verifier-native greedy.",
                 "Darker ranks faster within a workload. AR pending = incomplete control coverage. A dash marks an unmeasured run.",
             )
+        if all(r["recorded"] == N for r in rows):
+            if placed:
+                footer = f"All {len(rows)} runs used physical chips. Bold marks the faster mode in a cell. Darker shades rank faster within a workload."
+            elif compact:
+                footer = "Each displayed latency comes from ten measured outputs matching frozen greedy decoding."
+            else:
+                footer = f"All {len(rows)} runs used physical chips. Coral cells show how many outputs matched frozen greedy. Latency requires ten matches."
+            notes = (*notes[:2], footer)
         for y, note in zip(positions, notes):
             fig.text(0.035, y, note, size=9.3, color=MUTED)
         prefix = "measured-full" if full else "measured"

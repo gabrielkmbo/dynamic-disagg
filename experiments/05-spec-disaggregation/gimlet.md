@@ -75,7 +75,7 @@ For opposing target and draft KV flows, `framed-ssh-serialized` makes both direc
 
 ![Calibrated SSH replay against actual mixed-cluster serving](replay-validation.png)
 
-We compared each prediction with a ten-request run that reproduced greedy output on the same target-prefill and verifier hardware. Median absolute errors in joint-90 TTFT and TPOT were **1.91% and 2.03%** on the first 20 measured mixed A configurations, **5.26% and 4.90%** on all 40 B configurations and **9.96% and 8.95%** on all 40 C configurations. Both metrics were within 20% of observation for 20/20 A, 37/40 B and 38/40 C configurations. The largest discrepancy was a 24.8% underestimate of B TPOT. These figures cover the measured cloud link and scheduler on these traces. RDMA numbers use assumed bandwidth and latency. Run `python3 matched_replay.py --validation-plot replay-validation.png` to reproduce the comparison. [Per-placement predictions and observations](matched-replay.csv.gz)
+We compared each prediction with a ten-request run that reproduced greedy output on the same target-prefill and verifier hardware. Across all 40 mixed configurations per workload, median absolute errors in joint-90 TTFT and TPOT were **1.75% and 1.87%** on A, **5.26% and 4.90%** on B and **9.96% and 8.95%** on C. Both metrics were within 20% of observation for 40/40 A, 37/40 B and 38/40 C configurations. The largest discrepancy was a 24.8% underestimate of B TPOT. These figures cover the measured cloud link and scheduler on these traces. RDMA numbers use assumed bandwidth and latency. Run `python3 matched_replay.py --validation-plot replay-validation.png` to reproduce the comparison. [Per-placement predictions and observations](matched-replay.csv.gz)
 
 ### Repeating the placement study
 
