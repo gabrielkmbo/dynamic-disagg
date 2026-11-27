@@ -373,6 +373,30 @@ Each point in the [90% frontier](landings-frontiers.csv.gz) covers at least `cei
 
 ## Isolating communication from prefill and decode
 
+### TPU prefill to A100 decode on the real VM link
+
+**All-A100 had lower TTFT and TPOT on all three measured workloads.** Both systems finished all 2,100 requests. The real mixed placement met both all-A100 thresholds on 12/900 A requests, 0/510 B requests and 0/690 C requests. The 90% targets were 810, 459 and 621.
+
+| Workload and split | All-A100 TTFT / TPOT | Real mixed TTFT / TPOT | Simulated 100 Gb/s mixed TTFT / TPOT | Jan fixed passes, all-A100 / real mixed |
+|---|---:|---:|---:|---:|
+| A · 1P/3D | 143.2 ms / 23.17 ms | 699.6 s / 30.51 ms | 56.5 ms / 22.19 ms | 900 / 15 of 900 |
+| B · 2P/2D | 305.1 ms / 19.95 ms | 1,442.2 s / 371.07 ms | 314.1 ms / 19.85 ms | 510 / 0 of 510 |
+| C · 2P/2D | 360.7 ms / 15.44 ms | 2,360.4 s / 2,255.47 ms | 264.5 ms / 15.78 ms | 671 / 0 of 690 |
+
+The 100 Gb/s simulation beats both all-A100 thresholds on A. On B its balanced point trades slightly higher TTFT for lower TPOT, and a second point on the same frontier meets **67.16 ms / 19.93 ms** jointly for 459 requests. On C the simulated TTFT improves while every feasible TPOT exceeds the all-A100 bound. Small differences between the simulation and a single hardware run carry uncertainty.
+
+Median prefill compute on TPU versus A100 was **21.9 vs 44.2 ms** on A, **60.1 vs 118.4 ms** on B and **65.9 vs 132.6 ms** on C. The real route sustained **0.63/0.58/0.57 Gb/s** of verified payload over each trace’s handoff interval. The respective offered loads required **3.40/17.33/26.91 Gb/s**. On C the median request waited **20.5 minutes** before starting prefill. Full greedy outputs matched between the two placements on **371/900, 197/510 and 434/690** requests. Against the separate batch-one TPU-prefill/A100-decode reference, the first ten mixed outputs matched on **3/10, 10/10 and 10/10**. Every measured KV frame passed byte-level verification.
+
+Jan’s full A/B/C traces use Qwen3-8B BF16, seed 1234, greedy decoding and 64 slots per A100 decoder. A uses one prefill and three decode chips. B and C each use two of each. The all-A100 controls use native NCCL transfers. The mixed system keeps the same A100 decode engine and streams each TPU-generated cache over the existing private SSH/TCP connection. Each A/B/C request transfers 81/243/279 MiB. The receiver verifies the sender’s SHA-256 digest before admitting the cache. The 100 Gb/s series replays isolated compute timings with one shared modeled link and 50 µs startup per transfer.
+
+TTFT starts at arrival and ends when prefill produces the first token. TPOT includes the handoff and all subsequent token gaps. With 16 outstanding sends per prefill worker, a congested link also delays first tokens for later arrivals. The balanced pair minimizes the worse of TTFT and TPOT relative to Jan’s limits among thresholds covering at least 90% of offered requests on both metrics. The score table also gives the fastest TTFT at the all-A100 TPOT bound and the fastest TPOT at the all-A100 TTFT bound. Each conditional optimum has its own companion threshold.
+
+![Joint-90 latencies with real and simulated KV transport](physical-pd.png)
+
+Run `python3 plot_physical_pd.py rebuild` in this directory to verify the six measured traces and regenerate the comparison. All six ran on the frozen engine at `d0afe9c`. The archive includes per-request token IDs, timestamps, physical cache receipts and the separately identified historical C control (359.2 ms / 15.53 ms). The 100 Gb/s replay uses isolated phase profiles and a modeled fabric, while the real service includes host copies, checksums, encryption and queueing on the team VM route. [Measurements and simulation](physical-pd-scores.csv) · [Measured request logs](physical-pd.zip) · [Transport implementation](physical_pd.py)
+
+### Sensitivity to modeled link speed
+
 We measured synchronized prefill/pack and decode/admit/evict on each accelerator without a network. The [72 replays](pd-scores.csv) combine A100→A100, A100→v6e, v6e→A100 and v6e→v6e at the original Jan rates. They reuse seed 1234, round-robin placement, bounded in-flight sends and continuous batching (64 slots per A100 decoder, 16 per v6e). The calculator emits the first token at the end of prefill. It recomputes transfer, admission, backpressure and every later token each time the link changes. Subtracting an observed transfer from a completed request would retain the queueing from the old transport.
 
 | C, 2P/2D at 11.5/s | Predicted KV time | A100 → v6e joint-90 TTFT / TPOT | v6e → A100 joint-90 TTFT / TPOT | v6e → A100 fixed passes |

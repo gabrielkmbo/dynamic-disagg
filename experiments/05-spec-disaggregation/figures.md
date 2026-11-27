@@ -141,6 +141,12 @@ Frozen greedy emits the highest-scoring token from the target model at every ste
 
 ## Communication, simulation and validation
 
+### Can TPU prefill improve full-trace A100 serving?
+
+The comparison holds the four-chip split fixed on each of Jan’s workloads. Filled markers show physical runs. Open diamonds use the shared 100 Gb/s simulation. Ratios compare the two measured systems within each workload. [Request records, bounds and method](README.md#tpu-prefill-to-a100-decode-on-the-real-vm-link)
+
+![Jan’s workloads on all-A100 and mixed placements](physical-pd.png)
+
 ### Does compute-plus-link replay predict live latency?
 
 **Measured versus replay.** Both latency predictions were within 20% of live timings in 40/40 mixed A configurations, 37/40 B and 38/40 C.

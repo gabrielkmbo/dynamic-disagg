@@ -1,0 +1,241 @@
+"""Serve Jan's TPU-prefill / A100-decode traces with actual BF16 KV over TCP.
+
+Use one loopback port per rank pair, forwarded by SSH between the two VMs.
+The frozen worker loops retain their normal arrival, scheduling and token clocks.
+
+Run from this directory with the repository root on PYTHONPATH. Start the
+controller on the A100 host. Each worker sees one chip and takes its logical
+rank via --rank. Jan A uses prefill rank 0 and decode ranks 1,2,3; B and C
+use prefill ranks 0,1 and decode ranks 2,3. Forward the controller port and
+each port + 1 + 4 * prefill_rank + decode_rank from TPU loopback to GPU
+loopback. Keep the tunnel open through the last request. For example, with
+the frozen runtime environments already active on each host:
+
+  python physical_pd.py controller C 34341 requests.jsonl
+  CUDA_VISIBLE_DEVICES=0 python physical_pd.py decode C 34341 kv-2.jsonl --rank 2
+  python physical_pd.py prefill C 34341 /dev/null --rank 0 --weights /path/to/Qwen3-8B
+
+Start the other ranks with their own visible chips and receipt files.
+"""
+
+import argparse
+import gzip
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import socket
+import struct
+
+from scripts.jan_workload import apply_workload, workload_metadata
+from scripts.run_experiment import load_trace, prepare_trace
+
+HEADER = struct.Struct("!III32s")
+KV_BYTES_PER_TOKEN = 36 * 2 * 8 * 128 * 2
+
+
+def read_into(sock, buf):
+    view = memoryview(buf).cast("B")
+    while view:
+        size = sock.recv_into(view)
+        if not size:
+            raise EOFError("incomplete physical KV frame")
+        view = view[size:]
+
+
+class Work:
+    def __init__(self, future):
+        self.future = future
+
+    def is_completed(self):
+        if self.future.done():
+            self.future.result()
+            return True
+        return False
+
+
+class Channel:
+    """A FIFO stream per sender/receiver pair, with at most one active frame."""
+
+    def __init__(self, stack, port, receive):
+        self.port = port
+        self.sock = None
+        self.stack = stack
+        self.listener = None
+        if receive:
+            self.listener = stack.enter_context(socket.socket())
+            self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            self.listener.bind(("127.0.0.1", port))
+            self.listener.listen(1)
+            self.listener.settimeout(90)
+        self.pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
+
+    def stream(self):
+        if self.sock is None:
+            conn = (
+                self.listener.accept()[0]
+                if self.listener
+                else socket.create_connection(("127.0.0.1", self.port), timeout=90)
+            )
+            self.sock = self.stack.enter_context(conn)
+            self.sock.settimeout(180)
+        return self.sock
+
+    def send(self, payload, rid):
+        import numpy as np
+
+        bits = np.asarray(payload).view(np.uint16)
+        assert bits.ndim == 5 and bits.shape[:3] == (36, 2, 8) and bits.shape[-1] == 128
+        view = memoryview(np.ascontiguousarray(bits)).cast("B")
+        sock = self.stream()
+        sock.sendall(HEADER.pack(rid, bits.shape[-2], len(view), sha256(view).digest()))
+        sock.sendall(view)
+        ack = bytearray(4)
+        read_into(sock, ack)
+        if struct.unpack("!I", ack)[0] != rid:
+            raise ValueError(f"wrong acknowledgement for {rid}")
+
+    def receive(self, rid, seq, receipt):
+        header = bytearray(HEADER.size)
+        sock = self.stream()
+        read_into(sock, header)
+        actual, length, nbytes, digest = HEADER.unpack(header)
+        if (actual, length, nbytes) != (rid, seq, KV_BYTES_PER_TOKEN * seq):
+            raise ValueError(f"wrong physical KV header for {rid}: {(actual, length, nbytes)}")
+        buf = bytearray(nbytes)
+        read_into(sock, buf)
+        if sha256(buf).digest() != digest:
+            raise ValueError(f"KV checksum mismatch for {rid}")
+        receipt.write(json.dumps(dict(rid=rid, bytes=nbytes, sha256=digest.hex())) + "\n")
+        sock.sendall(struct.pack("!I", rid))
+        return buf
+
+
+class Transport:
+    def __init__(self, channels, device, receipt, engine):
+        self.channels, self.device, self.receipt, self.engine = channels, device, receipt, engine
+
+    def pack_kv(self, cache, request_id, seq_len):
+        return self.engine.pack_kv(cache, request_id, seq_len)
+
+    def send_kv_async(self, payload, rid, dst):
+        chan = self.channels[dst]
+        return [Work(chan.pool.submit(chan.send, payload, rid))]
+
+    def recv_kv_async(self, rid, seq, src, device):
+        chan = self.channels[src]
+        work = chan.pool.submit(chan.receive, rid, seq, self.receipt)
+        return [Work(work)], work
+
+    def finish_recv_kv(self, work, seq):
+        import torch
+        from transfer import finish_recv_kv
+
+        bits = torch.frombuffer(work.result(), dtype=torch.bfloat16)
+        return finish_recv_kv(bits.to(self.device), seq)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("role", choices=("controller", "prefill", "decode"))
+    ap.add_argument("workload", choices=list("ABC"))
+    ap.add_argument("port", type=int)
+    ap.add_argument("output", type=Path)
+    ap.add_argument("--rank", type=int)
+    ap.add_argument("--n-requests", type=int)
+    ap.add_argument("--weights", type=Path)
+    a = ap.parse_args()
+    a.trace = a.rate = a.ttft_slo = a.tpot_slo = a.seed = a.max_slots = None
+    apply_workload(a)
+    trace, _ = prepare_trace(load_trace(a.trace), a.n_requests, [a.rate])
+    npf = 1 if a.workload == "A" else 2
+    pf = list(range(npf))
+    dec = list(range(npf, 4))
+    os.environ.update(
+        DISAGG_ENGINE="flash2", DISAGG_PREFILL_BATCH="1", DISAGG_MAX_SEQ="2048", DISAGG_CHUNK_SIZE="0"
+    )
+    if a.role == "controller":
+        import system.controller as ctrl
+        from constants import MODEL_REVISION
+
+        ctrl.CONTROLLER_PORT = a.port
+        config = dict(
+            **workload_metadata(a.workload),
+            prefill_ranks=pf,
+            decode_ranks=dec,
+            n_requests=len(trace),
+            rate=a.rate,
+            seed=a.seed,
+            max_slots=a.max_slots,
+            model_revision=MODEL_REVISION,
+            transport="real BF16 KV over SSH/TCP",
+            trace_sha256=sha256(
+                json.dumps(trace, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest(),
+            ttft_slo_s=a.ttft_slo,
+            tpot_slo_s=a.tpot_slo,
+        )
+        controller = ctrl.Controller(trace, a.rate, pf, dec, False, config, a.seed)
+        summary = controller.run(str(a.output), a.ttft_slo, a.tpot_slo)
+        if summary["n_completed"] != len(trace):
+            raise RuntimeError(f"incomplete trace: {summary['n_completed']}/{len(trace)}")
+        if a.n_requests == 2:
+            with a.output.open() as stream:
+                next(stream)
+                actual = {r["rid"]: r["tokens"] for r in map(json.loads, stream)}
+            from score import HERE
+
+            with gzip.open(HERE / "ablations.jsonl.gz", "rt") as stream:
+                refs = {
+                    r["rid"]: r["token_ids"]
+                    for r in map(json.loads, stream)
+                    if r["slots"] == "TTTG"
+                    and r["architecture"] == "direct"
+                    and r["mode"] == "ar"
+                    and r["workload"] == a.workload
+                    and r["rid"] in actual
+                }
+            if refs != actual:
+                raise ValueError("mixed smoke outputs differ from archived TPU-prefill/A100 greedy tokens")
+        return
+    from system.comms import ControlClient
+    from system.worker import _warmup, run_decode_worker, run_prefill_worker
+    import torch
+
+    if a.role == "prefill":
+        import jax
+        from sim.tpu import TpuEngine, load_models
+
+        if a.rank not in pf or not a.weights:
+            ap.error("prefill requires prefill rank and weights")
+        (device,) = jax.devices("tpu")
+        (model,) = load_models(a.weights, [device])
+        engine = TpuEngine(model, device, a.max_slots, 2048)
+        engine.warmup("prefill", [trace[0]["prompt_len"]])
+    else:
+        from system.engine import Engine, Mode
+
+        if a.rank not in dec:
+            ap.error("invalid decode rank")
+        device = torch.device("cuda:0")
+        engine = Engine(Mode.DECODE_ONLY, device, a.max_slots)
+        _warmup(engine, Mode.DECODE_ONLY)
+    with ExitStack() as stack:
+        receiving = a.role == "decode"
+        channels = {}
+        for peer in pf if receiving else dec:
+            p, d = (peer, a.rank) if receiving else (a.rank, peer)
+            channels[peer] = Channel(stack, a.port + 1 + p * 4 + d, receiving)
+        receipt = stack.enter_context(a.output.open("w", buffering=1)) if receiving else None
+        transport = Transport(channels, device, receipt, engine)
+        client = ControlClient("127.0.0.1", a.port, a.rank)
+        stack.callback(client.close)
+        client.send({"type": "READY", "rank": a.rank, "role": a.role})
+        run = run_decode_worker if receiving else run_prefill_worker
+        run(a.rank, engine, client, transport)
+
+
+if __name__ == "__main__":
+    main()
