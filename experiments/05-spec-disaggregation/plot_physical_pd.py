@@ -44,8 +44,13 @@ def score(workload, arm, raw, output):
         or len(records) != count
     ):
         raise ValueError(f"unmatched control or incomplete trace: {raw}")
-    physical = config.get("transport") == "real BF16 KV over SSH/TCP"
-    if (arm == "physical") != physical or (arm == "native" and config.get("engine") != "flash2"):
+    expected = {
+        "native": None,
+        "physical": "real BF16 KV over SSH/TCP",
+        "direct": "real BF16 KV over direct TCP",
+    }
+    physical = arm != "native"
+    if config.get("transport") != expected[arm] or (arm == "native" and config.get("engine") != "flash2"):
         raise ValueError("measurement arm does not match the source transport")
     receipts = {}
     if physical:
@@ -306,7 +311,7 @@ if __name__ == "__main__":
     sub = ap.add_subparsers(dest="command", required=True)
     scorer = sub.add_parser("score")
     scorer.add_argument("workload", choices=list("ABC"))
-    scorer.add_argument("arm", choices=("native", "physical"))
+    scorer.add_argument("arm", choices=("native", "physical", "direct"))
     scorer.add_argument("raw", type=Path)
     scorer.add_argument("output", type=Path)
     plotter = sub.add_parser("plot")

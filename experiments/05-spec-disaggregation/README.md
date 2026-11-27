@@ -373,6 +373,27 @@ Each point in the [90% frontier](landings-frontiers.csv.gz) covers at least `cei
 
 ## Isolating communication from prefill and decode
 
+### Same-zone versus cross-region TCP and SSH
+
+This follow-up holds Jan’s A/B/C arrivals, the four-chip splits and Qwen3-8B fixed. It scores each mixed request against both latency bounds of the matching measured all-A100 run. The A/B/C bounds are **143.20/23.17**, **305.05/19.95** and **360.75/15.44 ms** (TTFT/TPOT). An outlined cell means at least 810/900, 459/510 or 621/690 mixed requests were strictly below both bounds. The CSV also gives each mixed run’s own balanced joint-90 pair and attainment of Jan’s fixed SLOs.
+
+![Fraction of requests meeting the measured all-A100 joint bounds](zone-transport.png)
+
+The assigned v6e slice is in `us-east1-d` and the A100s are in `us-central1-c`. The project account used for inventory could not list additional instances. Google lists both accelerator types in `us-central1-b`; physical same-zone serving requires a separate allocation. The same-zone scenarios here use **TPU-host loopback** measurements plus an assumed **50 µs** of one-way network startup. Both host endpoints, encryption for SSH, and the payload checksums are included in the calibration. Actual intra-zone throughput remains unmeasured. [TPU locations](https://cloud.google.com/tpu/docs/regions-zones) · [GPU locations](https://cloud.google.com/compute/docs/regions-zones/gpu-regions-zones)
+
+| Link input | Direct TCP | OpenSSH forwarding |
+|---|---:|---:|
+| Cross-region, measured single-stream effective bandwidth | 0.52–0.53 Gb/s | 0.41 Gb/s |
+| Same-zone proxy, measured on host loopback | 5.94–6.01 Gb/s | 2.70–2.73 Gb/s |
+
+Each group used five timed frames per KV size (81, 243 and 279 MiB) after warmup. The sender hashes each frame, waits for the receiver to verify it and records time to acknowledgement. Effective bandwidth excludes the median one-byte round trip. The simulator charges half that round trip as a one-way startup, plus the assumed 50 µs only for the same-zone proxy. Separate probe passes estimate effective transport on this route; the numbers include application processing.
+
+Andrew’s concurrent simulator runs real prefill and decode workers with clock correction and synthetic KV on the receiving side. His calculator merges the archived isolated TPU-prefill and GPU-decode profiles in virtual time. Both give each concurrent transfer its specified bandwidth. The shared-link column keeps the same calculator and serializes payload bytes over one common bandwidth budget. A win visible only with independent handoffs depends on parallel bandwidth that the deployment must sustain. The actual direct-TCP experiment keeps the SSH control channel and sends the real KV frames directly over private TCP. [Simulator design](../../docs/kv-sim/DESIGN.md) · [Calculator design](../../docs/kv-sim/CALCULATOR.md)
+
+The initial calculator sweep predicts **900/900** A requests under both all-A100 bounds on same-zone TCP with either link-sharing rule. Same-zone SSH changes from **900/900** with independently provisioned transfers to **39/900** with shared bandwidth. B and C fall below 90% in both same-zone calculator scenarios. The cross-region SSH hardware controls are complete. The new direct-TCP controls and clock-adjusted runs are queued for idle devices.
+
+Run `python3 zone_transport.py` in this directory to regenerate the figure and CSV. The input archive includes calibrated probe timings, run receipts, and the study launchers. [Exact scores](zone-transport.csv) · [Experiment inputs](zone-transport.zip) · [KV-size probe](zone_probe.py)
+
 ### TPU prefill to A100 decode on the real VM link
 
 **All-A100 had lower TTFT and TPOT on all three measured workloads.** Both systems finished all 2,100 requests. The real mixed placement met both all-A100 thresholds on 12/900 A requests, 0/510 B requests and 0/690 C requests. The 90% targets were 810, 459 and 621.
