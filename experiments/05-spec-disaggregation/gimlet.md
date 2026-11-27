@@ -23,6 +23,17 @@ Gimlet used gpt-oss-120b, a derived 1.6B drafter and an 8K-input/1K-output codin
 
 At the 50,000 tokens/s/kW efficiency floor, the rightmost Corsair SD point was 4.11× as interactive as the rightmost GPU SD point at K=5 and 6.74× at K=20. The evaluator fits the labeled vertical and horizontal gridlines in each raster and reads each distinct plotted marker. [Depth 5 chart](https://gimletlabs.ai/blog/images/low-latency-spec-decode-corsair/all_three_configs_5_tokens_light.png) · [Depth 20 chart](https://gimletlabs.ai/blog/images/low-latency-spec-decode-corsair/all_three_configs_20_tokens_light.png)
 
+### Four-A100 comparison at matched measured efficiency
+
+On the 8,192-input / 1,024-output Qwen coding prompt, the target-only 1P/3D engine delivered **71.52 tokens/s/user** after first release. Exact all-GPU K=5 SD delivered **51.64 tokens/s/user** after its first verified batch, or **0.722×** the greedy rate. The four-board efficiency measurements differed by **0.035%**, and their counter-sampling bounds overlapped.
+
+| Four-A100 configuration | Four-request arrival spacing | Output tokens | Board energy | Output tokens/kJ | Median end-to-end |
+|---|---:|---:|---:|---:|---:|
+| Target-only 1P/3D | 27.77 s | 4,096 | 36,584.24 J | 111.96 | 14.91 s |
+| SD, singleton projections, K=5 | Simultaneous | 4,096 | 36,597.10 J | 111.92 | 50.40 s |
+
+All eight outputs matched the full reference. We varied offered load to match efficiency, so the SD burst also incurred queueing. With the same isolated arrival, greedy took 14.88 s and exact SD took 20.44 s. The counter integration includes idle periods between arrivals on all four boards. The offloaded v6e drafter has a measured latency comparison and lacks a TPU power meter. The archive contains the arrival calibration, original counters and all request records. [Four-chip measurements and reproduced paper curves](paper-comparison.zip)
+
 ## November: split draft prefill
 
 The fixed-batch analytical workload uses 4096 prompt tokens, 512 generated tokens, zero cached prefix, fractional capacity, zero KV-transfer cost and isolated phases. Target prefill/verify run on GPU. The three placements are GPU drafting, accelerator drafting, and GPU draft prefill with accelerator draft decode. Phase time and forward-energy constants follow the article's hardware table. [November article](https://gimletlabs.ai/blog/draft-model-disaggregation)

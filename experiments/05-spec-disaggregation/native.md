@@ -44,6 +44,8 @@ The 30 Jan prompts and three held-out shapes produced 19,094 tokens per method. 
 
 A full six-position verification took about 45.4 ms with grouped projections and 60.1 ms with row-streams. Correctness-gate timings use one target chip and one drafter chip. Loaded tests reserve four chips and measure queueing separately. [A100 code, traces, token streams and attempt receipts](a100-verifier.zip)
 
+On the first four-A100 loaded C controls, all 100 outputs from the whole and split drafter layouts matched greedy. With a whole drafter, grouped SD improved joint-90 TTFT from 6.06 to 5.90 s while TPOT increased from 55.00 to 75.76 ms. Frozen greedy reached 4.48 s / 37.82 ms. The two grouped speculative modes reached Jan’s fixed limits on 2/10 requests per layout, tying greedy and gaining one request over sequential verification. Across these four comparisons, the candidate improved TTFT over the sequential verifier twice and improved TPOT zero times. [Loaded comparisons on each backend](jan-verifier-comparison.png) · [Thresholds, pass counts and source records](jan-verifier-comparison.csv)
+
 ## Grouping token rows on v6e
 
 The block receives the last confirmed token followed by up to K proposals. At K=5 its six causal output rows check each proposal and produce the correction or bonus token. Of 14 tested projection policies, grouping only the final vocabulary projection preserved all 30 Jan streams (18,560 output tokens) and passed 21 held-out shape, short-tail and rollback checks. QKV, attention output and MLP projections still use the frozen row reductions. The fully grouped policy ran a six-position block in 15.17 ms in the timing probe but changed tokens. [Experimental JAX verifier](grouped_verify.py) · [Kernel policies, full outputs, HLO and profiler traces](tpu-verifier.zip)
@@ -56,7 +58,9 @@ The grouped vocabulary projection reached serving on three four-v6e placements b
 
 An independent v6e reduction-order probe tested nine inputs each for QKV and the MLP gate/up projection. Grouped dot reduced median QKV time from 0.357 to 0.141 ms and gate/up from 0.984 to 0.274 ms, but changed 29/276,480 and 116/1,105,920 BF16 outputs. The folded reduction also changed values and took 0.400 and 1.198 ms. The archive includes per-input timings, the compiler HLO and device-ownership records. On the whole-drafter A serving trace, all 50 outputs matched greedy. Greedy reached 134.01 s / 46.16 ms, sequential SD 164.18 s / 58.51 ms and grouped SD 178.26 s / 77.03 ms. Sequential and grouped SSD reached 150.14 s / 55.98 ms and 163.88 s / 74.50 ms, respectively. These counts measure intermediate values. End-to-end token parity is checked separately on every serving arm.
 
-### Loaded verification at depth five
+#All six homogeneous four-v6e K=5 placements now have timed controls across A/B/C, in both drafter layouts. All 300 full outputs matched greedy. In all 12 SD/SSD comparisons, the sequential verifier had lower joint-90 TTFT and TPOT than the grouped candidate. With split drafting on A, greedy reached 156.60 s / 30.76 ms. Sequential SD reached 194.11 s / 40.24 ms and grouped SD reached 225.87 s / 60.00 ms. The corresponding SSD pairs were 180.14 s / 39.92 ms and 210.65 s / 59.63 ms. [Original outputs and device occupancy](tpu-verifier.zip)
+
+## Loaded verification at depth five
 
 On four v6e chips, both the frozen sequential verifier and the parallel verifier reproduced the complete greedy stream in every workload C trial. Each table entry is a TTFT in seconds and TPOT in ms/token attained by the same nine of ten arrivals. One of ten met Jan’s fixed limits in each of the ten measured groups.
 

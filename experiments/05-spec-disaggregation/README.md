@@ -41,6 +41,8 @@ All 36 missing controls are now measured, giving 24 four-chip placements per wor
 
 The highest ratios are reported separately for each metric. The only TTFT win came from B with split-drafter SSD, TPU target prefill and the other three roles on A100 (T/G/G/G). TTFT fell from 74.46 to 73.67 s while TPOT rose from 44.29 to 47.38 ms. Both arms passed Jan’s fixed SLO on 0/10 requests. Across all workloads, speculation tied greedy’s fixed-SLO pass count in 107 comparisons and passed fewer requests in 37. The 1.1% TTFT win reversed in both paired repeats. Greedy → SSD gave 70.78 → 73.34 s TTFT (0.965×) and 42.88 → 47.22 ms TPOT (0.908×). With SSD first, TTFT was 73.20 s for SSD versus 70.72 s for greedy (0.966×), and TPOT was 47.02 versus 42.80 ms (0.910×). All 40 repeat outputs matched same-placement greedy. No K=4 placement produced a repeatable measured latency win on these ten-request traces.
 
+For Jan’s ten-request traces, frozen greedy is the observed choice over K=4 SD or SSD on the same placement. If first-token latency drives placement, the all-A100 control with two target-prefill replicas reached 4.49 s / 37.92 ms on C. With one prefill replica, it reached 5.34 s / 24.65 ms and met Jan’s fixed limits on 2/10 requests versus 1/10 with two replicas. Releasing the first token earlier can leave more waiting for decode inside the measured TPOT interval. On the isolated 4K coding prompt below, four-v6e K=8 SD instead improves inter-token latency. These comparisons use the frozen batch-one scheduler.
+
 ### Four v6e chips on the November coding shape
 
 Each layout reserves four chips. Times below are for one isolated request. The token audit covers that request and a four-request burst of the same prompt. All 30 outputs across the six runs matched the independent frozen greedy tokens. The split layout puts draft prefill and draft decode on separate chips.
@@ -59,6 +61,8 @@ With the whole drafter, K=8 emitted 5.68 tokens per verification round and spent
 ### What moving the whole drafter cost on March’s coding prompt
 
 With an A100 target and K=5, exact all-A100 SD took 20.44 s for one request. Moving the whole drafter to v6e took 30.60 s. The verifier spent 15.50 and 15.58 ms per emitted token respectively. With the drafter on v6e, the 217 proposal calls incurred a median 33.53 ms beyond the remote worker’s compute, adding 7.11 ms per emitted token across the isolated request. Target KV stayed on the GPU host. Its one-time handoff took 10.96 ms. All five offloaded outputs matched the full A100 greedy reference with the singleton-projection fallback. The grouped version diverged at output index 883 in all five. [Measured per-token costs](paper-token-costs.png) · [Full requests and per-call timings](paper-comparison.zip)
+
+At matched four-A100 efficiency, target-only P/D delivered 71.52 tokens/s/user and exact K=5 SD delivered 51.64. Their measured efficiencies were 111.96 and 111.92 output tokens/kJ, with overlapping counter-sampling bounds. On November’s shorter coding shape, whole-drafter K=8 SD on four A100s took 24.07 ms/token with the exact fallback versus 13.49 ms for greedy. On four v6e chips the corresponding pair was 8.66 versus 16.71 ms. [Power-matched four-chip comparison](gimlet.md#four-a100-comparison-at-matched-measured-efficiency) · [Loaded K=5 verifier comparisons](jan-verifier-comparison.png)
 
 The team2 coordinator retains job manifests, eligible receipts and failed-attempt logs under `/home/team2/gabe/physical-serving-runs/paper-followup`. The paper-size runner is pinned at `3b38397`.
 
