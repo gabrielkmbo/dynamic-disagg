@@ -30,7 +30,21 @@ A strided batched matrix multiply first diverged from frozen at token 29 on C4. 
 
 **TPU block implementation.** Mapping one-query attention with `lax.map` produced an incorrect second token on all three request-7 pilots. For C it predicted 90,689 instead of 151,645. A block-causality check traced the difference to layer 0 and ruled out the KV write method, the choice of future candidates and buffer donation for that case. Batched queries and statically unrolled attention both recovered the expected second token. With grouped projections they still diverged later on A and B. Statically unrolled attention with single-row QKV, feed-forward and vocabulary projections matched **all 18,560 frozen output tokens** on the first ten Jan prompts for each workload at K=5. Median isolated TPOT was 21.23, 18.76 and 34.53 ms on A, B and C, respectively, with target and draft on separate v6e chips. [Kernel variants, layer diagnostics and complete outputs](paper-controls.zip)
 
-### Grouping token rows on v6e
+### One causal verification block on A100
+
+The target processes the confirmed input token and up to five proposed tokens in one causal forward pass. Each row has its own KV position and causal limit. The attention output projection, MLP down projection and vocabulary projection multiply all block rows together. QKV and MLP gate/up use the frozen one-row reductions on separate CUDA streams. The same policy applies to every prompt, layer and accepted-prefix length. The two speculative policies ran in separate CUDA processes after a failure when switching between them. The row-streams process also recorded fresh greedy controls for both.
+
+The 30 Jan prompts and three held-out shapes produced 19,094 tokens per method. Both speculative policies matched fresh greedy on all 33 complete outputs. The first 30 also matched the archived frozen sequences. Each recorded verification round includes the full input block, accepted prefix, correction or bonus token, and release time.
+
+| Isolated median TPOT (ms) | Frozen greedy | Row-streams SD | Grouped SD |
+|---|---:|---:|---:|
+| A | 13.01 | 14.07 | 11.35 |
+| B | 13.05 | 19.46 | 15.67 |
+| C | 13.07 | 29.07 | 23.40 |
+
+A full six-position verification took about 45.4 ms with grouped projections and 60.1 ms with row-streams. Correctness-gate timings use one target chip and one drafter chip. Loaded tests reserve four chips and measure queueing separately. [A100 code, traces, token streams and attempt receipts](a100-verifier.zip)
+
+## Grouping token rows on v6e
 
 The block receives the last confirmed token followed by up to K proposals. At K=5 its six causal output rows check each proposal and produce the correction or bonus token. Of 14 tested projection policies, grouping only the final vocabulary projection preserved all 30 Jan streams (18,560 output tokens) and passed 21 held-out shape, short-tail and rollback checks. QKV, attention output and MLP projections still use the frozen row reductions. The fully grouped policy ran a six-position block in 15.17 ms in the timing probe but changed tokens. [Experimental JAX verifier](grouped_verify.py) · [Kernel policies, full outputs, HLO and profiler traces](tpu-verifier.zip)
 
@@ -40,7 +54,7 @@ Replaying the original proposals reproduced both historical mismatches. In A req
 
 The grouped vocabulary projection reached serving on three four-v6e placements before the queue was put on hold. All 150 outputs (22,400 tokens) matched both greedy references. The new verifier had higher TTFT and TPOT than sequential verification in all six SD/SSD comparisons. On C with a whole drafter, SD went from 6.69 s / 62.43 ms to 8.21 s / 107.92 ms. Those two policies saw the same 225 verify calls and returned 630 tokens after first release. Sequential verification could stop on rejection, while the block computed all 1,304 input rows. On B with a whole drafter, SSD went from 31.83 s / 52.32 ms to 34.36 s / 57.71 ms. All speculative arms passed Jan’s fixed limits on 1/10 requests. The resumed B split-drafter comparison added 50 exact outputs. Its candidate reached 42.63 s / 47.40 ms for SD and 38.25 s / 44.77 ms for SSD, compared with 40.88 s / 38.52 ms and 36.74 s / 35.93 ms for the sequential verifier. Frozen greedy reached 33.46 s / 30.65 ms. Each arm passed both fixed limits on 1/10 requests. [All completed serving traces, scores and profiles](tpu-verifier.zip)
 
-An independent v6e reduction-order probe tested nine inputs each for QKV and the MLP gate/up projection. Grouped dot reduced median QKV time from 0.357 to 0.141 ms and gate/up from 0.984 to 0.274 ms, but changed 29/276,480 and 116/1,105,920 BF16 outputs. The folded reduction also changed values and took 0.400 and 1.198 ms. The archive includes per-input timings, the compiler HLO and device-ownership records. These counts measure intermediate values. End-to-end token parity is checked separately on every serving arm.
+An independent v6e reduction-order probe tested nine inputs each for QKV and the MLP gate/up projection. Grouped dot reduced median QKV time from 0.357 to 0.141 ms and gate/up from 0.984 to 0.274 ms, but changed 29/276,480 and 116/1,105,920 BF16 outputs. The folded reduction also changed values and took 0.400 and 1.198 ms. The archive includes per-input timings, the compiler HLO and device-ownership records. On the whole-drafter A serving trace, all 50 outputs matched greedy. Greedy reached 134.01 s / 46.16 ms, sequential SD 164.18 s / 58.51 ms and grouped SD 178.26 s / 77.03 ms. Sequential and grouped SSD reached 150.14 s / 55.98 ms and 163.88 s / 74.50 ms, respectively. These counts measure intermediate values. End-to-end token parity is checked separately on every serving arm.
 
 ### Loaded verification at depth five
 
