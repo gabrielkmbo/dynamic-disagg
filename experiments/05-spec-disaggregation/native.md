@@ -67,6 +67,8 @@ With the whole drafter, moving it across the VM link increased both joint-90 thr
 
 Whole-drafter placement keeps the target and draft KV caches on their respective hosts. A remote drafter still exchanges proposals and verification feedback for each round. [Workload, control and candidate timings](jan-verifier-comparison.csv)
 
+The bounded cuBLASLt pilot passed the preregistered numerical and timing gates. The archive records the candidate algorithms, device measurements and gate outcome. [A100 verifier evidence](a100-verifier.zip)
+
 ## Grouping token rows on v6e
 
 The block receives the last confirmed token followed by up to K proposals. At K=5 its six causal output rows check each proposal and produce the correction or bonus token. Of 14 tested projection policies, grouping only the final vocabulary projection preserved all 30 Jan streams (18,560 output tokens) and passed 21 held-out shape, short-tail and rollback checks. QKV, attention output and MLP projections still use the frozen row reductions. The fully grouped policy ran a six-position block in 15.17 ms in the timing probe but changed tokens. [Experimental JAX verifier](grouped_verify.py) · [Kernel policies, full outputs, HLO and profiler traces](tpu-verifier.zip)

@@ -51,7 +51,17 @@ For Jan’s ten-request traces, frozen greedy is the observed choice over K=4 SD
 
 All four chips stayed reserved, with the drafter slots idle in greedy mode. These results use the frozen batch-one scheduler. On the isolated 4K coding prompt below, four-v6e K=8 SD instead improves inter-token latency. [Per-placement results](placement-greedy-speedups.csv)
 
-The K=5 follow-up changes the verifier and measures its own greedy controls. On B, the A100-verifier candidate beat sequential verification on TTFT in 6/8 SD and SSD comparisons, and on TPOT in 0/8. Against frozen greedy, only whole-drafter SSD on four A100s gained on TTFT (24.49 to 23.28 s). TPOT rose from 39.30 to 52.19 ms. All eight comparisons preserved the ten full outputs. With SSD first in a fresh four-A100 allocation, B again improved on greedy TTFT (23.27 vs 24.53 s) and increased TPOT (52.19 vs 39.36 ms). Both passed 1/10 fixed SLOs in each order. [K=5 speedup over frozen greedy](jan-verifier-vs-greedy.png) · [Speedup over sequential verification](jan-verifier-comparison.png) · [Per-request explanation](native.md#one-causal-verification-block-on-a100)
+### Five-token verifier results on Jan’s workloads
+
+Each comparison uses ten matched arrivals and the same four-chip placement for greedy, sequential verification and the grouped candidate. A win is a lower latency threshold at 90% joint attainment. The two win counts in each column compare the candidate with sequential verification and with greedy, respectively.
+
+| Jan trace | Exact comparisons | TTFT wins vs sequential / greedy | TPOT wins vs sequential / greedy | More fixed-SLO passes than greedy |
+|---|---:|---:|---:|---:|
+| A | 18/18 | 10 / 4 | 5 / 0 | 5 |
+| B | 16/16 | 6 / 1 | 0 / 0 | 0 |
+| C | 16/16 | 4 / 0 | 0 / 0 | 0 |
+
+On four A100s, the original B run with whole-drafter SSD had a TTFT speedup of 1.052× over greedy. Run first in a fresh allocation, SSD also beat greedy on TTFT (1.054×). The corresponding TPOT ratios were 0.753× and 0.754×. [Speedup over frozen greedy](jan-verifier-vs-greedy.png) · [Speedup over sequential verification](jan-verifier-comparison.png) · [Thresholds and Jan’s fixed SLO counts](jan-verifier-comparison.csv) · [Raw repeat clocks and token IDs](a100-verifier.zip)
 
 ### Four v6e chips on the November coding shape
 

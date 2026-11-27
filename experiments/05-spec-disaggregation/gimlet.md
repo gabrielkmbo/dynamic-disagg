@@ -67,6 +67,28 @@ Moving draft prefill onto an A100 released the first target token 20–32 ms ear
 
 For these placements, the paper’s first-verified-batch metric captures the handoff that our first-target-token TTFT misses. The archive records both releases for every request. [Article and hardware plots](paper-comparison.png) · [Measured stage costs](paper-token-costs.png) · [Tokens and timings](paper-comparison.zip)
 
+### Four-chip results at the published depths
+
+Each row uses one isolated coding request. Both layouts use an A100 target. All displayed configurations also matched the greedy token IDs in their four-request bursts. Verify time counts target compute per emitted token. Round width includes the bonus or correction token.
+
+| Depth | All-A100 SD E2E | Whole v6e drafter E2E | All-A100 / offload tokens per round | All-A100 / offload verification ms per output |
+|---:|---:|---:|---:|---:|
+| 5 | 20.44 s | 30.60 s | 4.74 / 4.71 | 15.50 / 15.58 |
+| 10 | 25.26 s | 33.83 s | 6.91 / 6.87 | 19.19 / 19.33 |
+| 20 | 35.03 s | 44.65 s | 9.39 / 9.13 | 26.74 / 27.49 |
+| 40 | 57.77 s | 72.65 s | 10.77 / 10.44 | 45.21 / 46.68 |
+
+For November, each ratio divides placement-matched greedy TPOT by SD TPOT. G denotes A100 and T denotes v6e. The third chip runs draft decode and the fourth verifies. The split layout transfers draft KV from the second chip to the third.
+
+| Target verifier / draft decode | Whole K=8 / 15 TPOT speedup | Split K=8 / 15 TPOT speedup | First verified batch, whole / split at K=8 |
+|---|---:|---:|---:|
+| GGGG | 0.56× / 0.41× | 0.56× / 0.41× | 0.403 / 0.404 s |
+| GGTG | 0.41× / 0.32× | 0.26× / 0.22× | 0.501 / 10.390 s |
+| TTGT | 1.28× / 1.35× | 0.53× / 0.53× | 0.243 / 9.711 s |
+| TTTT | 1.93× / 1.60× | 1.93× / 1.60× | 0.219 / 0.220 s |
+
+The coordinator audited 123 eligible allocations across the full follow-up queue. Independent GPU-only and TPU-only runs overlapped for 48.9 minutes. [Article and hardware plots](paper-comparison.png) · [Energy and interactivity](march-frontiers.png) · [Raw tokens, final queue audit, power samples and placement comparisons](paper-comparison.zip)
+
 ## A100 and v6e replication
 
 Both Gimlet articles study ordinary speculative decoding (SD). March moves the whole neural drafter, and November moves draft prefill independently of draft decode. The [SSD paper](https://arxiv.org/abs/2603.03251) overlaps next-round drafting with current verification. Our experiment adds a one-branch, prefix-only predictor for that overlap. A frozen Qwen greedy target decides every committed token. Its exact verifier takes native single-token steps through the proposed prefix. Gimlet's parallel verifier and published power budget differ from this implementation. Our serving TTFT ends at the first target-prefill token, while the November formula times the first verified round.
