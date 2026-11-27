@@ -52,6 +52,17 @@ Repeating the ten B arrivals with the selected SSD verifier first gave **23.27 s
 
 On A’s long outputs, all 100 streams from the two four-A100 layouts matched greedy. With the whole drafter, K=5 grouped SSD reached **102.23 s / 41.00 ms** against greedy’s **114.23 s / 39.37 ms**. Splitting draft prefill gave **115.55 s / 33.14 ms** against **133.65 s / 26.26 ms**. Grouped SD and SSD each passed Jan’s fixed limits on 2/10 requests in both layouts, versus 1/10 for greedy. With a whole drafter the second request crossed the 26 ms TPOT limit, from 26.23 ms under greedy to 21.78 ms under SSD. The four-A100 candidate beat sequential verification on TTFT in all four comparisons and on TPOT in both whole-drafter comparisons. [Request timing, acceptance and token IDs](a100-verifier.zip) · [Measured speedups over greedy](jan-verifier-vs-greedy.png)
 
+With the whole drafter, moving it across the VM link increased both joint-90 thresholds on A. All 40 SSD outputs in this table matched their placement’s greedy control. The latency pairs give TTFT in seconds / TPOT in milliseconds. Each measurement reserves four chips.
+
+| Target prefill and verifier | Whole drafter | Greedy | Grouped K=5 SSD | Fixed-SLO passes, greedy → SSD |
+|---|---|---:|---:|---:|
+| A100 | A100 | 114.23 / 39.37 | 102.23 / 41.00 | 1 → 2 of 10 |
+| A100 | v6e | 114.41 / 39.50 | 181.60 / 71.40 | 1 → 1 of 10 |
+| v6e | v6e | 134.01 / 46.16 | 163.88 / 74.50 | 1 → 1 of 10 |
+| v6e | A100 | 134.17 / 46.25 | 239.66 / 106.29 | 1 → 0 of 10 |
+
+Whole-drafter placement keeps the target and draft KV caches on their respective hosts. A remote drafter still exchanges proposals and verification feedback for each round. [Workload, control and candidate timings](jan-verifier-comparison.csv)
+
 ## Grouping token rows on v6e
 
 The block receives the last confirmed token followed by up to K proposals. At K=5 its six causal output rows check each proposal and produce the correction or bonus token. Of 14 tested projection policies, grouping only the final vocabulary projection preserved all 30 Jan streams (18,560 output tokens) and passed 21 held-out shape, short-tail and rollback checks. QKV, attention output and MLP projections still use the frozen row reductions. The fully grouped policy ran a six-position block in 15.17 ms in the timing probe but changed tokens. [Experimental JAX verifier](grouped_verify.py) · [Kernel policies, full outputs, HLO and profiler traces](tpu-verifier.zip)
