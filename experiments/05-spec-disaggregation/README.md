@@ -51,7 +51,7 @@ For Jan’s ten-request traces, frozen greedy is the observed choice over K=4 SD
 
 All four chips stayed reserved, with the drafter slots idle in greedy mode. These results use the frozen batch-one scheduler. On the isolated 4K coding prompt below, four-v6e K=8 SD instead improves inter-token latency. [Per-placement results](placement-greedy-speedups.csv)
 
-The K=5 follow-up changes the verifier and measures its own greedy controls. On B, the A100-verifier candidate beat sequential verification on TTFT in 6/8 SD and SSD comparisons, and on TPOT in 0/8. Against frozen greedy, only whole-drafter SSD on four A100s gained on TTFT (24.49 to 23.28 s). TPOT rose from 39.30 to 52.19 ms. All eight comparisons preserved the ten full outputs. [K=5 speedup over frozen greedy](jan-verifier-vs-greedy.png) · [Speedup over sequential verification](jan-verifier-comparison.png) · [Per-request explanation](native.md#one-causal-verification-block-on-a100)
+The K=5 follow-up changes the verifier and measures its own greedy controls. On B, the A100-verifier candidate beat sequential verification on TTFT in 6/8 SD and SSD comparisons, and on TPOT in 0/8. Against frozen greedy, only whole-drafter SSD on four A100s gained on TTFT (24.49 to 23.28 s). TPOT rose from 39.30 to 52.19 ms. All eight comparisons preserved the ten full outputs. With SSD first in a fresh four-A100 allocation, B again improved on greedy TTFT (23.27 vs 24.53 s) and increased TPOT (52.19 vs 39.36 ms). Both passed 1/10 fixed SLOs in each order. [K=5 speedup over frozen greedy](jan-verifier-vs-greedy.png) · [Speedup over sequential verification](jan-verifier-comparison.png) · [Per-request explanation](native.md#one-causal-verification-block-on-a100)
 
 ### Four v6e chips on the November coding shape
 
