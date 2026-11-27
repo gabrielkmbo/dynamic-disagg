@@ -25,6 +25,8 @@ At the 50,000 tokens/s/kW efficiency floor, the rightmost Corsair SD point was 4
 
 ### Four-A100 comparison at matched measured efficiency
 
+![Four-A100 Qwen measurements and Gimlet’s published energy-efficiency curves at depths 5 and 20](march-frontiers.png)
+
 On the 8,192-input / 1,024-output Qwen coding prompt, the target-only 1P/3D engine delivered **71.52 tokens/s/user** after first release. Exact all-GPU K=5 SD delivered **51.64 tokens/s/user** after its first verified batch, or **0.722×** the greedy rate. The four-board efficiency measurements differed by **0.035%**, and their counter-sampling bounds overlapped.
 
 | Four-A100 configuration | Four-request arrival spacing | Output tokens | Board energy | Output tokens/kJ | Median end-to-end |
@@ -32,7 +34,7 @@ On the 8,192-input / 1,024-output Qwen coding prompt, the target-only 1P/3D engi
 | Target-only 1P/3D | 27.77 s | 4,096 | 36,584.24 J | 111.96 | 14.91 s |
 | SD, singleton projections, K=5 | Simultaneous | 4,096 | 36,597.10 J | 111.92 | 50.40 s |
 
-All eight outputs matched the full reference. We varied offered load to match efficiency, so the SD burst also incurred queueing. With the same isolated arrival, greedy took 14.88 s and exact SD took 20.44 s. The counter integration includes idle periods between arrivals on all four boards. The offloaded v6e drafter has a measured latency comparison and lacks a TPU power meter. The archive contains the arrival calibration, original counters and all request records. [Four-chip measurements and reproduced paper curves](paper-comparison.zip)
+All eight outputs matched the full reference. A second pair used a 38.14 s request interval for P/D and 30 s for SD. The measured efficiencies were 93.06 and 92.86 tokens/kJ, again with overlapping sampling bounds. SD reached 0.721× the P/D interactivity there. We varied offered load to match efficiency, so the simultaneous SD burst also incurred queueing. With the same isolated arrival, greedy took 14.88 s and exact SD took 20.44 s. The counter integration includes idle periods between arrivals on all four boards. The offloaded v6e drafter has a measured latency comparison and lacks a TPU power meter. The archive contains the arrival calibration, original counters and all request records. [Four-chip measurements and reproduced paper curves](paper-comparison.zip)
 
 ## November: split draft prefill
 
@@ -41,6 +43,19 @@ The fixed-batch analytical workload uses 4096 prompt tokens, 512 generated token
 Figure 13's SVG gives the curve, with grid coordinates (84.672, 400.896) at (0, 0) and 28.5257145 vertical points per accepted token. Reading depth 1 and 64 gives 0.906271 and 9.977118. A saturating exponential with asymptote 10 and rate 0.095 recovers these points. Each round emits its accepted prefix plus a bonus or correction token. We round the required number of rounds **up** to cover the finite output. This reproduces the GPU peak at depth 8. Fractional rounds would place it at 7. [Appendix SVG](https://gimletlabs.ai/blog/images/draft-model-disaggregation/draft-acceptance_light.svg)
 
 Gimlet’s TTFT includes the first verified batch. If a round emits an expected `u` tokens, takes `t` milliseconds, and `R = ceil(512/u)`, interactivity after first release is `1000 × (512 − u) / ((R − 1) × t)`. This reconstructed formula matches all 448 interactivity points in Figures 2, 5 and 10 within 0.000001 tokens/s. The GPU and accelerator peaks are 60.78 and 136.52 tokens/s/request at depths 8 and 15 (2.25×). Under slow accelerator prefill, splitting lowers first-batch TTFT from 212.5 to 190.0 ms. Under expensive accelerator prefill, peak efficiency increases 17.68%. The absolute-energy plots in Figures 7 and 8 show four requests’ worth of each modeled phase cost across all 64 depths. For example, the 250 J target-prefill charge per request appears as a 1,000 J band. Phase energy shares and output tokens per kJ retain the same values. [Interactivity figure](https://gimletlabs.ai/blog/images/draft-model-disaggregation/gpu-accelerator-interactivity_light.svg) · [Efficiency figure](https://gimletlabs.ai/blog/images/draft-model-disaggregation/expensive-prefill-efficiency_light.svg)
+
+### Whole and split v6e drafting with an A100 target
+
+Moving draft prefill onto an A100 released the first target token 20–32 ms earlier on the isolated 4,096/512 prompt. The first verified batch arrived about **ten seconds later** at both depths. Splitting the drafter required sending its 448 MiB KV cache to v6e over the measured VM link. Keeping the whole drafter on v6e avoided that transfer. All 20 outputs from the four exact fallback runs, including the four-request bursts, matched frozen A100 greedy. The table gives the isolated request from each run.
+
+| Draft placement | Depth | First token | First verified batch | Draft KV handoff | TPOT |
+|---|---:|---:|---:|---:|---:|
+| Whole v6e | 8 | 322.53 ms | 0.501 s | — | 32.80 ms |
+| A100 prefill → v6e decode | 8 | 290.24 ms | 10.390 s | 10.161 s | 52.17 ms |
+| Whole v6e | 15 | 313.77 ms | 0.604 s | — | 41.59 ms |
+| A100 prefill → v6e decode | 15 | 293.72 ms | 10.486 s | 10.146 s | 60.49 ms |
+
+For these placements, the paper’s first-verified-batch metric captures the handoff that our first-target-token TTFT misses. The archive records both releases for every request. [Article and hardware plots](paper-comparison.png) · [Measured stage costs](paper-token-costs.png) · [Tokens and timings](paper-comparison.zip)
 
 ## A100 and v6e replication
 
