@@ -1,6 +1,6 @@
 # Which split survives which link (workloads A, B, C)
 
-Status: stage 1 (CPU) run, awaiting stage 2 (GPU) and interpretation. Owner: Andrew. 2026-11-27. Base
+Status: both stages run; result drafted, the finding awaits Andrew's wording. Owner: Andrew. 2026-11-27. Base
 commit `7ffe3a6` plus the shared-link hook (CALCULATOR.md C8), uncommitted, as
 in experiments 06 and 07. Follows `06-link-threshold` and `07-link-goodput`.
 
@@ -289,3 +289,115 @@ Regenerate with `drafter.py`, `cache.py`, `anchor.py`, `plot.py`; figure
   17 Gb/s), because the link backlog stalls prefill.
 
 <!-- The result section is appended here by results-interpretation. -->
+
+## 6. Result
+
+Interpreted 2026-11-27, in draft: the tables are observed values; the finding
+and the retro are Claude's wording and wait for Andrew's. Stage 2 ran on four
+A100s from 22:08 to 23:05 UTC, from commit `6ebded1`. Raw files:
+`~/andrew/link-map-gpu/drafter/` (drafter side) and `results/linkmap-*.jsonl`
+(cache side). Scored by `gpu_check.py`; figures `figures/map.png` and
+`figures/tokens.png`.
+
+### Can the measurement be trusted?
+
+| Check | Expected | Observed | Holds? |
+|---|---|---|---|
+| Drafter at round trip 0 reproduces Gabe's run | 5.02, 6.90, 10.31 ms per token | 5.02, 6.90, 10.27 | yes, within 0.4% |
+| Outputs match the greedy reference | all 150 streams | all 150 | yes |
+| Rounds per request equal Gabe's run | equal | equal (3,071, 862, 247 drafter calls) | yes |
+| Each drafting row records its round trip | the requested value | the requested value | yes |
+| Nobody else on the GPUs between arms | none | none | yes |
+| Cache, every worker on one site | 100% | 100% on B and C | yes |
+| Pipe carries one cache at a time | busiest 50 deliveries at least 1 transfer time apart | 0.996 to 1.084 | yes, within the 0.4% that late noticing allows |
+| Control messages late, forward path | none | 3 `HANDOFF`, at most 0.25 ms | yes |
+| Control messages late, backward path | only where DESIGN.md section 5 expects them | 1,299 `KV_DONE`, at most 118 ms, in the on-node runs and C at 32 to 36 Gb/s; none in an overloaded run | yes |
+| Stage 1: no-link replay reproduces Gabe's TPOT within 2% | within 2% | within 0.6% on A and B; C drafting 2.1%, and its TTFT 8.3% | no, for C |
+| Stage 1: loaded and unloaded break-even agree within 2 ms | within 2 ms | differ by 3.5 to 17 ms | no |
+
+- Regime during the run: drafter side, ten requests through one decode lane,
+  judged on decode time per token for one stream. Cache side, 60 s at each
+  workload's colocated goodput rate.
+- The first pipe check written (closest two deliveries) read 0.76 to 0.90. It
+  compared the times at which the decode loop noticed deliveries, which can be
+  one decode step late, and was replaced by the 50-delivery version above.
+
+### Did the claim hold?
+
+| Metric (confirmatory) | Predicted | Measured | Difference | Noise floor |
+|---|---|---|---|---|
+| B, bandwidth where the cache split crosses colocated, at 50 us / 16.6 ms / 100 ms | 20 Gb/s, moved under 10% | calculator 19.7 / 19.7 / 19.8; A100s: fails at 17, passes at 23, at both latencies | +0.5% at 100 ms | seeds, about 1.3 Gb/s |
+| C, the same | 29 Gb/s, moved under 10% | calculator 29.3 / 29.4 / 30.3; A100s: 46% at 26, 99.8% at 32, at both latencies | +3.4% at 100 ms | seeds, about 1.3 Gb/s |
+| A, the same | never | never (0.85 at every latency) | none | |
+| Cache attainment at the 16 A100 points | 7, 11, 100, 100% (B); 3, 47, 100, 100% (C) | 7.0, 10.4, 100, 100%; 3.0, 46.2, 99.8, 100% | at most 0.9 points | not measured; one seed |
+| Drafter break-even round trip, A / B / C | 44 / 25 / 7 ms (replay 43.6 / 23.8 / 6.8) | A100s: 41.1 / 21.6 / 6.3 ms | -6% / -9% / -7% | at most 4.2% (Gabe's repeats) |
+| Drafter wins or loses at the 12 A100 points | as in the stage 2 table | 12 of 12 as predicted | none | |
+| Bandwidth moves the drafter break-even | under 1 ms | under 0.1 ms in the replay; not run on A100s | | |
+
+- Verdict: held, under these conditions. The cache split is bounded by
+  bandwidth and the drafter by round trip, and every A100 point fell on the
+  predicted side. The drafter break-evens are 6 to 9% below the predicted
+  numbers, outside the noise floor, with the cause measured (below). The part
+  of the claim that gave A, B and C different drafter limits describes these
+  thirty prompts, not the workloads' shapes.
+
+### Deviations
+
+| Deviation | Size (x noise) | Class | Mechanism | Confirming measurement |
+|---|---|---|---|---|
+| Drafting is 0.1 to 0.6 ms per token (0.8 to 6.0%) slower than predicted whenever a round trip is present (9 of 9 points) | 0.2 to 1.4 | model omission | compute slows after the chips wait: per round, drafting goes from 11.2 to 12.9 ms and verifying from 14.05 to 14.9 ms | done, from the stage timings; at 4 ms the rise is 0.7 and 0 ms. Why a chip slows after waiting is not established |
+| The v6e drafter adds 0 to 5 ms per round across the real link, not the predicted 14 | | wrong input | the 1.9 times ratio came from a different prompt | done: 38.2, 33.6, 31.9 ms per call against 33.2 ms of round trip. Part of the 5 ms may be the slowdown above; not separated |
+| Per-request break-evens span 18 to 51, 8 to 49 and -2 to 40 ms | far above | model omission | the limit follows tokens emitted per round, about 2 to 6 within every workload | done: `figures/tokens.png`, thirty requests on one line |
+| Loaded break-even is 3.5 to 17 ms below the unloaded one | | instrument | the nine-of-ten statistic lands on the low-acceptance requests | consistent with the row above; not tested separately |
+
+### Finding
+
+- Finding (one sentence, Claude's draft): a prefill/decode split across a
+  link needs bandwidth, 20 Gb/s on B and 29 Gb/s on C with a shared link, and
+  does not care about distance up to 100 ms, while a remote drafter needs a
+  short round trip, about 13 ms of budget per token it emits each round minus
+  27 ms, and does not care about bandwidth; real A100 runs with the link
+  emulated fell on the predicted side at all 28 points.
+- Scope: tested with A100s on both sides, an emulated link (a delay per
+  drafter call; a first-come-first-served pipe in the live simulator), Jan's
+  A, B and C, ten synthetic prompts per workload on the drafter side, draft
+  depth 5, one seed on the A100 cache runs. Not tested: a real link faster
+  than one SSH stream, a v6e on either side in stage 2, SSD, bandwidth on the
+  drafter side on A100s, a drafter that serves requests concurrently, sharing
+  rules other than first come first served, real prompts.
+- Take-away line and figure, for a later story: cache handoff needs
+  bandwidth, token exchange needs proximity (`figures/map.png`); how near is
+  set by how many drafted tokens are accepted (`figures/tokens.png`).
+
+### Exploratory observations (hypotheses, not findings)
+
+- With an A100-speed drafter, workload A's drafting still beat greedy at a
+  33.2 ms round trip, the latency of our SSH link (11.7 against 13.2 ms per
+  token).
+- Below the crossing the cache split fails differently on B and C: on B the
+  backlog reaches prefill and TTFT fails (p50 8.5 s at 14 Gb/s); on C TTFT
+  stays at 130 ms and TPOT fails.
+- From the measured profiles, v6e prefill is about twice as fast as A100
+  prefill and v6e decode cannot meet the 26 ms TPOT limit. One calculator
+  run puts C with v6e prefill and A100 decode at 2.43 times colocated on a
+  fast link, which would need about 60 Gb/s.
+
+### Retro
+
+- Predicted wrongly, and what would have let me predict it. Andrew: that the
+  drafter stops paying when the round trip exceeds the draft time (about
+  12 ms). On A at 25 ms drafting still won (10.2 against 13.2 ms per token);
+  on C at 10 ms it lost (15.1 against 13.3). Counting what a round saves, not
+  what it costs, gives both. Claude: the 14 ms for a v6e drafter, by carrying
+  a ratio from another prompt; the 2 ms agreement between loaded and unloaded
+  break-evens, by ignoring that requests differ; and no slowdown after
+  waiting.
+- First reading of the results that changed, and what changed it: Andrew's,
+  to be written.
+
+### Next
+
+- A heterogeneous series: v6e prefill to A100 decode on C, if Andrew agrees.
+- More than ten prompts per workload, and real ones, on the drafter side.
+- Bring the calculator's link sharing in line with D3 once experiments 06
+  and 07 and the calculator hook are committed.

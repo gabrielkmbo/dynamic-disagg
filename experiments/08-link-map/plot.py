@@ -1,4 +1,4 @@
-"""Draw the link map from results/.
+"""Draw the link map and the tokens-per-round figure from results/.
 
     ~/andrew/plot-venv/bin/python experiments/08-link-map/plot.py
 """
@@ -21,8 +21,8 @@ NAMES = {"A": "short prompt, long answer", "B": "long prompt, medium answer",
          "C": "long prompt, short answer"}
 SSH = (0.36, 16.6)                               # one SSH stream: measured KV rate, half the measured round trip
 ON_NODE = (674.0, 0.145)                         # the link the real four-A100 runs used
-X_RANGE, Y_RANGE = (0.1, 1000.0), (0.1, 100.0)
-SPREAD_X = 45.0                                  # where the request-spread bar is drawn
+X_RANGE, Y_RANGE = (0.1, 1000.0), (0.03, 100.0)
+SPREAD_X = 150.0                                 # where the request-spread bar is drawn
 
 plt.rcParams.update({
     "font.family": "DejaVu Sans", "font.size": 10, "text.color": TEXT,
@@ -35,7 +35,10 @@ plt.rcParams.update({
 
 
 def rows(name):
-    with open(HERE / "results" / name) as f:
+    path = HERE / "results" / name
+    if not path.exists():
+        return []
+    with open(path) as f:
         return list(csv.DictReader(f))
 
 
@@ -74,11 +77,24 @@ def drafter_lines():
     return even, spread, gain
 
 
-if __name__ == "__main__":
-    (HERE / "figures").mkdir(exist_ok=True)
+def gpu_points(workload):
+    """Real-A100 runs with the link emulated: (bandwidth, one-way latency, did the split win)."""
+    points = []
+    for r in rows("gpu_drafter.csv"):                    # on-node bandwidth, added round trip
+        if r["workload"] == workload and r["round_trip_ms"] not in ("break-even", "0", "0.0"):
+            points.append((ON_NODE[0], float(r["round_trip_ms"]) / 2,
+                           float(r["measured_ms_per_token"]) < float(r["greedy_ms_per_token"])))
+    for r in rows("gpu_cache.csv"):                      # sustains the colocated rate or not
+        if r["workload"] == workload and r["bandwidth_gbps"]:
+            points.append((float(r["bandwidth_gbps"]), float(r["latency_ms"]), float(r["attainment_pct"]) >= 90))
+    return points
+
+
+def link_map():
     cache, cache_gain = cache_lines()
     even, spread, drafter_gain = drafter_lines()
-    fig, axes = plt.subplots(1, 3, figsize=(11.4, 3.9), sharex=True, sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(11.4, 4.1), sharex=True, sharey=True)
+    tested = False
     for ax, workload in zip(axes, "ABC"):
         line = even[workload, "same-chip greedy"]
         low, high = (max(v, Y_RANGE[0]) for v in spread[workload])
@@ -86,9 +102,9 @@ if __name__ == "__main__":
         ax.plot(X_RANGE, [line] * 2, color=DRAFTER, lw=2.4, solid_capstyle="butt")
         ax.plot(X_RANGE, [even[workload, "batched engine"]] * 2, color=DRAFTER, lw=1.2, ls=(0, (4, 3)))
         ax.plot([SPREAD_X] * 2, [low, high], color=TEXT, lw=1.4, marker="_", ms=9, mew=1.4, zorder=5)
-        ax.text(1.6, line * 1.12, f"{line:.0f} ms" if line >= 10 else f"{line:.1f} ms", color=TEXT, fontsize=11,
-                fontweight="bold", va="bottom")
-        ax.text(0.13, 0.42, f"remote drafter pays\n(up to {drafter_gain[workload]:.1f}×)", color=TEXT,
+        ax.text(1.6, line / 1.12, f"{line:.0f} ms" if line >= 10 else f"{line:.1f} ms", color=TEXT, fontsize=11,
+                fontweight="bold", va="top")
+        ax.text(0.13, 0.4, f"remote drafter pays\n(up to {drafter_gain[workload]:.1f}×)", color=TEXT,
                 fontsize=9, va="center", linespacing=1.2)
         if cache[workload]:
             points = sorted(cache[workload], key=lambda p: p[1])
@@ -99,7 +115,7 @@ if __name__ == "__main__":
             ax.text(X_RANGE[1] * 0.8, 62, f"{xs[0]:.0f} Gb/s", color=TEXT, fontsize=11, fontweight="bold",
                     va="center", ha="right")
             ax.text(X_RANGE[1] * 0.8, 36, f"cache split pays\n(up to {cache_gain[workload]:.1f}×)", color=TEXT,
-                    fontsize=9, va="center", ha="right", linespacing=1.2)
+                    fontsize=8.5, va="center", ha="right", linespacing=1.2)
             print(f"{workload}: cache split crosses at " + ", ".join(f"{b:.1f} Gb/s at {l:g} ms" for b, l in points))
         else:
             ax.text(X_RANGE[1] * 0.8, 62, f"cache split never beats\ncolocation ({cache_gain[workload]:.2f}×)",
@@ -107,8 +123,11 @@ if __name__ == "__main__":
         print(f"{workload}: drafter breaks even at {line:.1f} ms one way (middle half of requests "
               f"{spread[workload][0]:.1f} to {spread[workload][1]:.1f}; against batching "
               f"{even[workload, 'batched engine']:.1f})")
-        ax.plot(*SSH, "o", ms=8, color=TEXT, mec="white", mew=1.5, zorder=6)
-        ax.plot(*ON_NODE, "o", ms=8, mfc="white", mec=TEXT, mew=1.5, zorder=6)
+        for bandwidth, latency, won in gpu_points(workload):
+            tested = True
+            ax.plot(bandwidth, latency, "o", ms=5.5, mfc=TEXT if won else "white", mec=TEXT, mew=1.2, zorder=7)
+        ax.plot(*SSH, "D", ms=7, color=TEXT, mec="white", mew=1.2, zorder=6)
+        ax.plot(*ON_NODE, "D", ms=7, color=TEXT, mec="white", mew=1.2, zorder=6)
         ax.set_title(f"{workload}   {NAMES[workload]}", loc="left", fontsize=10.5, color=TEXT, pad=8)
         ax.set_xscale("log")
         ax.set_yscale("log")
@@ -123,17 +142,67 @@ if __name__ == "__main__":
         ax.tick_params(which="minor", length=0)
         ax.set_xlabel("Link bandwidth (Gb/s)")
     axes[0].set_ylabel("One-way latency (ms)")
-    axes[2].text(SSH[0] * 1.4, SSH[1] * 1.3, "one SSH stream\n(real)", color=TEXT, fontsize=8.5, va="center",
+    axes[2].text(SSH[0] * 1.4, SSH[1] * 1.3, "our SSH link\n(real)", color=TEXT, fontsize=8.5, va="center",
                  linespacing=1.15)
-    axes[0].text(ON_NODE[0] / 1.4, ON_NODE[1] * 1.05, "on-node link\n(real)", color=TEXT, fontsize=8.5,
+    axes[0].text(ON_NODE[0] / 1.4, ON_NODE[1] * 0.62, "on-node link\n(real)", color=TEXT, fontsize=8.5,
                  va="center", ha="right", linespacing=1.15)
-    axes[0].text(SPREAD_X * 1.3, spread["A"][0] * 0.98, "middle half\nof requests", color=MUTED, fontsize=8.5,
-                 va="top", linespacing=1.15)
-    fig.suptitle("Cache handoff needs bandwidth; token exchange needs proximity", x=0.065, y=1.13, ha="left",
+    axes[0].text(SPREAD_X / 1.3, spread["A"][0] * 0.98, "middle half\nof requests", color=MUTED, fontsize=8.5,
+                 va="top", ha="right", linespacing=1.15)
+    fig.suptitle("Cache handoff needs bandwidth; token exchange needs proximity", x=0.065, y=1.15, ha="left",
                  fontsize=14, fontweight="bold")
-    fig.text(0.065, 0.955, "Where each split beats not splitting, by link, with A100s on both sides; predicted "
-             "from measured compute.\nCache split: sustainable rate against colocation. Remote drafter: one "
-             "stream's token speed against plain decoding\non the same chips (dashed: against the batched engine).",
-             ha="left", va="bottom", fontsize=9.5, color=MUTED, linespacing=1.3)
+    note = ("Shaded: where a split beats not splitting, predicted from measured compute, A100s on both sides of "
+            "the link.\nCache split: sustainable rate against colocation. Remote drafter: one stream's token "
+            "speed against plain decoding\non the same chips (dashed: against the batched engine).")
+    if tested:
+        note = ("Shaded: where a split beats not splitting, predicted from measured compute, A100s on both sides "
+                "of the link.\nDots: real A100 runs with the link emulated, filled where the split won.\n"
+                "Cache split: sustainable rate against colocation. Remote drafter: one stream's token speed "
+                "against plain decoding\non the same chips (dashed: against the batched engine).")
+    fig.text(0.065, 0.955, note, ha="left", va="bottom", fontsize=9.5, color=MUTED, linespacing=1.3)
     fig.subplots_adjust(wspace=0.16)
     fig.savefig(HERE / "figures/map.png")
+    plt.close(fig)
+
+
+def tokens_per_round():
+    """The drafter's break-even of every request against the tokens it emits per round."""
+    requests = rows("drafter_requests.csv")
+    fig, ax = plt.subplots(figsize=(6.6, 4.2))
+    greedy = statistics.mean(float(r["greedy_ms_per_token"]) for r in requests)
+    # One round of draft and verify, from the requests themselves: decode time over rounds.
+    rounds = [float(r["decode_ms"]) / (float(r["calls"]) - 2) for r in requests]
+    once = statistics.median(rounds)
+    xs = [1.5, 6.4]
+    ax.plot(xs, [greedy * x - once for x in xs], color=MUTED, lw=1.6, zorder=2)
+    ax.text(6.3, 6, f"line: {greedy:.1f} ms saved per token emitted,\nminus {once:.0f} ms to draft and verify a round",
+            color=MUTED, fontsize=8.5, ha="right", va="center", linespacing=1.2)
+    ax.axhline(33.2, color=TEXT, lw=1, ls=(0, (4, 3)), zorder=1)
+    ax.text(1.55, 34.4, "round trip of our SSH link", color=TEXT, fontsize=8.5, va="bottom")
+    for r in requests:
+        ax.text(float(r["tokens_per_round"]), float(r["break_even_round_trip_ms"]), r["workload"], color=TEXT,
+                fontsize=10, ha="center", va="center", alpha=0.75, zorder=4)
+    measured = {r["workload"]: float(r["measured_ms_per_token"]) for r in rows("gpu_drafter.csv")
+                if r["round_trip_ms"] == "break-even"}
+    for workload, value in measured.items():
+        x = statistics.median(float(r["tokens_per_round"]) for r in requests if r["workload"] == workload)
+        ax.plot(x, value, "D", ms=8, mfc="white", mec=TEXT, mew=1.6, zorder=5)
+        ax.text(x + 0.14, value - 3.2, f"{workload}, measured", color=TEXT, fontsize=8.5, va="top")
+    ax.set_xlim(1.5, 6.4)
+    ax.set_ylim(-6, 60)
+    ax.set_xticks(range(2, 7))
+    ax.set_yticks(range(0, 61, 20))
+    ax.set_xlabel("Tokens emitted per drafting round")
+    ax.set_ylabel("Largest round trip at which\nthe remote drafter still pays (ms)")
+    ax.set_title("How far away the drafter can be follows how many\ndrafted tokens are accepted, not the workload",
+                 loc="left", fontsize=12.5, fontweight="bold", color=TEXT, pad=40)
+    ax.text(0, 1.03, "Each letter is one request of workload A, B or C (four A100s, draft depth 5).\n"
+            "Diamonds: break-even measured on real A100s with an emulated link.",
+            transform=ax.transAxes, fontsize=9, color=MUTED, va="bottom", linespacing=1.3)
+    fig.savefig(HERE / "figures/tokens.png")
+    plt.close(fig)
+
+
+if __name__ == "__main__":
+    (HERE / "figures").mkdir(exist_ok=True)
+    link_map()
+    tokens_per_round()
