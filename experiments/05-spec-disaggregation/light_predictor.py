@@ -188,6 +188,10 @@ class CommandPredictor:
 def add_options(parser):
     parser.add_argument("--depth", default=4, type=int)
     parser.add_argument(
+        "--profile-rounds", action="store_true",
+        help="record per-stage clocks, target decisions and remote role service times",
+    )
+    parser.add_argument(
         "--placement-ar",
         action="append",
         type=Path,
@@ -209,6 +213,7 @@ def add_options(parser):
 @contextmanager
 def configure(fabric, args, cap, local_hw, peer=None):
     fabric.depth = args.depth
+    fabric.profile_rounds = getattr(args, "profile_rounds", False)
     fabric.ar_only = set(args.modes) == {"ar"}
     if args.depth < 1 or args.depth + 1 >= cap:
         raise ValueError("draft depth must fit the cache with a bonus token")

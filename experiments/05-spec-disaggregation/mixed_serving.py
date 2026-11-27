@@ -20,6 +20,7 @@ import struct
 import subprocess
 import sys
 import threading
+from time import perf_counter_ns
 
 from bulk_order import frame_order
 from light_predictor import add_options, build, configure
@@ -36,6 +37,7 @@ from spec_replay import TARGET_KV, DRAFT_KV
 TARGET = "b968826d9c46dd6066d109eabc6255188de91218"
 DRAFT = "c1899de289a04d12100db370d81485cdf75e47ca"
 METHODS = frozenset(("start", "verify", "propose", "forecast", "resolve", "evict"))
+TIMED_METHODS = METHODS | {"resolve-and-call"}
 CASES = presets()
 CAPACITIES = {w: 128 * ((p["isl"] + p["osl"] + 127) // 128) for w, p in CASES.items()}
 MAX_CAPACITY = max(CAPACITIES.values())
@@ -80,8 +82,9 @@ def receive(src):
 class Peer:
     """One receive thread routes out-of-order replies to per-call futures."""
 
-    def __init__(self, src, out):
+    def __init__(self, src, out, profile=False):
         self.bulk = None
+        self.timings = defaultdict(list) if profile else None
         self.out, self.lock = out, threading.Lock()
         self.pending, self.error, self.sequence = {}, None, itertools.count()
         self.reader = threading.Thread(target=self.read, args=(src,), daemon=True)
@@ -98,7 +101,7 @@ class Peer:
                 if "error" in msg:
                     future.set_exception(RuntimeError(msg["error"]))
                 else:
-                    future.set_result((msg.get("value"), data))
+                    future.set_result((msg.get("value"), data, msg.get("worker_ns")))
                 if msg.get("closed"):
                     return
         except Exception as exc:
@@ -109,6 +112,9 @@ class Peer:
                 self.pending.clear()
 
     def call(self, op, *args, data=b""):
+        measure = self.timings is not None and op in TIMED_METHODS and args[1] >= 0
+        if measure:
+            started = perf_counter_ns()
         recorded = self.bulk.before(op, args) if self.bulk is not None else None
         with self.lock:
             if self.error:
@@ -116,11 +122,23 @@ class Peer:
             i = next(self.sequence)
             future = self.pending[i] = Future()
             try:
-                send(self.out, dict(id=i, op=op, args=args), data, recorded)
+                header = dict(id=i, op=op, args=args)
+                if measure:
+                    header["time_worker"] = True
+                send(self.out, header, data, recorded)
             except Exception:
                 self.pending.pop(i)
                 raise
-        return future.result()
+        value, payload, worker_ns = future.result()
+        if measure:
+            if worker_ns is None:
+                raise RuntimeError("remote role did not return its synchronized duration")
+            end = perf_counter_ns()
+            self.timings[args[1]].append(
+                dict(slot=args[0], op=op, started_ns=started, elapsed_ms=(end - started) / 1e6,
+                     worker_ms=worker_ns / 1e6)
+            )
+        return value, payload
 
     def close(self):
         self.call("close")
@@ -152,7 +170,7 @@ class TPUWireWorker(TPUWorker):
 
 
 def model_kind(layout, i):
-    return "target" if i in (0, 3) or (layout == "direct" and i == 1) else "draft"
+    return "target" if layout == "pd-1p3d" or i in (0, 3) or (layout == "direct" and i == 1) else "draft"
 
 
 class Node:
@@ -259,8 +277,12 @@ def service(node, src, out):
 
     def run(msg, data):
         try:
+            if msg.get("time_worker"):
+                start = perf_counter_ns()
             value, body = node.dispatch(msg["op"], msg["args"], data)
             reply = dict(id=msg["id"], value=value)
+            if msg.get("time_worker"):
+                reply["worker_ns"] = perf_counter_ns() - start
         except Exception as exc:
             reply, body = dict(id=msg["id"], error=f"{type(exc).__name__}: {exc}"), b""
         with writer:
@@ -504,7 +526,7 @@ def main():
         hello = handshake(node, src, out)
         if not coordinator:
             return service(node, src, out)
-        peer = Peer(src, out)
+        peer = Peer(src, out, args.profile_rounds)
         try:
             fabric = MixedFabric(node, peer, hello)
             if args.drafter_rpc:
