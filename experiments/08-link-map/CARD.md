@@ -1,6 +1,6 @@
 # Which split survives which link (workloads A, B, C)
 
-Status: designed, stage 1 (CPU) not yet run. Owner: Andrew. 2026-11-27. Base
+Status: stage 1 (CPU) run, awaiting stage 2 (GPU) and interpretation. Owner: Andrew. 2026-11-27. Base
 commit `7ffe3a6` plus the shared-link hook (CALCULATOR.md C8), uncommitted, as
 in experiments 06 and 07. Follows `06-link-threshold` and `07-link-goodput`.
 
@@ -144,6 +144,24 @@ written first.
   (C8); today its transfers are independent (DESIGN.md D3), which moves the
   threshold from 30 to under 4 Gb/s in experiment 06.
 - Four chips are needed; GPU 0 was in use by another team on 2026-11-27.
+- Predictions for the stage 2 points (2026-11-27, from stage 1, before any
+  GPU run). Drafter, median decode ms per token, greedy 13.2 to 13.3:
+
+  | Workload | Round trip (ms) | Predicted ms per token | Drafting wins? |
+  |---|---:|---:|---|
+  | A | 0 / 25 / 33.2 / 60 | 5.0 / 9.7 / 11.2 / 16.2 | yes / yes / yes / no |
+  | B | 0 / 12 / 20 / 33.2 | 6.9 / 10.1 / 12.2 / 15.8 | yes / yes / yes / no |
+  | C | 0 / 4 / 10 / 15 | 10.3 / 12.1 / 14.7 / 16.9 | yes / yes / no / no |
+
+  A at 25 ms and C at 10 ms are the points where Andrew's rule (round trip
+  against draft time, about 12 ms) and the budget disagree.
+  Cache, attainment at the colocated goodput rate, seed 1234, the same at
+  50 us and 16.6 ms within 1.5 points:
+
+  | Workload, split, rate | Bandwidth (Gb/s) | Predicted attainment |
+  |---|---:|---:|
+  | B, 2P/2D, 9.50 req/s | 14 / 17 / 23 / 26 | 7% / 11% / 100% / 100% |
+  | C, 3P/1D, 10.68 req/s | 23 / 26 / 32 / 36 | 3% / 47% / 100% / 100% |
 
 ## 4. Target figure
 
@@ -181,6 +199,16 @@ latency
      10 ms x (rounds + 2).
   4. Cache: at 50 us the new runs reproduce experiment 07's goodput exactly
      (same seeds, same code).
+  5. Real link (added 2026-11-27 after the drafter replay, before computing
+     it; one request's row had been seen): Gabe ran the same ten requests per
+     workload with the drafter on a v6e across the SSH link and the same
+     sequential verifier (`true-mixed-k5`, GGTG direct). The model says each
+     request's decode time exceeds its all-A100 run by a fixed cost per
+     drafter call: 33.2 ms of round trip plus about 14 ms of slower drafting
+     (6.45 against 3.40 ms per emitted token on Gabe's coding prompt, 4.7
+     tokens per round), so about 48 ms per call with no fixed offset, for all
+     30 requests from 28 to about 380 calls. Null: in greedy mode nothing
+     crosses the link, so the same comparison should give zero.
 - Accounting (parts to log, and the sum they should give): per request,
   decode time = measured decode time + calls x round trip + message bytes /
   bandwidth; ten requests in, ten out.
@@ -206,5 +234,40 @@ latency
   that ordinary batched serving beats by a wide margin. The loaded figure is
   kept as a check. Predictions are unchanged: the budget formula already
   used unloaded per-token times.
+- 2026-11-27, stage 1: SSD was not replayed. Its forecast overlaps
+  verification, which a replay that adds one round trip per call in series
+  cannot represent. Left for stage 2.
+- 2026-11-27, stage 1: check 5 (real link) was added after the drafter
+  replay and before its numbers were computed.
+
+## Stage 1, observed values (2026-11-27, CPU; interpretation pending)
+
+Regenerate with `drafter.py`, `cache.py`, `anchor.py`, `plot.py`; figure
+`figures/map.png`.
+
+- Cache split, bandwidth where goodput crosses colocated, mean of five seeds
+  [seed range], at one-way latency 50 us / 16.6 ms / 100 ms: B 19.7 / 19.7 /
+  19.8 Gb/s [18.9, 21.5]; C 29.3 / 29.4 / 30.3 Gb/s [28.3, 31.5]; A never
+  (0.85 at every latency).
+- Remote drafter, round trip where median decode time per token equals
+  same-chip greedy: A 43.6, B 23.8, C 6.8 ms, the same within 0.1 ms from 0.1
+  to 100 Gb/s. Against the batched engine's TPOT: 45.8, 27.8, 16.6 ms.
+- Per request, the same break-even ranges from 17.7 to 50.8 ms on A, 8.1 to
+  48.7 on B and -1.9 to 39.7 on C; tokens per round range from about 2 to 6
+  within each workload. Under the ten-request queue the nine-of-ten TPOT
+  breaks even at 26.7, 18.8 and 3.3 ms.
+- Checks. 1: the no-link replay reproduces measured TPOT within 0.6% on A
+  and B and 2.1% on C drafting (limit 2%), and TTFT within 2.5% except C
+  drafting at 8.3%. 3: exact. 4: exact. Regime: the loaded and unloaded
+  break-evens differ by 3.5 to 17 ms, more than the 2 ms the card allowed.
+  5, real link: over 30 requests with 13 to 441 drafter calls the extra
+  decode time is 38.9 ms per call - 273 ms (R^2 0.9992); per call A 38.2, B
+  33.6, C 31.9 ms against 33.2 ms of round trip, so the v6e drafter adds 0
+  to 5 ms per round, not the predicted 14; 5 of 30 requests took a different
+  number of rounds; greedy across the two placements differs by -0.4%.
+- Exploratory: with a drafter 1.9 times slower the break-evens are 32.2 and
+  13.1 ms on A and B and drafting never pays on C. Below the crossing the
+  cache split also fails TTFT on B (437 to 487 of 570 requests at 14 and
+  17 Gb/s), because the link backlog stalls prefill.
 
 <!-- The result section is appended here by results-interpretation. -->
