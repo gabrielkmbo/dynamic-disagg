@@ -51,7 +51,7 @@ def november():
         bar.set_ticks(ticks, labels=[f"{t:g}" for t in ticks])
         bar.set_label(unit)
     fig.suptitle("November coding prompt  ·  4,096 input / 512 output tokens", weight="bold", color=INK)
-    fig.savefig(HERE / "november-placements.png", dpi=160, facecolor="white")
+    fig.savefig(HERE / "figures" / "gimlet" / "november-placements.png", dpi=160, facecolor="white")
     plt.close(fig)
 
 
@@ -87,7 +87,7 @@ def predictors():
         ax.tick_params(axis="y", length=0)
     axes[0].legend(loc="lower right", frameon=False)
     fig.suptitle("Moving the SSD predictor  ·  relative to the A100-host CPU", weight="bold", color=INK)
-    fig.savefig(HERE / "ssd-predictor-placement.png", dpi=160, facecolor="white")
+    fig.savefig(HERE / "figures" / "verification" / "ssd-predictor-placement.png", dpi=160, facecolor="white")
     plt.close(fig)
 
 

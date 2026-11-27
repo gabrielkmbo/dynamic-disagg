@@ -460,13 +460,14 @@ def main():
         HERE / "exact-native-scores.csv", native_scores + four_chip_scores(native)
     )
     figures.extend(heatmap(cells, m) for m in ("ttft", "tpot"))
+    figure_dir = HERE / "figures" / "communication"
     for fig, filename in zip(
         figures,
         ["joint-attainment.png", None, None, "gimlet-ttft.png", "gimlet-tpot.png"],
     ):
         if filename:
-            fig.savefig(HERE / filename, dpi=155, facecolor="white")
-    with PdfPages(HERE / "joint-attainment.pdf") as pdf:
+            fig.savefig(figure_dir / filename, dpi=155, facecolor="white")
+    with PdfPages(figure_dir / "joint-attainment.pdf") as pdf:
         for fig in figures:
             pdf.savefig(fig)
     plt.close("all")

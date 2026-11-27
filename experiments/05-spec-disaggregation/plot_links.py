@@ -114,4 +114,4 @@ fig.text(
     "Dashed lines show Jan’s limits. TCP uses each host’s measured loopback time. Cloud SSH uses a shared-link fit to the project’s private route.",
     size=9,
 )
-fig.savefig(HERE / "transport-comparison.png", dpi=150, facecolor="white")
+fig.savefig(HERE / "figures" / "communication" / "transport-comparison.png", dpi=150, facecolor="white")

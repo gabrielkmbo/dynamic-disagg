@@ -390,10 +390,12 @@ def plot(rows, metric, path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--controls", type=Path, default=HERE / "placement-greedy.zip")
-    parser.add_argument("--out", type=Path, default=HERE)
+    parser.add_argument("--out", type=Path, help="Write both scores and figures to this directory.")
     args = parser.parse_args()
     result = list(compare(args.controls))
-    args.out.mkdir(exist_ok=True, parents=True)
-    write_table(args.out / "placement-greedy-speedups.csv", result)
+    data_dir = args.out or HERE
+    figure_dir = args.out or HERE / "figures" / "serving"
+    data_dir.mkdir(exist_ok=True, parents=True)
+    write_table(data_dir / "placement-greedy-speedups.csv", result)
     for name in ("ttft", "tpot"):
-        plot(result, name, args.out / f"placement-speedup-{name}.png")
+        plot(result, name, figure_dir / f"placement-speedup-{name}.png")

@@ -552,7 +552,7 @@ def main():
     p.add_argument("--requests", type=Path, default=HERE / "native-pd-requests.jsonl.gz")
     p.add_argument("--oracle", type=Path, default=HERE / "exact-native.jsonl.gz")
     p.add_argument("--matched", type=Path, default=HERE / "matched-baselines.csv")
-    p.add_argument("--out", type=Path, default=HERE)
+    p.add_argument("--out", type=Path, help="Write both scores and figures to this directory.")
     p.add_argument("--depth-plot", type=Path,
                    help="Plot the measured A/B/C draft-depth sweep from the matched table.")
     p.add_argument(
@@ -575,7 +575,8 @@ def main():
     rows = select(all_rows)
     if len(rows) != 27 + len(industry):
         raise ValueError("Missing workload/hardware/mode comparison")
-    a.out.mkdir(parents=True, exist_ok=True)
+    data_dir = a.out or HERE
+    data_dir.mkdir(parents=True, exist_ok=True)
 
     def key(r):
         return tuple(r[f] for f in ("workload", "hardware", "mode", "placement"))
@@ -619,14 +620,14 @@ def main():
         "rps_vs_64slot_vllm",
     )
     write_table(
-        a.out / "measured-baselines.csv",
+        data_dir / "measured-baselines.csv",
         ({k: r[k] for k in fields} for r in sorted(all_rows, key=key)),
     )
     native_colocated = [
         r for r in all_rows if (r["hardware"], r["mode"], r["placement"])
         == ("a100", MODES[0], "4-colocated")
     ]
-    figure(rows, a.out, native_colocated)
+    figure(rows, a.out or HERE / "figures" / "serving", native_colocated)
 
 
 if __name__ == "__main__":

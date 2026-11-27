@@ -556,7 +556,7 @@ def main():
         type=Path,
         help="score the full matrix against loaded AR on the same physical prefill/verifier chips",
     )
-    ap.add_argument("--out", type=Path, default=HERE)
+    ap.add_argument("--out", type=Path, help="Write both scores and figures to this directory.")
     ap.add_argument(
         "--full",
         action="store_true",
@@ -568,7 +568,9 @@ def main():
     if not groups:
         ap.error("no physical serving measurements supplied")
     rows, frontiers = scores(groups, sources)
-    opts.out.mkdir(parents=True, exist_ok=True)
+    data_dir = opts.out or HERE
+    figure_dir = opts.out or HERE / "figures" / "token-audits"
+    data_dir.mkdir(parents=True, exist_ok=True)
     if placed is not None:
         for r in rows:
             key = r["workload"], r["architecture"], r["slots"], r["mode"].lower()
@@ -582,19 +584,19 @@ def main():
             r["status"] == "measured" and r["native_token_matches"] < N for r in rows
         ):
             return
-        write_table(opts.out / "measured-placement-serving.csv", rows)
-        write_table(opts.out / "measured-placement-frontiers.csv.gz", frontiers)
-        figures(rows, opts.out, True, placed=True)
+        write_table(data_dir / "measured-placement-serving.csv", rows)
+        write_table(data_dir / "measured-placement-frontiers.csv.gz", frontiers)
+        figures(rows, figure_dir, True, placed=True)
         return
-    write_table(opts.out / "measured-serving.csv", rows)
+    write_table(data_dir / "measured-serving.csv", rows)
     if frontiers:
-        write_table(opts.out / "measured-frontiers.csv.gz", frontiers)
+        write_table(data_dir / "measured-frontiers.csv.gz", frontiers)
     else:
-        with gzip.open(opts.out / "measured-frontiers.csv.gz", "wt", newline="") as f:
+        with gzip.open(data_dir / "measured-frontiers.csv.gz", "wt", newline="") as f:
             f.write(
                 "workload,architecture,slots,mode,status,ttft_ms,tpot_ms,joint_passes,offered\n"
             )
-    figures(rows, opts.out, opts.full)
+    figures(rows, figure_dir, opts.full)
 
 
 if __name__ == "__main__":

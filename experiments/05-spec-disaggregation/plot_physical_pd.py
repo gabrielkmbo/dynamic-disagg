@@ -119,8 +119,10 @@ def simulation():
         }
 
 
-def rebuild(archive, output):
+def rebuild(archive, output=None):
     """Rescore all six raw runs, compare tokens by request ID, and regenerate the plot."""
+    figure_dir = output or HERE / "figures" / "communication"
+    output = output or HERE
     output.mkdir(parents=True, exist_ok=True)
     simulated = simulation()
     simulated_frontiers = {w: [] for w in "ABC"}
@@ -172,7 +174,7 @@ def rebuild(archive, output):
         if len(sources) != 1 or not all(sources):
             raise ValueError("all three native controls must use one frozen source revision")
         write_table(output / "physical-pd-scores.csv", rows)
-        draw(folder, output / "physical-pd.png")
+        draw(folder, figure_dir / "physical-pd.png")
 
 
 def draw(folder, output):
@@ -314,7 +316,7 @@ if __name__ == "__main__":
     plotter.add_argument("output", type=Path)
     replay = sub.add_parser("rebuild")
     replay.add_argument("--archive", type=Path, default=HERE / "physical-pd.zip")
-    replay.add_argument("--out", type=Path, default=HERE)
+    replay.add_argument("--out", type=Path, help="Write both scores and figures to this directory.")
     args = ap.parse_args()
     if args.command == "score":
         score(args.workload, args.arm, args.raw, args.output)
