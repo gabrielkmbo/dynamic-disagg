@@ -41,7 +41,17 @@ All 36 missing controls are now measured, giving 24 four-chip placements per wor
 
 The highest ratios are reported separately for each metric. The only TTFT win came from B with split-drafter SSD, TPU target prefill and the other three roles on A100 (T/G/G/G). TTFT fell from 74.46 to 73.67 s while TPOT rose from 44.29 to 47.38 ms. Both arms passed Jan’s fixed SLO on 0/10 requests. Across all workloads, speculation tied greedy’s fixed-SLO pass count in 107 comparisons and passed fewer requests in 37. The 1.1% TTFT win reversed in both paired repeats. Greedy → SSD gave 70.78 → 73.34 s TTFT (0.965×) and 42.88 → 47.22 ms TPOT (0.908×). With SSD first, TTFT was 73.20 s for SSD versus 70.72 s for greedy (0.966×), and TPOT was 47.02 versus 42.80 ms (0.910×). All 40 repeat outputs matched same-placement greedy. No K=4 placement produced a repeatable measured latency win on these ten-request traces.
 
-For Jan’s ten-request traces, frozen greedy is the observed choice over K=4 SD or SSD on the same placement. If first-token latency drives placement, the all-A100 control with two target-prefill replicas reached 4.49 s / 37.92 ms on C. With one prefill replica, it reached 5.34 s / 24.65 ms and met Jan’s fixed limits on 2/10 requests versus 1/10 with two replicas. Releasing the first token earlier can leave more waiting for decode inside the measured TPOT interval. On the isolated 4K coding prompt below, four-v6e K=8 SD instead improves inter-token latency. These comparisons use the frozen batch-one scheduler.
+For Jan’s ten-request traces, frozen greedy is the observed choice over K=4 SD or SSD on the same placement. On four A100s with one active decode worker, two target-prefill replicas gave earlier first tokens on A, B and C. With one prefill replica, less decode waiting fell inside the measured TPOT interval. Each pair below is TTFT in seconds / TPOT in milliseconds at 90% joint attainment.
+
+| Frozen greedy | Two target-prefill replicas | One target-prefill replica | Jan fixed SLO passes, two / one |
+|---|---:|---:|---:|
+| A · long output | 114.53 / 39.52 | 133.62 / 26.26 | 1/10 / 1/10 |
+| B · middle split | 24.48 / 39.27 | 28.74 / 26.12 | 1/10 / 1/10 |
+| C · short output | 4.49 / 37.92 | 5.34 / 24.65 | 1/10 / 2/10 |
+
+All four chips stayed reserved, with the drafter slots idle in greedy mode. These results use the frozen batch-one scheduler. On the isolated 4K coding prompt below, four-v6e K=8 SD instead improves inter-token latency. [Per-placement results](placement-greedy-speedups.csv)
+
+The K=5 follow-up changes the verifier and measures its own greedy controls. On B, the A100-verifier candidate beat sequential verification on TTFT in 6/8 SD and SSD comparisons, and on TPOT in 0/8. Against frozen greedy, only whole-drafter SSD on four A100s gained on TTFT (24.49 to 23.28 s). TPOT rose from 39.30 to 52.19 ms. All eight comparisons preserved the ten full outputs. [K=5 speedup over frozen greedy](jan-verifier-vs-greedy.png) · [Speedup over sequential verification](jan-verifier-comparison.png) · [Per-request explanation](native.md#one-causal-verification-block-on-a100)
 
 ### Four v6e chips on the November coding shape
 
