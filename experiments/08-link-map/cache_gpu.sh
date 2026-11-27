@@ -10,6 +10,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 source "$HOME/andrew/gpu_env.sh"
 export PYTHONPATH="$repo:$HOME/gabe/gpu-runtime"
+export NCCL_NET=Socket      # the login profile's gIB plugin fails to initialise under torchrun
 cd "$repo"
 
 busy=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader)

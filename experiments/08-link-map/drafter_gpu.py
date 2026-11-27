@@ -120,6 +120,10 @@ def run(out, workloads, dry_run):
                     env, CS349E_VERIFY_POLICY=policy, LINK_MAP_ROUND_TRIP_MS=str(round_trip),
                     CS349E_DISPATCH_COUNTS=str(dest / f"{name}-dispatch.json")))
             print(f"{work} {name} done", flush=True)
+            others = busy_gpus()                 # our arm has exited; anything here is someone else's
+            if others:
+                (dest / f"{name}.shared-gpu").write_text("\n".join(others) + "\n")
+                sys.exit(f"another process was on the GPUs after {work} {name}, stopping: " + ", ".join(others))
     if dry_run:
         print("GPUs in use now:", ", ".join(busy) or "none")
 
