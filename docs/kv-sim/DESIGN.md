@@ -49,7 +49,7 @@ workers across the four A100s and the four v6e chips.
 |---|---|---|
 | D1 | Interpose at the `transfer.py` boundary (`send_kv_async`, `recv_kv_async`, `finish_recv_kv`, handles with `is_completed()`). | It is the only place KV moves; workers already treat it as opaque. |
 | D2 | Transfer time is `latency + bytes / bandwidth`. Both are run parameters. `latency` is the fixed per-transfer overhead (the TCP vs RDMA knob). | Two parameters cover the experiments we want. |
-| D3 | Transfers are independent: each gets the full bandwidth, no contention. | Aggregate KV traffic (about 24 Gbit/s at 28 chat req/s) is small for a datacenter link. |
+| D3 | The link between two hosts is shared: one pipe per direction, which transfers hold one at a time, first come first served, each for `bytes / bandwidth`. `latency` delays delivery and does not hold the pipe. Transfers within a host do not share: each gets the full intra-node bandwidth. | A link between sites is one resource, and whether it is shared decides the result: on workload C a prefill/decode split needs 30 Gbit/s with a shared link and under 4 Gbit/s if every transfer had the link to itself (`experiments/06-link-threshold`). Real transfers over the one link we have do contend: the same cache took 44% longer when another crossed at the same time. Within a host each GPU pair has its own path, and independent transfers reproduce the real NCCL runs (section 9). |
 | D4 | Flow control is the original rendezvous: a transfer starts when both the send and the matching receive are posted; decode posts a receive only when it has a free slot; prefill stalls at `MAX_PENDING_SENDS`. No receive buffer. | Matches the existing engine. A receive buffer is an engine feature, tracked as a separate exploration. |
 | D5 | In simulation mode *every* handoff is simulated, including same-node ones. Two link classes: intra-node and inter-node, each with its own bandwidth and latency. | One mechanism for all placements, no NCCL dependency, and it makes the simulator checkable against real NCCL runs. |
 | D6 | The TPU gets a thin adapter that gives the JAX engine the interface the shared worker loop expects. | The TPU backend has no worker today; `replay.py` schedules differently and cannot take part in a mixed placement. |
@@ -64,9 +64,17 @@ workers across the four A100s and the four v6e chips.
 For a request with prompt length `n`:
 
     bytes     = 147,456 * n                      (36 layers x 2 x 8 heads x 128 x 2 bytes)
-    start_t   = max(send_posted_t, recv_posted_t)
-    done_t    = start_t + link.latency + bytes * 8 / link.bandwidth
+    ready_t   = max(send_posted_t, recv_posted_t)
+    start_t   = ready_t                          within a host
+              = max(ready_t, pipe_free_t)        between hosts (D3)
+    sent_t    = start_t + bytes * 8 / link.bandwidth
+    done_t    = sent_t + link.latency
     link      = intra-node if source and destination share a host, else inter-node
+
+Between hosts, `pipe_free_t` is the `sent_t` of the previous transfer in the
+same direction. Every receiver of a direction runs on the destination host,
+so that host keeps `pipe_free_t`, in a locked file that its decode workers
+share; no message is added.
 
 `done_t` is when the decode worker may admit the request and when the prefill
 worker's send handle completes (releasing its packed payload and its place
@@ -78,8 +86,9 @@ completes), admission, and decode compute. What is synthetic: the cache the
 decode worker admits has the right shape and dtype but arbitrary contents.
 Decode cost does not depend on the values, and output length is fixed.
 
-Not modelled: bandwidth sharing between concurrent transfers (D3), a separate
-latency for control messages (folded into `latency`), the work a device does
+Not modelled: sharing disciplines other than first come, first served (fair
+share, the two directions of one stream contending), a separate latency for
+control messages (folded into `latency`), the work a device does
 to send or receive the bytes (for NCCL, kernels that share the GPU with
 prefill and decode), packet loss, and layer-by-layer pipelined transfer.
 
@@ -371,8 +380,8 @@ Extract at 16 slots does not fit in a v6e chip's memory; 8 slots does.
   for the whole transfer, which is costly on slow links. Design questions:
   buffer capacity and where it lives (host or device memory), what backpressure
   becomes when the buffer is full, and admission order.
-- **Shared-link contention.** A first-come-first-served or fair-share link for
-  studying bandwidths low enough to congest.
+- **Other sharing disciplines.** A fair-share link, or one pipe for both
+  directions, as the single SSH stream between our hosts behaves.
 - **Pipelined transfer.** Per-layer chunks so decode could begin before the
   whole cache lands.
 - **Device-side transfer cost.** A sender-side or receiver-side slowdown while
