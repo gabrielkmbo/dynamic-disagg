@@ -4,7 +4,7 @@ This experiment starts from the frozen engines, Jan’s committed A/B/C workload
 
 ## Experiment handoff
 
-**Four v6e chips reproduced a speculative decoding speedup on the 4,096-input, 512-output coding prompt. Frozen greedy led on the homogeneous four-chip Jan controls at K=4.** In the recording, Gabe owned the frozen compute engines (25:00–29:08), whole versus split drafter placement, speculative depth, the lightweight next-round predictor and its placement (50:00–57:30). Jan supplied the committed workloads. Andrew supplied the cross-machine communication pipeline. The later multirow-verifier tuning is a separate follow-up.
+**On four A100s, the cuBLASLt five-token verifier let both SD and SSD beat same-placement greedy on TTFT and TPOT across Jan’s A/B/C prefixes. The original four-token sweep had no repeatable latency win across 24 placements. Four v6e chips also improved TPOT on the 4,096-input, 512-output coding prompt.** In the recording, Gabe owned the frozen compute engines (25:00–29:08), whole versus split drafter placement, speculative depth, the lightweight next-round predictor and its placement (50:00–57:30). Jan supplied the committed workloads. Andrew supplied the cross-machine communication pipeline. The later multirow-verifier tuning is a separate follow-up.
 
 ### Four-chip serving results
 
@@ -51,9 +51,21 @@ For Jan’s ten-request traces, frozen greedy is the observed choice over K=4 SD
 
 All four chips stayed reserved, with the drafter slots idle in greedy mode. These results use the frozen batch-one scheduler. On the isolated 4K coding prompt below, four-v6e K=8 SD instead improves inter-token latency. [Per-placement results](placement-greedy-speedups.csv)
 
-### Five-token verifier results on Jan’s workloads
+### Four-A100 cuBLASLt results on Jan’s workloads
 
-Each comparison uses ten matched arrivals and the same four-chip placement for greedy, sequential verification and the grouped candidate. A win is a lower latency threshold at 90% joint attainment. The two win counts in each column compare the candidate with sequential verification and with greedy, respectively.
+The target checked up to five proposals together using fixed cuBLASLt plans for QKV and MLP gate/up. Two A100s served target prefill, one held the whole drafter, and one verified. Each latency pair gives TTFT in seconds / TPOT in milliseconds met jointly by nine of ten offered requests. Fixed-SLO counts use Jan’s original thresholds. All **160/160** streams across the fresh greedy controls, sequential verification, cuBLASLt SD/SSD and the additional B control matched frozen greedy.
+
+| Workload | Frozen greedy | cuBLASLt SD | cuBLASLt SSD | Fixed-SLO passes, greedy / SD / SSD |
+|---|---:|---:|---:|---:|
+| A · 576 in / 1,472 out | 114.71 / 39.57 | 50.67 / 19.64 | 39.05 / 16.83 | 1 / 3 / 3 of 10 |
+| B · 1,728 in / 320 out | 24.55 / 39.37 | 11.54 / 23.65 | 8.78 / 22.39 | 1 / 3 / 3 of 10 |
+| C · 1,984 in / 64 out | 4.51 / 38.03 | 2.46 / 33.69 | 2.21 / 33.86 | 1 / 4 / 4 of 10 |
+
+SSD delivered the lowest first-token latency on all three traces and the lowest time per output token on A and B. On C, ordinary SD had slightly lower TPOT than SSD. These comparisons used one guarded four-A100 allocation and one ten-request prefix per workload. Each arm includes its real queueing, KV handoff, proposal and verification costs. [Speedup heatmap](jan-lt-greedy.png) · [Kernel details](native.md#grouping-qkv-and-mlp-gateup-on-a100) · [Raw traces, matched controls and full token audits](a100-verifier.zip)
+
+### Five-token verifier results across A100 and v6e placements
+
+This placement sweep used the earlier grouped A100 policy, which kept QKV and gate/up on single-row streams, and the v6e policy, which grouped the vocabulary projection. Each comparison uses ten matched arrivals and the same four-chip placement for greedy, sequential verification and the grouped candidate. A win is a lower latency threshold at 90% joint attainment. The two win counts in each column compare the candidate with sequential verification and with greedy, respectively.
 
 | Jan trace | Exact comparisons | TTFT wins vs sequential / greedy | TPOT wins vs sequential / greedy | More fixed-SLO passes than greedy |
 |---|---:|---:|---:|---:|
@@ -80,7 +92,9 @@ With the whole drafter, K=8 emitted 5.68 tokens per verification round and spent
 
 ### What moving the whole drafter cost on March’s coding prompt
 
-With an A100 target and K=5, exact all-A100 SD took 20.44 s for one request. Moving the whole drafter to v6e took 30.60 s. The verifier spent 15.50 and 15.58 ms per emitted token respectively. With the drafter on v6e, the 217 proposal calls incurred a median 33.53 ms beyond the remote worker’s compute, adding 7.11 ms per emitted token across the isolated request. Target KV stayed on the GPU host. Its one-time handoff took 10.96 ms. All five offloaded outputs matched the full A100 greedy reference with the singleton-projection fallback. The grouped version diverged at output index 883 in all five. [Measured per-token costs](paper-token-costs.png) · [Full requests and per-call timings](paper-comparison.zip)
+With the cuBLASLt verifier, four-A100 ordinary SD took **7.47 s** for the isolated March prompt versus **14.89 s** for same-placement greedy. Moving the whole drafter to v6e took **18.23 s** versus **14.86 s** for its matched greedy control. All ten SD outputs across both layouts matched, including the four-request bursts. At 205.41 versus 205.69 measured output tokens/kJ, all-A100 SD delivered 148.86 versus 69.87 tokens/s/user for target-only 1P/3D (2.13×). [March latency, energy and proposal costs](gimlet.md#march-k5-with-the-cublaslt-verifier)
+
+With the earlier singleton-projection verifier on A100 at K=5, exact all-A100 SD took 20.44 s for one request. Moving the whole drafter to v6e took 30.60 s. The verifier spent 15.50 and 15.58 ms per emitted token respectively. With the drafter on v6e, the 217 proposal calls incurred a median 33.53 ms beyond the remote worker’s compute, adding 7.11 ms per emitted token across the isolated request. Target KV stayed on the GPU host. Its one-time handoff took 10.96 ms. All five offloaded outputs matched the full A100 greedy reference with the singleton-projection fallback. The grouped version diverged at output index 883 in all five. [Measured per-token costs](paper-token-costs.png) · [Full requests and per-call timings](paper-comparison.zip)
 
 At matched four-A100 efficiency, target-only P/D delivered 71.52 tokens/s/user and exact K=5 SD delivered 51.64. Their measured efficiencies were 111.96 and 111.92 output tokens/kJ, with overlapping counter-sampling bounds. On November’s shorter coding shape, whole-drafter K=8 SD on four A100s took 24.07 ms/token with the exact fallback versus 13.49 ms for greedy. On four v6e chips the corresponding pair was 8.66 versus 16.71 ms. [Power-matched four-chip comparison](gimlet.md#four-a100-comparison-at-matched-measured-efficiency) · [Loaded K=5 verifier comparisons](jan-verifier-comparison.png)
 

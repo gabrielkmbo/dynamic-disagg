@@ -67,7 +67,9 @@ With the whole drafter, moving it across the VM link increased both joint-90 thr
 
 Whole-drafter placement keeps the target and draft KV caches on their respective hosts. A remote drafter still exchanges proposals and verification feedback for each round. [Workload, control and candidate timings](jan-verifier-comparison.csv)
 
-The bounded cuBLASLt pilot passed the preregistered numerical and timing gates. The archive records the candidate algorithms, device measurements and gate outcome. [A100 verifier evidence](a100-verifier.zip)
+### Grouping QKV and MLP gate/up on A100
+
+Two BF16 cuBLASLt plans let the target process the proposed token rows together in its QKV and MLP gate/up projections. The earlier grouped verifier issued those projections one row at a time. The new path uses algorithm 21 for QKV and 6 for gate/up on cuBLASLt 13.4. It keeps the same policies across prompt lengths, with frozen greedy for a one-row tail. A width-six target pass fell from **45.14–45.27 ms to 13.80–13.92 ms** on the three profiled A/B/C inputs. Across complete isolated requests, target verification was 3.23× faster on A, 3.21× on B and 3.14× on C than the earlier grouped policy. All 30 Jan outputs and all three held-out streams matched. The archive includes the C++ plan implementation, build script, exact algorithm configurations, layer checks, device timings and full output IDs. [A100 verifier source and data](a100-verifier.zip)
 
 ## Grouping token rows on v6e
 

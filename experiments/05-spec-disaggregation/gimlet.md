@@ -23,11 +23,24 @@ Gimlet used gpt-oss-120b, a derived 1.6B drafter and an 8K-input/1K-output codin
 
 At the 50,000 tokens/s/kW efficiency floor, the rightmost Corsair SD point was 4.11× as interactive as the rightmost GPU SD point at K=5 and 6.74× at K=20. The evaluator fits the labeled vertical and horizontal gridlines in each raster and reads each distinct plotted marker. [Depth 5 chart](https://gimletlabs.ai/blog/images/low-latency-spec-decode-corsair/all_three_configs_5_tokens_light.png) · [Depth 20 chart](https://gimletlabs.ai/blog/images/low-latency-spec-decode-corsair/all_three_configs_20_tokens_light.png)
 
+### March K=5 with the cuBLASLt verifier
+
+The faster A100 verifier changed the March result on the 8,192-input / 1,024-output coding prompt. Keeping the whole drafter on A100 cut isolated response time from **14.89 to 7.47 s (1.99×)**. Moving the whole drafter to v6e took **18.23 s**, against 14.86 s for its own greedy control. Every output ID matched, in isolation and in the four-request bursts, for both placements. These ten ordinary-SD runs used the same depth-five plans that passed all 33 verifier checks.
+
+| Isolated Qwen coding request | Same-placement greedy | cuBLASLt SD | Verify ms per emitted token | Tokens/s/user after first verified batch |
+|---|---:|---:|---:|---:|
+| Four A100s | 14.89 s | 7.47 s | 3.25 | 148.80 |
+| A100 target, whole v6e drafter | 14.86 s | 18.23 s | 3.55 | 58.25 |
+
+The local and remote drafters accepted 807 and 806 proposals across 216 and 217 rounds. Draft compute rose from 3.40 to 6.45 ms per emitted token on v6e. The mixed request also spent **7.27 s** in proposal-call overhead outside the remote worker. The first verified batch arrived at 612 ms with the local drafter and 713 ms with the remote one. For four simultaneous requests, local SD delivered 148.65 tokens/s/user at 307.70 output tokens/kJ, compared with 69.87 at 205.69 for target-only 1P/3D. Median end-to-end latency for that burst was 17.99 s for SD and 16.09 s for 1P/3D, which had three decode lanes. The dedicated power comparison below varies arrivals to match efficiency. [Depth and placement figure](march-depths.png) · [Raw requests, communication and counter samples](paper-comparison.zip)
+
 ### Four-A100 comparison at matched measured efficiency
 
 ![Four-A100 Qwen measurements and Gimlet’s published energy-efficiency curves at depths 5 and 20](march-frontiers.png)
 
-On the 8,192-input / 1,024-output Qwen coding prompt, the target-only 1P/3D engine delivered **71.52 tokens/s/user** after first release. Exact all-GPU K=5 SD delivered **51.64 tokens/s/user** after its first verified batch, or **0.722×** the greedy rate. The four-board efficiency measurements differed by **0.035%**, and their counter-sampling bounds overlapped.
+**With cuBLASLt at K=5, all-A100 ordinary SD delivered 148.86 tokens/s/user versus 69.87 for target-only 1P/3D, a 2.13× gain at matched measured efficiency.** P/D delivered 205.69 output tokens/kJ with four simultaneous arrivals. SD delivered 205.41 with four arrivals 15.86 s apart. Both emitted 4,096 tokens and their counter-sampling bounds overlapped. Four of the five prespecified SD intervals overlapped P/D’s bounds. All 20 calibration requests matched the frozen output. The mixed system has no measured TPU board energy. [Measured operating points](march-frontiers.png) · [Per-board counters, arrivals and all five comparisons](paper-comparison.zip)
+
+On the 8,192-input / 1,024-output Qwen coding prompt, the target-only 1P/3D engine delivered **71.52 tokens/s/user** after first release. With the earlier singleton-projection verifier, exact all-GPU K=5 SD delivered **51.64 tokens/s/user** after its first verified batch, or **0.722×** the greedy rate. The four-board efficiency measurements differed by **0.035%**, and their counter-sampling bounds overlapped.
 
 | Four-A100 configuration | Four-request arrival spacing | Output tokens | Board energy | Output tokens/kJ | Median end-to-end |
 |---|---:|---:|---:|---:|---:|
@@ -37,6 +50,17 @@ On the 8,192-input / 1,024-output Qwen coding prompt, the target-only 1P/3D engi
 All eight outputs matched the full reference. A second pair used a 38.14 s request interval for P/D and 30 s for SD. The measured efficiencies were 93.06 and 92.86 tokens/kJ, again with overlapping sampling bounds. SD reached 0.721× the P/D interactivity there. We varied offered load to match efficiency, so the simultaneous SD burst also incurred queueing. With the same isolated arrival, greedy took 14.88 s and exact SD took 20.44 s. The counter integration includes idle periods between arrivals on all four boards. The offloaded v6e drafter has a measured latency comparison and lacks a TPU power meter. The archive contains the arrival calibration, original counters and all request records. [Four-chip measurements and reproduced paper curves](paper-comparison.zip)
 
 At K=10 on four A100s, the grouped verifier appeared to finish in **7.53 s** but diverged at output index 883 in all 13 requests. The exact fallback reproduced all 13 streams and took **25.26 s** on the isolated request versus **14.89 s** for same-placement greedy. Increasing K from 5 to 10 raised emitted tokens per round from 4.74 to 6.91. The exact verifier’s work per emitted token also rose, from 15.50 to 19.19 ms. With the drafter on v6e, K=10 took **33.83 s**, with 19.33 ms of verification and 4.89 ms of proposal-call overhead per emitted token. All five mixed fallback outputs matched. [Complete tokens and timing breakdown](paper-comparison.zip)
+
+Across all four depths, the four-board counters gave a P/D and SD pair with overlapping energy-sampling bounds. Each arm emitted 4,096 tokens in four requests. The table uses the closest measured efficiency pair among those meeting both conditions. The SD arm uses the exact singleton-projection verifier from the paper-shaped runs. Per-user rate measures tokens released after the first verified batch.
+
+| Draft depth | P/D output tokens/kJ | SD output tokens/kJ | SD / P/D tokens/s/user |
+|---:|---:|---:|---:|
+| 5 | 111.96 | 111.92 | 0.722× |
+| 10 | 83.14 | 83.10 | 0.585× |
+| 20 | 64.88 | 64.90 | 0.420× |
+| 40 | 37.06 | 37.06 | 0.253× |
+
+At every matched point P/D generated tokens faster per user. The energy measurements cover four A100s. The mixed A100/v6e runs have measured latency and no TPU board-energy counter. The archive includes the selected arrival intervals, sampling bounds and energy per run. [Measured efficiency comparisons](paper-comparison.zip)
 
 ### Acceptance and verification across all four March depths
 
@@ -67,9 +91,13 @@ Moving draft prefill onto an A100 released the first target token 20–32 ms ear
 
 For these placements, the paper’s first-verified-batch metric captures the handoff that our first-target-token TTFT misses. The archive records both releases for every request. [Article and hardware plots](paper-comparison.png) · [Measured stage costs](paper-token-costs.png) · [Tokens and timings](paper-comparison.zip)
 
+### A100 drafting with a v6e target
+
+On the same 4,096-input / 512-output prompt, the whole A100 drafter with v6e verification delivered **13.09 ms TPOT at K=8 and 12.36 ms at K=15**, versus 16.69 ms for matched greedy. The first verified batch arrived at 243 and 264 ms. Moving only draft prefill to v6e sent 448 MiB to the A100 per request and took 9.52–9.59 s for the isolated handoff. The first verified batch then arrived at **9.71 and 9.80 s**, and TPOT rose to 31.78 and 31.43 ms. All 20 speculative streams, covering one isolated request and a four-request burst per condition, matched greedy. [Measured stage costs](paper-token-costs.png) · [Clocks, placements and token IDs](paper-comparison.zip)
+
 ### Four-chip results at the published depths
 
-Each row uses one isolated coding request. Both layouts use an A100 target. All displayed configurations also matched the greedy token IDs in their four-request bursts. Verify time counts target compute per emitted token. Round width includes the bonus or correction token.
+The March depth sweep used the same exact singleton-projection verifier at all four depths. The later cuBLASLt measurement covers K=5. Each row below uses one isolated coding request. Both layouts use an A100 target. All displayed configurations also matched the greedy token IDs in their four-request bursts. Verify time counts target compute per emitted token. Round width includes the bonus or correction token.
 
 | Depth | All-A100 SD E2E | Whole v6e drafter E2E | All-A100 / offload tokens per round | All-A100 / offload verification ms per output |
 |---:|---:|---:|---:|---:|
