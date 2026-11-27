@@ -148,7 +148,14 @@ written first.
   to agree: the live simulator needs the shared-link rule the calculator has
   (C8); today its transfers are independent (DESIGN.md D3), which moves the
   threshold from 30 to under 4 Gb/s in experiment 06.
-- Four chips are needed; GPU 0 was in use by another team on 2026-11-27.
+- Both seams agreed by Andrew on 2026-11-27: D3 was rewritten to make the
+  link between hosts shared and the live simulator implements it; Gabe and
+  Andrew share the team's permission to run his job from our entry script.
+  Launchers, each refusing to start while any GPU is in use:
+  `drafter_gpu.py --out ~/andrew/link-map-gpu` (then `--score` on the same
+  directory) and `cache_gpu.sh`. Neither has run on a GPU yet; only their
+  dry runs, the delay wrapper and the shared pipe were checked on the CPU.
+- Four chips are needed; all four were in use by another team on 2026-11-27.
 - Predictions for the stage 2 points (2026-11-27, from stage 1, before any
   GPU run). Drafter, median decode ms per token, greedy 13.2 to 13.3:
 
@@ -270,6 +277,12 @@ Regenerate with `drafter.py`, `cache.py`, `anchor.py`, `plot.py`; figure
   33.6, C 31.9 ms against 33.2 ms of round trip, so the v6e drafter adds 0
   to 5 ms per round, not the predicted 14; 5 of 30 requests took a different
   number of rounds; greedy across the two placements differs by -0.4%.
+- To take up at interpretation, once live results exist (Andrew,
+  2026-11-27): the drafter limits for A, B and C each rest on ten prompts
+  whose per-request limits mostly overlap, so they may reflect which prompts
+  were sampled and not the workload's shape. One way to show it: plot the
+  limit against accepted tokens per round, with A, B and C as points. The
+  figure is kept as it is until then.
 - Exploratory: with a drafter 1.9 times slower the break-evens are 32.2 and
   13.1 ms on A and B and drafting never pays on C. Below the crossing the
   cache split also fails TTFT on B (437 to 487 of 570 requests at 14 and
