@@ -2,6 +2,33 @@
 
 This experiment starts from the frozen engines, Jan’s committed A/B/C workloads and Andrew’s link model at [`7ffe3a6`](https://github.com/gabrielkmbo/dynamic-disagg/tree/7ffe3a6dfa8fe2170fc15fc80e092e816bca286b).
 
+## Experiment handoff
+
+**Gimlet’s published speedups reproduce in the article reconstructions. Frozen greedy was faster on our measured Qwen controls.** In the recording, Gabe owned the frozen compute engines (25:00–29:08), whole versus split drafter placement, speculative depth, the lightweight next-round predictor and its placement (50:00–57:30). Jan supplied the committed workloads. Andrew supplied the cross-machine communication pipeline. The later multirow-verifier tuning is a separate follow-up.
+
+### Four-chip serving results
+
+The table holds placement fixed at two target-prefill chips, one whole-drafter chip and one target-verifier chip. Greedy reserves the same chips with drafting disabled. Each cell is **TTFT in seconds / TPOT in ms** for the same nine of ten offered requests within that run. SD uses four draft tokens per round. SSD overlaps a prediction of the next draft with current verification. All 18 groups matched frozen greedy on 10/10 outputs and met Jan’s fixed limits on 1/10. Waiting for the single decode lane dominates TTFT here. [Per-request scores](matched-baselines.csv) · [Separate serving-engine baselines](measured-baselines.png)
+
+| Jan workload · input/output · req/s | Accelerator | Frozen greedy | SD | SSD |
+|---|---|---:|---:|---:|
+| A · 576/1,472 · 5 | 4 A100 | 114.53 / 39.52 | 139.25 / 48.54 | 125.75 / 45.17 |
+| A | 4 v6e | 133.95 / 46.14 | 161.93 / 57.35 | 148.07 / 55.27 |
+| B · 1,728/320 · 8.5 | 4 A100 | 24.48 / 39.27 | 30.29 / 49.85 | 27.13 / 48.26 |
+| B | 4 v6e | 28.52 / 46.05 | 34.67 / 55.82 | 31.30 / 51.47 |
+| C · 1,984/64 · 11.5 | 4 A100 | 4.49 / 37.92 | 5.92 / 52.07 | 5.63 / 52.47 |
+| C | 4 v6e | 5.19 / 45.31 | 6.56 / 59.67 | 6.21 / 59.78 |
+
+Across all 24 placements, three workloads and both speculative modes, **1,440/1,440** requests matched greedy with the same target-prefill and verifier hardware. **1,068/1,440** also matched the verifier’s standalone greedy output. Moving target prefill between BF16 backends can change the KV values that greedy decoding receives. The measured heatmaps flag the affected placements. [TTFT heatmap](measured-placement-ttft.png) · [TPOT heatmap](measured-placement-tpot.png) · [Frozen-native comparison](measured-full-tpot.png)
+
+### Reproduction and remaining work
+
+- **Gimlet.** March’s reported latency goes from 24.80 s for GPU P/D to 4.94 s for GPU SD and 1.89 s with Corsair drafting near 60k output tokens/s/kW. November’s model gives 60.78 and 136.52 tokens/s/user at depths 8 and 15. We recovered 126 March markers and 448 November interactivity values. On our 16 exact two-chip runs at the article prompt lengths, greedy had the highest rate after first release on both A100 and v6e. At 4,096/512 on A100, K=8 SD released its first verified batch at 330 ms and then delivered 57.4 tokens/s, versus 75.2 for greedy. Our target/drafter are Qwen3-8B/0.6B. No four-chip article-shape run started. March’s 8,192/1,024 P/D and whole-drafter comparison at K=5/10/20/40 and November’s 4,096/512 whole versus split comparison at K=8/15 remain open. TPU board joules were unavailable for a mixed-system power match. [Paper curves and assumptions](gimlet.md#published-operating-points-and-measured-release-times) · [Measured first-token and first-verified releases](paper-release.png)
+- **Predictor and link.** The verifier-host CPU returned all B/C lookups before verification finished. With the whole drafter on v6e, the remote CPU and v6e each missed 291/895 B deadlines and 111/201 C deadlines. The real system hands off target KV once per request and exchanges proposals and corrections each round. Actual cross-VM proposal calls took about 34–35 ms per round. Combining resolve with the next call on A reduced whole-drafter SSD from 210.92 s / 78.11 ms to 169.36 s / 66.64 ms. Replaying separately measured compute with calibrated link costs predicted both joint latencies within 20% in 40/40 A, 37/40 B and 38/40 C mixed configurations. The 100 Gb/s RoCE scenario is simulated. [CPU/GPU/TPU predictor trials](ssd.md) · [Physical KV transfers](serving-handoffs.csv) · [Control-call measurements](coalesced-results.csv) · [Simulation against the real link](replay-validation.png)
+- **Verifier tuning is on hold.** The first exact block verifier improved TTFT in 3/48 matched comparisons and TPOT in 0/48. A later TPU kernel reduced six-row device time from 75.52 to 69.60 ms. Its three completed serving placements all matched frozen greedy, but it lost on both metrics in all six SD/SSD comparisons. The A100 follow-up stopped during draft prefill before its first completed SD output. Its retry, the other nine TPU placements and further tuning are deferred. The frozen engine remains the baseline. [Verifier measurements and code](native.md#grouping-token-rows-on-v6e) · [Depth sweep on A/B/C](depth-sweep.png)
+
+Both team2 VMs have the follow-up queue on hold. The GPU VM retains the job manifests, eligible receipts and failed-attempt logs under `/home/team2/gabe/physical-serving-runs/paper-followup`. The measured follow-up source is pinned at `3b38397`. A future run can reuse the existing receipts after an explicit resume.
+
 <a id="measured-four-tpu-placements"></a>
 
 ## Measured four-chip serving
@@ -11,6 +38,8 @@ We replay the first ten Poisson arrivals of Jan’s committed A, B and C traces 
 All 240 homogeneous executions (30 distinct prompts, 148,480 generated tokens) matched the frozen greedy output for their verifier hardware. Every run met both fixed SLOs on one of ten requests. A single pinned decode lane queues requests at these arrival rates. With ten arrivals, one request changes measured attainment by ten percentage points.
 
 All 890,880 generated token IDs across 1,440 requests matched greedy decoding with the same prefill and verifier placement, and 1,068/1,440 requests and 72/144 complete ten-request groups also matched the verifier’s standalone frozen greedy output.
+
+We repeated depth-four SD and SSD with their execution order reversed on three selected placements per workload. All 18 ten-request repeats reproduced the frozen tokens and original fixed-SLO counts. The median absolute change in the balanced joint-90 pair was **0.19% for TTFT and 0.21% for TPOT**. The largest change was 4.24% in TPOT on B with a whole v6e drafter and an A100 target. The physical-matrix rows and the `ssd,sd-4-default` repeat rows share the same arrival and prompt IDs. [Measured repeats](matched-baselines.csv)
 
 With SSD and a dedicated draft-prefill chip, the following TTFT/TPOT pairs cover the same nine requests. Each pair minimizes the larger latency relative to Jan’s two limits. TTFT is in seconds and TPOT in ms/token.
 
