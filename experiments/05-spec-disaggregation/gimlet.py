@@ -3,6 +3,7 @@ import argparse
 import csv
 import math
 import sys
+from statistics import linear_regression
 
 OUTPUT = 512
 DEPTHS = range(1, 65)
@@ -60,9 +61,14 @@ def emit_checks(writer):
         "ratio of chart labels at matched throughput/kW")
 
     # Rightmost sampled mark at or above 50k tokens/s/kW in the two source PNGs.
-    # Pixel scales come from the labeled vertical gridlines on each chart.
-    for d, ticks_px, ticks_tps, centers in [(5,1218,1000,(204,479,1496)), (20,1483,1400,(197,345,1453))]:
-        readouts = [(x-152.5)*ticks_tps/ticks_px for x in centers]
+    # Fit every labeled x gridline to its center in the full-resolution raster.
+    for d, grid, centers in [
+        (5, (395.5, 639.5, 882.5, 1126.5, 1370.5, 1613.5), (204, 479, 1496)),
+        (20, (364.5, 575.5, 787.5, 999.5, 1211.5, 1423.5, 1635.5), (197, 345, 1453)),
+    ]:
+        ticks = [200 * i for i in range(1, len(grid) + 1)]
+        slope, origin = linear_regression(ticks, grid)
+        readouts = [(x - origin) / slope for x in centers]
         for label, value in zip(("gpu-pd","gpu-sd","corsair-sd"),readouts):
             row("March",label,d,"best_tps_at_or_above_50k_tps_per_kw",value,"",
                 "digitized plotted configuration; approximate")

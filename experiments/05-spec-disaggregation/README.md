@@ -10,6 +10,8 @@ We replay the first ten Poisson arrivals of Jan’s committed A, B and C traces 
 
 All 240 homogeneous executions (30 distinct prompts, 148,480 generated tokens) matched the frozen greedy output for their verifier hardware. Every run met both fixed SLOs on one of ten requests. A single pinned decode lane queues requests at these arrival rates. With ten arrivals, one request changes measured attainment by ten percentage points.
 
+All 890,880 generated token IDs across 1,440 requests matched greedy decoding with the same prefill and verifier placement, and 1,068/1,440 requests and 72/144 complete ten-request groups also matched the verifier’s standalone frozen greedy output.
+
 With SSD and a dedicated draft-prefill chip, the following TTFT/TPOT pairs cover the same nine requests. Each pair minimizes the larger latency relative to Jan’s two limits. TTFT is in seconds and TPOT in ms/token.
 
 | Workload | Four A100s | Four v6e | Jan’s fixed SLOs met (A100 / v6e) |

@@ -2,11 +2,26 @@
 
 Run `python3 gimlet.py` to regenerate [paper-results.csv](paper-results.csv). Add `--sweep` for all 576 combinations of integer depths 1–64, three placements and three scenarios. Each CSV row identifies the source or calculation. The articles report single-request performance and energy efficiency. Jan's loaded, joint-90% TTFT/TPOT is evaluated separately.
 
+## Published operating points and measured release times
+
+The March K=5 and K=20 plots contain **126 visible operating points**. At or above 50,000 output tokens/s/kW, the fastest visible GPU P/D, GPU SD and Corsair SD points reached approximately 42.7, 268.5 and 1,103.3 tokens/s/user at K=5, and 42.4, 182.1 and 1,227.9 at K=20. For November, recalculation matched all **448 interactivity values** in Figures 2, 5 and 10, with a maximum absolute discrepancy of 0.00000037 tokens/s/user. [Published rasters and reconstructed analytical curves](gimlet-operating-points.png) · [Coordinates, analytical checks and evaluators](paper-comparison.zip)
+
+The two-chip Qwen controls record both the first token from target prefill and the first group of tokens released by verification. Each row below is one isolated physical request. Each produced the same tokens as fresh and archived greedy decoding on its hardware. The rate counts tokens remaining after the verified batch. [All 16 measured operating points](paper-release.png) · [Full proposals, outputs and round clocks](paper-controls.zip)
+
+| Prompt shape | Hardware | SD verifier | First token (ms) | First verified batch (ms) | Subsequent tokens/s | Greedy AR tokens/s |
+|---|---|---|---:|---:|---:|---:|
+| 4,096 in / 512 out | Two A100s | Sequential K=8 | 267.4 | 330.3 | 57.4 | 75.2 |
+| 4,096 in / 512 out | Two v6e chips | Sequential K=15 | 155.3 | 261.7 | 41.1 | 59.9 |
+| 8,192 in / 1,024 out | Two A100s | Sequential K=5 | 578.4 | 634.5 | 56.9 | 72.5 |
+| 8,192 in / 1,024 out | Two v6e chips | Sequential K=5 | 438.5 | 521.6 | 39.6 | 52.4 |
+
+On the 8K v6e prompt, the block verifier raised subsequent generation to 42.1 tokens/s and delayed the first verified batch to 548.4 ms. On the 4K A100 prompt at K=15, both verifier implementations emitted 7.10 tokens per round. The block verifier took 189.1 ms per round, compared with 94.2 ms for sequential verification on the same candidates. Greedy decoding produced the highest post-release rate on all four hardware and shape combinations.
+
 ## March: external drafter
 
 Gimlet used gpt-oss-120b, a derived 1.6B drafter and an 8K-input/1K-output coding workload. At approximately 60k tokens/s/kW, its chart gives 24.80 s for GPU P/D, 4.94 s for all-GPU SD and 1.89 s for GPU verification plus Corsair drafting at depth 5. Dividing these values yields 5.02× and 2.61× incremental gains. For depths 5, 10, 20 and 40, summing prefix survival probabilities from the published rounded per-token acceptance rates yields 3.99, 7.00, 11.97 and 19.94 accepted draft tokens. Gimlet withholds the GPU SKU and per-configuration stage timings, power and link calibration. Its plotted latency and power frontiers therefore remain published inputs. [March article](https://gimletlabs.ai/blog/low-latency-spec-decode-corsair) · [Labeled latency chart](https://gimletlabs.ai/blog/images/low-latency-spec-decode-corsair/latency_breakdown_light.png)
 
-As a second check, we read the rightmost plotted configuration above 50,000 tokens/s/kW for each system, without interpolating between configurations. Approximate interactivity (P/D, GPU SD, Corsair SD) is **42, 268, 1103** tokens/s/user at depth 5 and **42, 182, 1228** at depth 20. The offload advantage over GPU SD grows from 4.11× to 6.76× at this efficiency floor. For verification, the 50k horizontal cut is halfway between the 40k and 60k gridlines. The x-centers of the surviving marks are (204, 479, 1496) and (197, 345, 1453) pixels. Each chart starts at x=152.5, with widths 1218 pixels/1000 tokens/s and 1483 pixels/1400 tokens/s respectively. [Depth 5 chart](https://gimletlabs.ai/blog/images/low-latency-spec-decode-corsair/all_three_configs_5_tokens_light.png) · [Depth 20 chart](https://gimletlabs.ai/blog/images/low-latency-spec-decode-corsair/all_three_configs_20_tokens_light.png)
+At the 50,000 tokens/s/kW efficiency floor, the rightmost Corsair SD point was 4.11× as interactive as the rightmost GPU SD point at K=5 and 6.74× at K=20. The evaluator fits the labeled vertical and horizontal gridlines in each raster and reads each distinct plotted marker. [Depth 5 chart](https://gimletlabs.ai/blog/images/low-latency-spec-decode-corsair/all_three_configs_5_tokens_light.png) · [Depth 20 chart](https://gimletlabs.ai/blog/images/low-latency-spec-decode-corsair/all_three_configs_20_tokens_light.png)
 
 ## November: split draft prefill
 
