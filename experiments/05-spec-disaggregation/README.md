@@ -4,7 +4,7 @@ This experiment starts from the frozen engines, Jan’s committed A/B/C workload
 
 ## Experiment handoff
 
-**Gimlet’s published speedups reproduce in the article reconstructions. Frozen greedy was faster on our measured Qwen controls.** In the recording, Gabe owned the frozen compute engines (25:00–29:08), whole versus split drafter placement, speculative depth, the lightweight next-round predictor and its placement (50:00–57:30). Jan supplied the committed workloads. Andrew supplied the cross-machine communication pipeline. The later multirow-verifier tuning is a separate follow-up.
+**Four v6e chips reproduced a speculative decoding speedup on the 4,096-input, 512-output coding prompt. Frozen greedy led on the homogeneous four-chip Jan controls at K=4.** In the recording, Gabe owned the frozen compute engines (25:00–29:08), whole versus split drafter placement, speculative depth, the lightweight next-round predictor and its placement (50:00–57:30). Jan supplied the committed workloads. Andrew supplied the cross-machine communication pipeline. The later multirow-verifier tuning is a separate follow-up.
 
 ### Four-chip serving results
 
@@ -23,11 +23,32 @@ Across all 24 placements, three workloads and both speculative modes, **1,440/1,
 
 ### Reproduction and remaining work
 
-- **Gimlet.** March’s reported latency goes from 24.80 s for GPU P/D to 4.94 s for GPU SD and 1.89 s with Corsair drafting near 60k output tokens/s/kW. November’s model gives 60.78 and 136.52 tokens/s/user at depths 8 and 15. We recovered 126 March markers and 448 November interactivity values. On our 16 exact two-chip runs at the article prompt lengths, greedy had the highest rate after first release on both A100 and v6e. At 4,096/512 on A100, K=8 SD released its first verified batch at 330 ms and then delivered 57.4 tokens/s, versus 75.2 for greedy. Our target/drafter are Qwen3-8B/0.6B. No four-chip article-shape run started. March’s 8,192/1,024 P/D and whole-drafter comparison at K=5/10/20/40 and November’s 4,096/512 whole versus split comparison at K=8/15 remain open. TPU board joules were unavailable for a mixed-system power match. [Paper curves and assumptions](gimlet.md#published-operating-points-and-measured-release-times) · [Measured first-token and first-verified releases](paper-release.png)
+- **Gimlet.** March’s reported latency goes from 24.80 s for GPU P/D to 4.94 s for GPU SD and 1.89 s with Corsair drafting near 60k output tokens/s/kW. November’s model gives 60.78 and 136.52 tokens/s/user at depths 8 and 15. We recovered 126 March markers and 448 November interactivity values. On our 16 exact two-chip runs at the article prompt lengths, greedy had the highest rate after first release on both A100 and v6e. At 4,096/512 on A100, K=8 SD released its first verified batch at 330 ms and then delivered 57.4 tokens/s, versus 75.2 for greedy. Our target/drafter are Qwen3-8B/0.6B. On the four-v6e coding comparison below, K=8 improved time per token with both drafter placements. The March four-A100 P/D control matched all 13 repeated outputs. Its isolated request took 14.88 s. TPU board joules were unavailable for a mixed-system power match. [Paper curves and assumptions](gimlet.md#published-operating-points-and-measured-release-times) · [Measured first-token and first-verified releases](paper-release.png)
 - **Predictor and link.** The verifier-host CPU returned all B/C lookups before verification finished. With the whole drafter on v6e, the remote CPU and v6e each missed 291/895 B deadlines and 111/201 C deadlines. The real system hands off target KV once per request and exchanges proposals and corrections each round. Actual cross-VM proposal calls took about 34–35 ms per round. Combining resolve with the next call on A reduced whole-drafter SSD from 210.92 s / 78.11 ms to 169.36 s / 66.64 ms. Replaying separately measured compute with calibrated link costs predicted both joint latencies within 20% in 40/40 A, 37/40 B and 38/40 C mixed configurations. The 100 Gb/s RoCE scenario is simulated. [CPU/GPU/TPU predictor trials](ssd.md) · [Physical KV transfers](serving-handoffs.csv) · [Control-call measurements](coalesced-results.csv) · [Simulation against the real link](replay-validation.png)
-- **Verifier tuning is on hold.** The first exact block verifier improved TTFT in 3/48 matched comparisons and TPOT in 0/48. A later TPU kernel reduced six-row device time from 75.52 to 69.60 ms. Its three completed serving placements all matched frozen greedy, but it lost on both metrics in all six SD/SSD comparisons. The A100 follow-up stopped during draft prefill before its first completed SD output. Its retry, the other nine TPU placements and further tuning are deferred. The frozen engine remains the baseline. [Verifier measurements and code](native.md#grouping-token-rows-on-v6e) · [Depth sweep on A/B/C](depth-sweep.png)
+- **Verifier tuning.** The first exact block verifier improved TTFT in 3/48 matched comparisons and TPOT in 0/48. A later v6e kernel reduced six-row device time from 75.52 to 69.60 ms. On Jan B with split drafting across four v6e chips, the new kernel increased SD TPOT from 38.52 to 47.40 ms and SSD TPOT from 35.93 to 44.77 ms. All 50 outputs in that comparison matched frozen greedy. The A100 pilot recorded 33 exact row-streams outputs before a CUDA failure during the policy switch. Its grouped candidate requires an independent correctness gate. [Verifier measurements and code](native.md#grouping-token-rows-on-v6e) · [Depth sweep on A/B/C](depth-sweep.png)
 
-Both team2 VMs have the follow-up queue on hold. The GPU VM retains the job manifests, eligible receipts and failed-attempt logs under `/home/team2/gabe/physical-serving-runs/paper-followup`. The measured follow-up source is pinned at `3b38397`. A future run can reuse the existing receipts after an explicit resume.
+### Greedy speedups by placement
+
+Frozen greedy runs the target alone and releases its highest-scoring token at every step. The drafter slots stay reserved. Each comparison uses the same target-prefill assignments, verifier chip, ten prompts, arrival times, decode scheduler and first-token release rule. The two heatmaps use the same joint-90 threshold pair per run. Among threshold pairs covering at least nine offered requests on both metrics, we choose the pair with the smallest worst multiple of Jan’s two SLO limits. The CSV identifies these requests and records Jan’s fixed SLO counts. An asterisk marks a difference from standalone verifier greedy. A dash marks a missing timing control. [TTFT speedup](placement-speedup-ttft.png) · [TPOT speedup](placement-speedup-tpot.png) · [Ratios, thresholds and token matches](placement-greedy-speedups.csv) · [New frozen runs and hardware receipts](placement-greedy.zip)
+
+At the November 27 checkpoint, C has 24/24 measured greedy placements. All 480 speculative outputs matched their timed controls. Across its 48 mode/placement comparisons, the highest TTFT speedup was 0.982× and the highest TPOT speedup was 0.952×. Frozen greedy was faster on both metrics in every C comparison. A and B each have 12/24 timed placements at this checkpoint.
+
+### Four v6e chips on the November coding shape
+
+Each layout reserves four chips. Times below are for one isolated request. The token audit covers that request and a four-request burst of the same prompt. All 30 outputs across the six runs matched the independent frozen greedy tokens. The split layout puts draft prefill and draft decode on separate chips.
+
+| Drafter | Proposed tokens | First token (ms) | First verified batch (ms) | TPOT (ms) | TPOT speedup |
+|---|---:|---:|---:|---:|---:|
+| Whole-layout greedy | 0 | 155.86 | 155.86 | 16.71 | 1.00× |
+| Whole SD | 8 | 156.50 | 218.74 | 8.66 | 1.93× |
+| Whole SD | 15 | 156.40 | 246.37 | 10.45 | 1.60× |
+| Split-layout greedy | 0 | 155.61 | 155.61 | 16.71 | 1.00× |
+| Split SD | 8 | 156.48 | 220.25 | 8.67 | 1.93× |
+| Split SD | 15 | 156.36 | 247.98 | 10.44 | 1.60× |
+
+With the whole drafter, K=8 emitted 5.68 tokens per verification round and spent 3.05 ms of verifier compute per emitted token. K=15 emitted 7.30 per round, but drafting rose from 31.36 to 56.66 ms per round. The isolated end-to-end speedup fell from 1.90× to 1.58×. One code prompt establishes this operating point. [Full token streams, stage timings, and placement-matched controls](paper-comparison.zip)
+
+The team2 coordinator retains job manifests, eligible receipts and failed-attempt logs under `/home/team2/gabe/physical-serving-runs/paper-followup`. The paper-size runner is pinned at `3b38397`.
 
 <a id="measured-four-tpu-placements"></a>
 
