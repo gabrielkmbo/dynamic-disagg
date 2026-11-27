@@ -136,8 +136,13 @@ written first.
   sleep of the chosen round trip added to each drafter call (start, propose,
   evict). Points per workload: 0, one on each side of the predicted
   break-even by at least 25%, and the two separating points (A at 25 ms, C at
-  9 ms). Seam to agree with Andrew and Gabe: a wrapper around the drafter
-  role in our own runner script, no edit to his files.
+  10 ms). Seam to agree with Andrew and Gabe: a wrapper around the drafter
+  role in our own runner script, no edit to his files. His `loaded_lt.py`
+  already patches one function at run time and then runs `loaded_entry.py`;
+  our entry would do the same and also wrap the drafter worker's three calls
+  with a sleep. It needs his pinned engine tree (`3b38397`), his built
+  cuBLASLt library, his Python environment and a slot in his GPU allocation
+  guard (`CS349E_ALLOCATION`), so Gabe has to agree to the launch.
 - Cache side: the live simulator (`run_experiment.py --sim-inter`) on B and C
   at two bandwidths on each side of the crossing, at 50 us and 16.6 ms. Seam
   to agree: the live simulator needs the shared-link rule the calculator has
