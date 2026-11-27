@@ -1,0 +1,210 @@
+# Which split survives which link (workloads A, B, C)
+
+Status: designed, stage 1 (CPU) not yet run. Owner: Andrew. 2026-11-27. Base
+commit `7ffe3a6` plus the shared-link hook (CALCULATOR.md C8), uncommitted, as
+in experiments 06 and 07. Follows `06-link-threshold` and `07-link-goodput`.
+
+## 1. Purpose and claim
+
+- Purpose (who cares, what changes for them): specialised hardware is not in
+  every datacentre, so using it can mean splitting a serving pipeline across a
+  link that may span sites. Two kinds of traffic can cross that link: one KV
+  cache per request (prefill/decode split), or one small message exchange per
+  drafting round (drafter/verifier split). Someone choosing a split needs to
+  know which property of the link each one needs.
+- Claim (one sentence, could be false, has a quantity): each split is bounded
+  by one link property and is indifferent to the other. The prefill/decode
+  split beats colocation only above a bandwidth (A never, B 20 Gb/s, C
+  29 Gb/s) that one-way latency up to 100 ms moves by less than 10%. The
+  remote drafter beats same-chip greedy only below a round trip (A 44 ms, B
+  25 ms, C 7 ms) that bandwidth between 0.1 and 100 Gb/s moves by less than
+  1 ms.
+- Take-away if it holds: cache handoff needs bandwidth and token exchange
+  needs proximity, and Jan's workloads say which one you are buying:
+  prompt-heavy work (C) gains from the cache split and needs a fat link,
+  answer-heavy work (A) gains from drafting and needs a near one.
+- Take-away if it fails: the two link properties interact (latency eats into
+  the cache split, or message size matters for drafting), and a split cannot
+  be judged from one number about the link.
+- Shared conventions (workload, metric definitions, thresholds, units): Jan's
+  workloads: A 576 in / 1,472 out, B 1,728 / 320, C 1,984 / 64, seed 1234.
+  TTFT ends when prefill produces the first token (`system/metrics.py`), so
+  link cost appears in TPOT = (last - first) / (output - 1) and in
+  attainment, not in TTFT. Bandwidth in Gb/s; latency is one-way, round trip
+  is twice that. KV size 147,456 bytes per prompt token. Each split is judged
+  against its own baseline, because the two halves run on different engines:
+  - prefill/decode: goodput (rate at 90% attainment of Jan's limits, TPOT
+    26 ms) divided by Jan's measured colocated goodput, as in experiment 07.
+    Batched flash2 engine, each workload's best split (1P/3D, 2P/2D, 3P/1D).
+  - drafter: decode time per output token for one request that has the
+    decode lane to itself, same-chip greedy divided by drafting. Batch-one
+    engine with one decode lane, two target-prefill chips, one whole drafter,
+    one verifier, draft depth 5, Qwen3-8B target and 0.6B drafter. This is a
+    claim about the speed of one stream, not about throughput: the engine
+    serves one request at a time, so under Jan's arrival rates it passes at
+    most 4 of 10 requests whatever the link, and the ordinary batched engine
+    serves the same ten requests concurrently (TTFT 57 to 142 ms; TPOT 13.6,
+    14.3, 17.6 ms on A, B, C). The batched engine's TPOT is drawn as a second
+    baseline, so the drafter is also judged against ordinary serving.
+
+## 2. Model and prediction
+
+- Simple model: added time per output token =
+  (latency + KV bytes / bandwidth + queue wait) / (output - 1), paid once per
+  request, plus round trip / tokens per round, paid once per round.
+  - Cache term: experiments 06 and 07. The link is one shared
+    first-in-first-out pipe; the split stops paying when byte demand
+    (rate x KV bits) reaches about 90% of the bandwidth.
+  - Token term: drafting takes (draft + verify + round trip) per round and
+    emits e tokens; greedy takes e x t_g for the same tokens. They are equal
+    at round trip = e x t_g - (draft + verify). Measured on four A100s (Gabe,
+    medians over ten requests): t_g = 13.2 ms per token on all three; e = 5.38,
+    3.87, 2.49 tokens per round; round = 27.0, 26.6, 25.8 ms. Budget: 43.8,
+    24.7, 7.4 ms.
+- Leaves out, on purpose: everything on experiment 06's list (tails, cold
+  starts, host-side per-byte cost, window-limited throughput, handshakes);
+  SSD, whose forecast can hide part of a round trip behind verification;
+  a drafter on different hardware (enters as a longer draft time, tested as
+  an exploratory series); message loss and jitter; combining both splits.
+- Reference, and why it is trusted: real runs at the two ends of the link
+  range. On-node (674 Gb/s, 0.15 ms): Jan's measured goodput and Gabe's
+  four-A100 drafting runs. One SSH stream (0.36 Gb/s, 33.2 ms round trip):
+  Gabe's physical handoffs (within -3% to +4% of the line on 11 of 12 paths)
+  and his per-round overhead, 33.5 ms in serving against 32.4 to 33.2 ms
+  probed. Ten requests per workload on the drafter side, one seed on Jan's.
+- First guess (2026-11-27, before discussion): Andrew: bandwidth matters very
+  little for drafting, because the messages are small and frequent; the
+  remote drafter stops paying when the round trip exceeds the time taken to
+  draft (about 12 ms per round on all three workloads). Claude: agrees on
+  bandwidth; the budget is what drafting saves per round, not the draft
+  time: 44, 25 and 7 ms.
+- Agreed prediction (2026-11-27, before running): the numbers in the claim,
+  from the model. Written by Claude from the measured inputs; Andrew agreed
+  the design and metrics and has not yet reviewed these numbers.
+  The two guesses separate on A at a 25 ms round trip (Andrew: drafting
+  loses; model: wins) and on C at 9 ms (Andrew: wins; model: loses). Stage 1
+  cannot decide between them, because the replay adds one round trip per
+  round by construction; stage 2 can.
+- If the claim were false we would see: a cache line that leans (crossing
+  moves by several Gb/s between 50 us and 100 ms), a drafter line that leans
+  (break-even round trip changes by milliseconds between 0.1 and 100 Gb/s),
+  or, in stage 2, a measured break-even far from the budget because the real
+  engine hides or multiplies round trips.
+
+## 3. Design
+
+- Varies: stage 1, the link in the model. Drafter side: round trip 0 to
+  100 ms at 10 Gb/s, and bandwidth 0.1, 0.36, 1, 10, 100 Gb/s at each
+  workload's predicted break-even. Cache side: bandwidth near each crossing
+  at one-way latency 50 us (experiment 07's results, reused), 16.6 ms and
+  100 ms. Stage 2 repeats a few of these points on real A100s with the link
+  emulated.
+- Held fixed: workloads, splits, engines, draft depth 5, arrival seed 1234
+  (drafter) and seeds 1234 to 1238 (cache), A100 compute on both sides of the
+  link so that only the link varies.
+- Baselines (reference / model / bound): colocated (cache) and same-chip
+  greedy (drafter) at 1.0; the budget formula; the on-node link as the bound;
+  the SSH link as the real far point.
+- Confounds (removed, or accepted with direction): tokens per round differ by
+  workload (5.4, 3.9, 2.5) and depend on prompt content as well as answer
+  length; Jan's prompts are synthetic, and on a real coding prompt Gabe
+  measured 4.7. So the drafter lines for A, B and C are specific to these
+  prompts, direction unknown. The two halves use different engines and
+  different metrics; each line is a break-even against its own baseline and
+  the figure says so. The greedy baseline keeps the drafter's chip idle,
+  which favours drafting less than a baseline that used all four chips.
+- Noise floor (identical runs differ by): drafter: Gabe's order-reversed
+  repeats changed TPOT by a median 0.2%, at most 4.2%. Cache: range across
+  five arrival seeds, about 1 Gb/s at the crossing in experiment 06.
+- Runs: stage 1: about 100 replays of ten requests (seconds) and about 150
+  goodput searches (minutes), one low-priority CPU core. Stage 2: see below.
+- Command, seed, environment, output path: from the repository root,
+  `CUDA_VISIBLE_DEVICES= PYTHONPATH=. nice -n 19 python
+  experiments/08-link-map/drafter.py`, the same for `cache.py`, then
+  `~/andrew/plot-venv/bin/python experiments/08-link-map/plot.py`. Outputs: `results/drafter.csv`,
+  `results/cache.csv`, `figures/map.png`. Inputs, read only: Gabe's
+  `a100-verifier.zip` (`lt-serving/*/{sequential,selected}-raw.jsonl`),
+  experiment 07's `results/goodput.csv` and `sweep.py`, experiment 06's
+  `inputs/pd-profiles.json.gz`.
+
+### Stage 2, on real A100s (needs reserved hours and two agreed seams)
+
+"Mostly what exists": real compute, emulated link, predictions from stage 1
+written first.
+
+- Drafter side: Gabe's loaded four-A100 job (`lt-serving/run.sh`) with one
+  sleep of the chosen round trip added to each drafter call (start, propose,
+  evict). Points per workload: 0, one on each side of the predicted
+  break-even by at least 25%, and the two separating points (A at 25 ms, C at
+  9 ms). Seam to agree with Andrew and Gabe: a wrapper around the drafter
+  role in our own runner script, no edit to his files.
+- Cache side: the live simulator (`run_experiment.py --sim-inter`) on B and C
+  at two bandwidths on each side of the crossing, at 50 us and 16.6 ms. Seam
+  to agree: the live simulator needs the shared-link rule the calculator has
+  (C8); today its transfers are independent (DESIGN.md D3), which moves the
+  threshold from 30 to under 4 Gb/s in experiment 06.
+- Four chips are needed; GPU 0 was in use by another team on 2026-11-27.
+
+## 4. Target figure
+
+```
+        A  short prompt, long answer   B                 C  long prompt, short answer
+one-way
+latency
+100 ms |                          |        |          |             |
+       |                          |        | cache    |             | cache
+ 22 ms |======================    |        | split    |             | split
+ 12 ms |  drafter pays            |========|=======   |             | pays
+  4 ms |  (cache split never      | drafter| both     |=============|======
+       |   beats colocation)      |        |          |  drafter    | both
+       +------------------------  +--------|--------  +-------------|------> bandwidth
+       0.1                  100           20                        29   Gb/s (log)
+   x one SSH stream (0.36 Gb/s, 16.6 ms)     o on-node link (674 Gb/s, 0.15 ms)
+```
+
+- Caption (the take-away): cache handoff needs bandwidth, token exchange
+  needs proximity; from answer-heavy to prompt-heavy work the region where a
+  split pays turns from a low-latency band into a high-bandwidth band.
+- False-claim version would show: lines that lean instead of running along
+  the axes.
+
+## 5. Checks
+
+- Known-answer (null, hand-computable, injected):
+  1. Drafter replay with no link reproduces Gabe's measured TTFT and TPOT for
+     every request (the schedule is rebuilt from the scheduler's rules, not
+     copied), within 2%.
+  2. By hand: at a 33.2 ms round trip A's drafting costs
+     (27.0 + 33.2) / 5.38 = 11.2 ms per token against 13.2 for greedy, so A
+     still wins; B costs 15.5 and loses.
+  3. Injected: adding 10 ms per round raises each request's decode time by
+     10 ms x (rounds + 2).
+  4. Cache: at 50 us the new runs reproduce experiment 07's goodput exactly
+     (same seeds, same code).
+- Accounting (parts to log, and the sum they should give): per request,
+  decode time = measured decode time + calls x round trip + message bytes /
+  bandwidth; ten requests in, ten out.
+- Raw data kept: one row per request per link setting (drafter); one row per
+  goodput search (cache).
+- Regime, and how the run confirms it: drafter side is one stream at a time
+  (low load). The measured runs are a ten-request burst through one decode
+  lane, so the replay also reports the TPOT that nine of ten requests meet
+  under that queue; its break-even must agree with the unloaded one within
+  2 ms, since both arms wait in the same queue. Cache side is at goodput, the
+  edge of the limits, as in experiment 07.
+- Confirmatory metrics: the bandwidth where B and C cross 1.0 at each
+  latency; the round trip where A, B and C cross 1.0 at each bandwidth.
+  Exploratory: SSD; a drafter 1.9 times slower (the v6e/A100 draft-time ratio
+  Gabe measured on the coding prompt); TTFT; curve shapes.
+
+## Design changes after the pilot or after seeing data
+
+- 2026-11-27, before any run: the drafter metric agreed in discussion was
+  loaded TPOT against same-chip greedy. It is now unloaded decode time per
+  token, with the batched engine's TPOT as a second baseline, because the
+  loaded comparison sets drafting against a one-request-at-a-time baseline
+  that ordinary batched serving beats by a wide margin. The loaded figure is
+  kept as a check. Predictions are unchanged: the budget formula already
+  used unloaded per-token times.
+
+<!-- The result section is appended here by results-interpretation. -->
