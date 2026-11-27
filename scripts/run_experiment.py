@@ -135,7 +135,8 @@ def main() -> None:
     sim.add_argument('--sim-intra', type=float, nargs=2, metavar=('GBPS', 'MS'),
                      help='simulate every handoff; bandwidth and latency of the same-host link')
     sim.add_argument('--sim-inter', type=float, nargs=2, metavar=('GBPS', 'MS'),
-                     help='bandwidth and latency of the cross-host link (default: same as --sim-intra)')
+                     help='bandwidth and latency of the cross-host link, which transfers share '
+                          '(default: same as --sim-intra)')
     sim.add_argument('--sim-remote', type=str, default='',
                      help='ranks running on the other host, started there by sim.tpu')
     sim.add_argument('--sim-lag-ms', type=float, default=40.0,

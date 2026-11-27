@@ -10,9 +10,9 @@ results, provided the message physically arrives before it is due. A message
 that arrives after `deliver_t` is delivered at once and reported to the
 controller as SIM_LATE.
 
-Transport side. No KV bytes move. A transfer starts when both the send and
-the receive are posted and takes the link's transfer time; its handles
-complete when the clock passes that instant. The decode worker admits a
+Transport side. No KV bytes move. A transfer is ready when both the send and
+the receive are posted; between hosts it then waits its turn for the link.
+Its handles complete when the clock passes the instant it is delivered. The decode worker admits a
 synthetic cache of the right shape.
 
 Decode workers read a clock that runs `lag_s` behind, so that messages from
@@ -131,8 +131,8 @@ class SimClient:
         return [_Handle(completed)]
 
     def recv_kv_async(self, request_id: int, seq_len: int, src_rank: int, device):
-        start = max(self._send_t.pop(request_id), self.now())
-        done = start + self.cfg.kv_transfer_s(src_rank, self.rank, seq_len)
+        ready = max(self._send_t.pop(request_id), self.now())
+        done = self.cfg.kv_done_t(src_rank, self.rank, seq_len, ready)
         self.inner.send({"type": "KV_DONE", "to": src_rank, "rid": request_id,
                          "done_t": done, "deliver_t": done})
         return [_Handle(lambda: done <= self.now())], self.kv.synthetic(seq_len, device)

@@ -3,6 +3,7 @@
     python -m unittest sim.test_sim
 """
 
+import tempfile
 import unittest
 from queue import Queue
 from unittest.mock import patch
@@ -48,6 +49,45 @@ class LinkTest(unittest.TestCase):
         self.assertIs(cfg.link(0, 2), cfg.inter)
         # Ranks without a host entry share one host.
         self.assertEqual(SimConfig(Link(100), Link(1)).link(0, 3), Link(100))
+
+
+class SharedLinkTest(unittest.TestCase):
+    """Ranks 0 and 1 are on one host, 2 and 3 on another; 1 GB takes one second between them."""
+
+    TOKENS = 10**9 // KV_BYTES_PER_TOKEN
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        patcher = patch("sim.link.PIPE_DIR", directory.name)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.cfg = SimConfig(Link(80), Link(8, 0.25), hosts={2: "far", 3: "far"})
+        self.second = self.cfg.kv_transfer_s(0, 2, self.TOKENS) - 0.25
+
+    def done(self, src, dst, ready_t):
+        return self.cfg.kv_done_t(src, dst, self.TOKENS, ready_t)
+
+    def test_transfers_between_hosts_queue_first_come_first_served(self):
+        self.assertAlmostEqual(self.done(0, 2, 100.0), 100.0 + self.second + 0.25)
+        # Ready while the first still holds the pipe, and to another decode worker.
+        self.assertAlmostEqual(self.done(1, 3, 100.2), 100.0 + 2 * self.second + 0.25)
+        # Ready after the pipe has freed: no wait.
+        self.assertAlmostEqual(self.done(0, 2, 110.0), 110.0 + self.second + 0.25)
+
+    def test_latency_delays_delivery_without_holding_the_pipe(self):
+        first, second = self.done(0, 2, 100.0), self.done(0, 2, 100.0)
+        self.assertAlmostEqual(second - first, self.second)
+
+    def test_the_two_directions_are_separate_pipes(self):
+        self.done(0, 2, 100.0)
+        self.assertAlmostEqual(self.done(2, 0, 100.0), 100.0 + self.second + 0.25)
+
+    def test_transfers_within_a_host_do_not_queue(self):
+        alone = self.cfg.kv_transfer_s(0, 1, self.TOKENS)
+        self.assertAlmostEqual(self.done(0, 1, 100.0), 100.0 + alone)
+        self.assertAlmostEqual(self.done(0, 1, 100.0), 100.0 + alone)
+        self.assertAlmostEqual(self.done(2, 3, 100.0), 100.0 + alone)
 
 
 @patch("sim.client.time.time")
