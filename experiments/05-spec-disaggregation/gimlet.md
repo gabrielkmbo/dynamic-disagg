@@ -38,6 +38,14 @@ All eight outputs matched the full reference. A second pair used a 38.14 s reque
 
 At K=10 on four A100s, the grouped verifier appeared to finish in **7.53 s** but diverged at output index 883 in all 13 requests. The exact fallback reproduced all 13 streams and took **25.26 s** on the isolated request versus **14.89 s** for same-placement greedy. Increasing K from 5 to 10 raised emitted tokens per round from 4.74 to 6.91. The exact verifier’s work per emitted token also rose, from 15.50 to 19.19 ms. With the drafter on v6e, K=10 took **33.83 s**, with 19.33 ms of verification and 4.89 ms of proposal-call overhead per emitted token. All five mixed fallback outputs matched. [Complete tokens and timing breakdown](paper-comparison.zip)
 
+### Acceptance and verification across all four March depths
+
+![Measured acceptance, target verification time and end-to-end latency at the four March draft depths](march-depths.png)
+
+At K=40 Gimlet assumes about 20 accepted proposals per round. The measured Qwen drafter averaged **9.77 on A100** and **9.44 on v6e**. Going from K=5 to K=40 with the v6e drafter reduced the cross-VM proposal overhead from 7.11 to 3.23 ms per emitted token. Exact A100 verification grew from 15.58 to 46.68 ms per emitted token. End-to-end time grew from 30.60 to 72.65 s. The corresponding all-A100 times were 20.44 and 57.77 s. Same-placement greedy took 14.86–14.89 s.
+
+The exact fallback matched all 72 full outputs across the two placements and four depths. The grouped verifier missed all 72. Both placements first diverged at zero-based token index 883 for K=5 and K=10, and at index 421 for K=20 and K=40. Each configuration repeats the same 8K coding prompt. [Per-round output and cost records](paper-comparison.zip)
+
 ## November: split draft prefill
 
 The fixed-batch analytical workload uses 4096 prompt tokens, 512 generated tokens, zero cached prefix, fractional capacity, zero KV-transfer cost and isolated phases. Target prefill/verify run on GPU. The three placements are GPU drafting, accelerator drafting, and GPU draft prefill with accelerator draft decode. Phase time and forward-energy constants follow the article's hardware table. [November article](https://gimletlabs.ai/blog/draft-model-disaggregation)
