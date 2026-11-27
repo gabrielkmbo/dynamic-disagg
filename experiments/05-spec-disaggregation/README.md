@@ -105,6 +105,16 @@ On workload B, a one-token draft gave the lowest balanced joint latency on both 
 
 On the four-A100 whole-drafter placement, the longer horizons K=10, 20 and 40 yielded 32.32 / 57.62, 36.71 / 72.91, 45.40 / 102.98 respectively. The best homogeneous and mixed depths each met Jan’s fixed SLO on one of ten requests. The mixed K=1 and K=2 runs met it on zero. [Matched timings, token counts and throughput](matched-baselines.csv)
 
+Across A/B/C, each selected SD parent was tested at K = 1, 2, 4, 5, 8 and 15. All 540 executions matched frozen greedy. Each entry gives the best balanced K and the TTFT (s) / TPOT (ms) pair that covered at least nine of ten requests.
+
+| Workload | Four A100s, whole draft | Four A100s, split draft | Selected mixed parent |
+|---|---|---|---|
+| A | K=1 · 136.64 / 47.05 | K=1 · 159.67 / 31.37 | GTGG split · K=2 · 169.51 / 33.54 |
+| B | K=1 · 29.51 / 47.15 | K=1 · 34.45 / 31.24 | GGTG whole · K=8 · 45.38 / 85.81 |
+| C | K=1 · 5.64 / 46.81 | K=1 · 6.53 / 29.89 | GGTG whole · K=8 · 10.12 / 108.76 |
+
+The four-A100 A whole-drafter run slowed at each longer horizon (K=10 · 146.66 s / 52.35 ms, K=20 · 162.80 s / 60.53 ms, K=40 · 196.43 s / 77.76 ms). Each arm matched all ten reference outputs and met both fixed SLOs on one request. [Per-run scores](matched-baselines.csv)
+
 Repeat `--modes ssd` at the same depth and offer with `--light-device gpu --light-chip I` and `--light-device tpu --light-chip J`. The CPU, CUDA and JAX/XLA implementations predict the same accepted prefix and correction or bonus from committed history and the current proposal. Lookup runs concurrently with verification. Only predictions ready before verification can launch the following draft round. Records count ready, late and busy lookups, executed forecasts and correct forecasts. Choosing an assigned prefill slot shares the four-chip inventory. An unassigned accelerator is recorded as a fifth chip. A mixed placement uses the existing role stream for remote prediction. An auxiliary remote predictor for a homogeneous placement accepts a persistent command ending in `light_predictor.py` via `--light-peer`.
 
 On A, placing the SSD lookup on the coordinator CPU, peer CPU, shared A100 or shared v6e on GTGG produced balanced nine-request pairs spanning 155.49–155.63 s TTFT and 33.88–33.97 ms TPOT. Each device reproduced every frozen token. [Predictor results](ssd.md) · [Matched timings](matched-baselines.csv)

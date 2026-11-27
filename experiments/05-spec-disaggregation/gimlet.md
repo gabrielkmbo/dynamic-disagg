@@ -77,6 +77,14 @@ For opposing target and draft KV flows, `framed-ssh-serialized` makes both direc
 
 We compared each prediction with a ten-request run that reproduced greedy output on the same target-prefill and verifier hardware. Across all 40 mixed configurations per workload, median absolute errors in joint-90 TTFT and TPOT were **1.75% and 1.87%** on A, **5.26% and 4.90%** on B and **9.96% and 8.95%** on C. Both metrics were within 20% of observation for 40/40 A, 37/40 B and 38/40 C configurations. The largest discrepancy was a 24.8% underestimate of B TPOT. These figures cover the measured cloud link and scheduler on these traces. RDMA numbers use assumed bandwidth and latency. Run `python3 matched_replay.py --validation-plot replay-validation.png` to reproduce the comparison. [Per-placement predictions and observations](matched-replay.csv.gz)
 
+### Draft depth on Jan’s A/B/C traces
+
+![Measured joint-90 TTFT and TPOT across nine draft depths, with greedy and SSD controls](depth-sweep.png)
+
+We varied ordinary SD from one to 40 proposed tokens per round on four A100s with the drafter kept together. Each depth used the same ten offered requests per workload, the same first-token release rule and the frozen sequential verifier. Frozen greedy had lower TTFT and TPOT at every measured depth on all three traces. The diamond shows next-round SSD at the original depth of four. It improved both metrics over SD at that depth on A and B. On C it lowered TTFT from 5.92 to 5.63 s while TPOT rose from 52.07 to 52.47 ms. [Joint latency and fixed-SLO counts](matched-baselines.csv)
+
+On the long-output A trace, increasing depth from 1 to 40 cut verifier calls from 7,672 to 1,273 across ten requests. Each call released 1.92 tokens on average at depth 1 and 11.56 at depth 40. Meanwhile the drafter proposed 50,741 tokens at depth 40 and the target accepted 13,437 (26.5%). The joint pair rose from **136.64 s / 47.05 ms** to **196.43 s / 77.76 ms**. This verifier still runs a target step for each emitted token. Fewer draft/verify exchanges did not offset the extra drafting on these local chips. Regenerate the figure with `python3 plot_baselines.py --depth-plot depth-sweep.png`. [Full token and proposal records](ablations.jsonl.gz)
+
 ### Repeating the placement study
 
 1. Hold Jan's preset, first ten arrivals, model revisions and kernel versions fixed. Measure four colocated target replicas and ordinary 1P/3D, 2P/2D and 3P/1D as serving baselines. The matched batch-one AR control uses the same target-prefill and verifier placement as its speculative comparison.

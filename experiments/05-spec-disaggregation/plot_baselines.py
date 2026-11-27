@@ -489,18 +489,81 @@ def figure(rows, out, native_colocated=()):
     plt.close(fig)
 
 
+def plot_depths(rows, output):
+    """Hold the whole-drafter A100 placement fixed while changing proposal depth."""
+    trials = defaultdict(dict)
+    for row in rows:
+        if (row["slots"], row["architecture"]) != ("GGGG", "direct"):
+            continue
+        depth, mode, origin = int(row["depth"]), row["mode"], row["origin"]
+        if (origin == "matrix") != (depth == 4) or (mode == "ssd" and depth != 4):
+            continue
+        if int(row["native_matches"]) != 10 or int(row["offered"]) != 10:
+            raise ValueError(f"Depth comparison requires ten frozen matches: {row['source']}")
+        group = trials[row["workload"], mode]
+        if depth in group:
+            raise ValueError(f"Duplicate depth {depth} for {row['workload']} {mode}")
+        group[depth] = row
+
+    params = presets()
+    fig, panels = plt.subplots(2, 3, figsize=(12, 6.5), sharex=True)
+    fig.subplots_adjust(left=.075, right=.975, bottom=.18, top=.74, wspace=.27, hspace=.20)
+    fig.text(.075, .94, "How draft depth changes latency on four A100s",
+             fontsize=20, weight="bold", color="#193544")
+    fig.text(.075, .885, "Measured on the same whole-drafter placement and the first ten arrivals of each Jan workload.",
+             fontsize=10.5, color="#4b616c")
+    for col, (w, cfg) in enumerate(params.items()):
+        sd = trials[w, "sd"]
+        greedy, ssd = trials[w, "ar"][0], trials[w, "ssd"][4]
+        depths = sorted(sd)
+        if depths != [1, 2, 4, 5, 8, 10, 15, 20, 40]:
+            raise ValueError(f"Incomplete nine-depth sweep for {w}: {depths}")
+        panels[0, col].set_title(f"{w}    {cfg['isl']:,} in / {cfg['osl']:,} out",
+                                 loc="left", fontsize=11, weight="bold", pad=9)
+        for axis, key, divisor in zip(panels[:, col],
+                                      ("native_joint90_ttft_ms", "native_joint90_tpot_ms"),
+                                      (1000, 1), strict=True):
+            axis.plot(depths, [float(sd[k][key]) / divisor for k in depths],
+                      "o-", color="#147873", lw=2.2, ms=4.7, label="Ordinary SD")
+            axis.axhline(float(greedy[key]) / divisor, color="#475864", lw=1.5,
+                         ls="--", label="Frozen greedy")
+            axis.plot(4, float(ssd[key]) / divisor, marker="D", ms=7,
+                      ls="none", markerfacecolor="none", markeredgewidth=1.8, color="#a14b24", label="Next-round SSD at K=4")
+            axis.set_xscale("log", base=2)
+            axis.set_xlim(.84, 48)
+            axis.set_ylim(bottom=0)
+            axis.grid(axis="y", color="#d9e2e4", lw=.7)
+            axis.spines[["top", "right"]].set_visible(False)
+            axis.tick_params(length=3, colors="#39505c", labelsize=9)
+        panels[1, col].set_xticks(depths, [str(k) for k in depths])
+    panels[0, 0].set_ylabel("TTFT (seconds)")
+    panels[1, 0].set_ylabel("TPOT (ms/token)")
+    fig.legend(*panels[0, 0].get_legend_handles_labels(), loc="upper left",
+               bbox_to_anchor=(.066, .862), frameon=False, ncol=3)
+    fig.text(.52, .09, "Draft depth K (tokens)", ha="center", fontsize=10)
+    fig.text(.075, .03, "Each point matched all ten frozen outputs. Each TTFT/TPOT pair covers the same nine or more requests within its run. Vertical scales vary by panel.",
+             fontsize=9, color="#4b616c")
+    fig.savefig(output, dpi=170, facecolor="white")
+    plt.close(fig)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--requests", type=Path, default=HERE / "native-pd-requests.jsonl.gz")
     p.add_argument("--oracle", type=Path, default=HERE / "exact-native.jsonl.gz")
     p.add_argument("--matched", type=Path, default=HERE / "matched-baselines.csv")
     p.add_argument("--out", type=Path, default=HERE)
+    p.add_argument("--depth-plot", type=Path,
+                   help="Plot the measured A/B/C draft-depth sweep from the matched table.")
     p.add_argument(
         "--export-traces",
         type=Path,
         help="Also write the three ten-request JSONL inputs for native replay.",
     )
     a = p.parse_args()
+    if a.depth_plot:
+        plot_depths(read(a.matched), a.depth_plot)
+        return
     native = list(score_native(a.requests, a.oracle, a.export_traces))
     if sum(r["engine"] == "native" for r in native) != 27:
         raise ValueError("Expected 27 frozen native P/D configurations")
