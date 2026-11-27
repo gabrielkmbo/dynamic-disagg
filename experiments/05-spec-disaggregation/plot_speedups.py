@@ -68,6 +68,25 @@ def greedy_controls(extra):
     return groups, sources
 
 
+def paired_repeats(path):
+    results = {}
+    if path.is_file() and path.suffix == ".zip":
+        with zipfile.ZipFile(path) as archive:
+            for run in json.loads(archive.read("manifest.json")).get(
+                "paired_repeats", []
+            ):
+                score = json.loads(
+                    archive.read("repeats/" + run["source_file"] + "/score.json")
+                )
+                ar, mode, repeated, ar_last = score["order"]
+                assert ar == ar_last == "ar" and mode == repeated
+                assert len(score["pairs"]) == 2 and score["pairs"] == run["pairs"]
+                key = score["workload"], score["layout"], score["slots"], mode
+                assert key not in results
+                results[key] = [p for p in score["pairs"] if p["eligible"]]
+    return results
+
+
 def bounds(rows, p):
     score, frontier = summarize(rows, p["ttft"], p["tpot"])
     first = min(frontier)
@@ -117,6 +136,7 @@ def ordered(rows):
 
 def compare(extra):
     controls, sources = greedy_controls(extra)
+    repeats = paired_repeats(extra)
     matrix = defaultdict(list)
     for _, row in records([HERE / "measured-requests.jsonl.gz"]):
         matrix[(*signature(row), row["mode"])].append(row)
@@ -197,6 +217,16 @@ def compare(extra):
                                 if status == "measured"
                                 else ""
                             )
+                        paired = [r[metric + "_speedup"] for r in repeats.get(sk, [])]
+                        result["repeat_" + metric + "_speedups"] = " ".join(
+                            f"{v:.6f}" for v in paired
+                        )
+                        result[metric + "_win_lost_in_both_repeats"] = (
+                            status == "measured"
+                            and result["balanced_" + metric + "_speedup"] > 1
+                            and len(paired) == 2
+                            and max(paired) <= 1
+                        )
                     yield result
 
 
@@ -280,6 +310,8 @@ def plot(rows, metric, path):
                     )
                     if value != "" and int(r["native_greedy_matches"]) < N:
                         label += "*"
+                    if r[metric + "_win_lost_in_both_repeats"]:
+                        label += "‡"
                     ax.add_patch(
                         Rectangle((x, i), 1, 1, facecolor=face, edgecolor="white")
                     )
@@ -333,12 +365,18 @@ def plot(rows, metric, path):
     cb.set_ticks(ticks, labels=[f"{v:g}×" for v in ticks])
     cax.axvline(1, color="#263e4a", lw=2)
     cb.outline.set_visible(False)
-    fig.text(
-        0.54,
-        0.128,
-        "— Missing baseline   † Placement token mismatch   * Differs from standalone greedy",
-        fontsize=9,
-    )
+    notes = []
+    if any(r["status"] == "no measured baseline" for r in rows):
+        notes.append("— Missing baseline")
+    if any(r["status"] == "token mismatch" for r in rows):
+        notes.append("† Placement token mismatch")
+    if any(
+        r["status"] == "measured" and int(r["native_greedy_matches"]) < N for r in rows
+    ):
+        notes.append("* Differs from standalone greedy")
+    if any(r[metric + "_win_lost_in_both_repeats"] for r in rows):
+        notes.append("‡ Win lost in both paired repeats")
+    fig.text(0.54, 0.128, "   ".join(notes), fontsize=9)
     fig.text(
         0.114,
         0.034,
