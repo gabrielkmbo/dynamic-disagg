@@ -15,6 +15,18 @@ We ran the predictor on each CPU and accelerator of the same four-chip, whole-dr
 
 The verifier host CPU returned every lookup before the verifier finished. Across the VM link, the CPU and v6e both missed 291/895 lookup deadlines on B and 111/201 on C. A lookup can abstain even when it arrives in time. On C, all four arms still made the same 27 correct forecasts. An independent C experiment reversed the local/remote CPU run order for two layouts and found no repeatable remote-CPU latency advantage. [Per-request predictions and clocks](ablations.jsonl.gz) · [Matched scores](matched-baselines.csv) · [Counterbalanced trials](link-crossover.csv)
 
+### Long-output workload A
+
+The repeat used Jan’s first ten arrivals at 5 requests/s, with 576 input and 1,472 output tokens per request. Each entry is a joint-90 pair in **seconds TTFT / milliseconds TPOT**. All 140 outputs across 14 groups matched frozen greedy token for token. Each group met Jan’s original 170.89 ms / 26 ms limits on 1/10 requests.
+
+| Four-chip placement | Frozen greedy | SD | SSD with the default CPU lookup |
+|---|---:|---:|---:|
+| Four A100s, whole drafter | 114.53 / 39.52 | 139.16 / 48.48 | 125.59 / 45.09 |
+| Four A100s, split drafter | 133.62 / 26.26 | 161.93 / 32.88 | 145.42 / 31.92 |
+| Draft prefill on v6e, three A100s | No matched timing | 172.65 / 34.89 | 155.39 / 33.87 |
+
+Next-round speculation improved both metrics over ordinary SD in all three placements. Frozen greedy was faster on both all-A100 controls. Moving the lookup onto an accelerator yielded no further improvement over default SSD. In the mixed placement, the verifier-host CPU and A100 both returned all 3,466 lookups on time, and 2,214 of 2,465 launched forecasts matched. Moving lookup to the remote CPU or v6e produced the same 464 late lookups and 286 skipped while busy, with 2,167 correct forecasts out of 2,362. [Per-request results](ablations.jsonl.gz) · [Joint scores and lookup counts](matched-baselines.csv)
+
 ## What is measured
 
 The inputs contain isolated measurements of single-device Qwen3-0.6B drafting, Qwen3-8B verification and trigram lookup, and ordered decisions extracted from real speculative requests on Jan's A/B/C shapes. For each round, the packer reconstructs the prompt, reads only the prefix committed before verification, and finds the most recent earlier copy of the last trigram. It extends the continuation by up to eight tokens per lookup. If this matches the whole proposal it also predicts the bonus token. Missing continuations abstain. Repeated queries are charged separately. For the realized verifier outcome it reads the native accepted count and committed correction/bonus, then checks the accepted prefix against the recorded proposal. A final truncated output can end before a bonus exists.
