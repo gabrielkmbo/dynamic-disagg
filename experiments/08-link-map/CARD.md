@@ -246,6 +246,14 @@ latency
   that ordinary batched serving beats by a wide margin. The loaded figure is
   kept as a check. Predictions are unchanged: the budget formula already
   used unloaded per-token times.
+- 2026-11-28, after both stages: the map's latency axis is now the round
+  trip, not the one-way latency this card's sketch and claim use. The
+  probes measured round trips and the drafter runs injected them, and the
+  latency figure and the tables already used them, so the same limit read
+  as two numbers (22 ms one way on the map, 44 ms round trip elsewhere).
+  The link model's latency parameter stays one way. The map also gained
+  the SSD line from experiment 09 and the real-link outcome from
+  experiment 11.
 - 2026-11-27, stage 1: SSD was not replayed. Its forecast overlaps
   verification, which a replay that adds one round trip per call in series
   cannot represent. Left for stage 2.
