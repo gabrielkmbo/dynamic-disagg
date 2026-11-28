@@ -105,7 +105,7 @@ def bandwidth():
     axes[0].set_ylabel("Sustainable request rate,\nsplit ÷ colocated")
     axes[0].text(0.42, 2.35, "our SSH link", color=MUTED, fontsize=9, va="center")
     axes[0].text(0.45, 1.06, "colocated", color=TEXT, fontsize=9.5, va="bottom")
-    axes[1].text(0.5, 0.78, "dashed: the same with\n100 ms between sites", color=MUTED, fontsize=8.5, va="top",
+    axes[1].text(0.5, 0.78, "dashed: the same with a\n200 ms round trip between sites", color=MUTED, fontsize=8.5, va="top",
                  ha="left", linespacing=1.2)
     fig.suptitle("Splitting prefill from decode is a bandwidth problem: it pays above 20 to 29 Gb/s, at any distance",
                  x=0.065, y=1.14, ha="left", fontsize=13.5, fontweight="bold")

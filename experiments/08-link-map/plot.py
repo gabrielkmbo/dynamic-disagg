@@ -19,12 +19,12 @@ CACHE, DRAFTER = "#257de0", "#f47230"            # categorical slots 1 and 2, as
 TEXT, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 NAMES = {"A": "short prompt, long answer", "B": "long prompt, medium answer",
          "C": "long prompt, short answer"}
-SSH = (0.36, 16.6)                               # one SSH stream: measured KV rate, half the measured round trip
-ON_NODE = (674.0, 0.145)                         # the link the real four-A100 runs used
-X_RANGE, Y_RANGE = (0.1, 1000.0), (0.03, 100.0)
+SSH = (0.36, 33.2)                               # one SSH stream: measured KV rate and measured round trip
+ON_NODE = (674.0, 0.29)                          # the link the real four-A100 runs used (0.145 ms each way)
+X_RANGE, Y_RANGE = (0.1, 1000.0), (0.06, 200.0)        # latency axis: round trip, ms
 SPREAD_X = 150.0                                 # where the request-spread bar is drawn
 SSD_COLOUR = "#00b894"                           # SSD, as in experiment 09
-SSH_LABEL = {"A": (0.13, 7.0, "top"), "B": (0.13, 22.0, "bottom"), "C": (0.13, 22.0, "bottom")}   # x, y, anchor
+SSH_LABEL = {"A": (0.13, 14.0, "top"), "B": (0.13, 44.0, "bottom"), "C": (0.13, 44.0, "bottom")}   # x, y, anchor
 
 plt.rcParams.update({
     "font.family": "DejaVu Sans", "font.size": 10, "text.color": TEXT,
@@ -45,7 +45,8 @@ def rows(name):
 
 
 def cache_lines():
-    """{workload: [(crossing bandwidth, one-way latency ms)]} and each split's gain on a fast link."""
+    """{workload: [(crossing bandwidth, round trip ms)]} and each split's gain on a fast link.
+    The link model's latency is one way; everything drawn here is the round trip, twice that."""
     ratios = defaultdict(lambda: defaultdict(list))
     for r in rows("cache.csv"):
         ratios[r["workload"], float(r["latency_ms"])][float(r["bandwidth_gbps"])].append(float(r["ratio"]))
@@ -59,18 +60,18 @@ def cache_lines():
         points = sorted((b, statistics.mean(v)) for b, v in by_bandwidth.items())
         for (b0, r0), (b1, r1) in zip(points, points[1:]):
             if r0 < 1.0 <= r1:
-                lines[workload].append((b0 + (1.0 - r0) * (b1 - b0) / (r1 - r0), latency))
+                lines[workload].append((b0 + (1.0 - r0) * (b1 - b0) / (r1 - r0), 2 * latency))
     return lines, best
 
 
 def drafter_lines():
-    """One-way break-even latency per workload: median, the middle half of requests, and against batching."""
-    even = {(r["workload"], r["baseline"]): float(r["break_even_round_trip_ms"]) / 2
+    """Break-even round trip per workload: median, the middle half of requests, and against batching."""
+    even = {(r["workload"], r["baseline"]): float(r["break_even_round_trip_ms"])
             for r in rows("drafter_breakeven.csv")
             if float(r["drafter_speed"]) == 1.0 and float(r["bandwidth_gbps"]) == 10 and r["break_even_round_trip_ms"]}
     spread, gain = {}, {}
     for workload in "ABC":
-        each = sorted(float(r["break_even_round_trip_ms"]) / 2 for r in rows("drafter_requests.csv")
+        each = sorted(float(r["break_even_round_trip_ms"]) for r in rows("drafter_requests.csv")
                       if r["workload"] == workload)
         spread[workload] = statistics.quantiles(each, n=4)[0], statistics.quantiles(each, n=4)[2]
         first = next(r for r in rows("drafter.csv") if r["workload"] == workload and float(r["round_trip_ms"]) == 0
@@ -80,20 +81,20 @@ def drafter_lines():
 
 
 def gpu_points(workload):
-    """Real-A100 runs with the link emulated: (bandwidth, one-way latency, did the split win)."""
+    """Real-A100 runs with the link emulated: (bandwidth, round trip, did the split win)."""
     points = []
     for r in rows("gpu_drafter.csv"):                    # on-node bandwidth, added round trip
         if r["workload"] == workload and r["round_trip_ms"] not in ("break-even", "0", "0.0"):
-            points.append((ON_NODE[0], float(r["round_trip_ms"]) / 2,
+            points.append((ON_NODE[0], float(r["round_trip_ms"]),
                            float(r["measured_ms_per_token"]) < float(r["greedy_ms_per_token"])))
     for r in rows("gpu_cache.csv"):                      # sustains the colocated rate or not
         if r["workload"] == workload and r["bandwidth_gbps"]:
-            points.append((float(r["bandwidth_gbps"]), float(r["latency_ms"]), float(r["attainment_pct"]) >= 90))
+            points.append((float(r["bandwidth_gbps"]), 2 * float(r["latency_ms"]), float(r["attainment_pct"]) >= 90))
     return points
 
 
 def later_results():
-    """From the experiments that followed: SSD's one-way break-even against greedy (09, the
+    """From the experiments that followed: SSD's break-even round trip against greedy (09, the
     model's curve) and what a real v6e drafter did across the SSH link (11). Empty if absent."""
     ssd, real = {}, {}
     path = HERE.parent / "09-ssd-link/results/predicted.csv"
@@ -106,7 +107,7 @@ def later_results():
         for workload, points in curve.items():
             for (x0, y0), (x1, y1) in zip(points, points[1:]):
                 if y0 < 0 <= y1:
-                    ssd[workload] = (x0 + (0 - y0) * (x1 - x0) / (y1 - y0)) / 2
+                    ssd[workload] = x0 + (0 - y0) * (x1 - x0) / (y1 - y0)
     path = HERE.parent / "11-v6e-drafter/results/measured.csv"
     if path.exists():
         with open(path) as f:
@@ -141,7 +142,7 @@ def link_map():
             ax.plot(X_RANGE, [other] * 2, color=SSD_COLOUR, lw=1.8, solid_capstyle="butt", zorder=3)
             ax.text(0.55, line * 1.12, f"SD: {ms(line)}", color=TEXT, fontsize=10, fontweight="bold", va="bottom")
             ax.text(0.55, other / 1.12, f"SSD: {ms(other)}", color=TEXT, fontsize=10, fontweight="bold", va="top")
-        ax.text(0.13, 0.4, f"remote drafter pays\n(up to {drafter_gain[workload]:.1f}×)", color=TEXT,
+        ax.text(0.13, 0.8, f"remote drafter pays\n(up to {drafter_gain[workload]:.1f}×)", color=TEXT,
                 fontsize=9, va="center", linespacing=1.2)
         if cache[workload]:
             points = sorted(cache[workload], key=lambda p: p[1])
@@ -149,15 +150,15 @@ def link_map():
             ys = [Y_RANGE[0]] + [max(latency, Y_RANGE[0]) for _, latency in points]
             ax.fill_betweenx(ys, xs, [X_RANGE[1]] * len(xs), color=CACHE, alpha=0.16, lw=0)
             ax.plot(xs, ys, color=CACHE, lw=2.4, solid_capstyle="butt")
-            ax.text(X_RANGE[1] * 0.8, 62, f"{xs[0]:.0f} Gb/s", color=TEXT, fontsize=11, fontweight="bold",
+            ax.text(X_RANGE[1] * 0.8, 124, f"{xs[0]:.0f} Gb/s", color=TEXT, fontsize=11, fontweight="bold",
                     va="center", ha="right")
-            ax.text(X_RANGE[1] * 0.8, 36, f"cache split pays\n(up to {cache_gain[workload]:.1f}×)", color=TEXT,
+            ax.text(X_RANGE[1] * 0.8, 72, f"cache split pays\n(up to {cache_gain[workload]:.1f}×)", color=TEXT,
                     fontsize=8.5, va="center", ha="right", linespacing=1.2)
             print(f"{workload}: cache split crosses at " + ", ".join(f"{b:.1f} Gb/s at {l:g} ms" for b, l in points))
         else:
-            ax.text(X_RANGE[1] * 0.8, 62, f"cache split never beats\ncolocation ({cache_gain[workload]:.2f}×)",
+            ax.text(X_RANGE[1] * 0.8, 124, f"cache split never beats\ncolocation ({cache_gain[workload]:.2f}×)",
                     color=MUTED, fontsize=9, va="center", ha="right", linespacing=1.2)
-        print(f"{workload}: drafter breaks even at {line:.1f} ms one way (middle half of requests "
+        print(f"{workload}: drafter breaks even at {line:.1f} ms round trip (middle half of requests "
               f"{spread[workload][0]:.1f} to {spread[workload][1]:.1f}; against batching "
               f"{even[workload, 'batched engine']:.1f})")
         for bandwidth, latency, won in gpu_points(workload):
@@ -185,13 +186,13 @@ def link_map():
         ax.yaxis.set_minor_formatter(FuncFormatter(lambda v, _: ""))
         ax.tick_params(which="minor", length=0)
         ax.set_xlabel("Link bandwidth (Gb/s)")
-    axes[0].set_ylabel("One-way latency (ms)")
+    axes[0].set_ylabel("Round trip (ms)")
     if not real_link:
         axes[2].text(SSH[0] * 1.4, SSH[1] * 1.3, "our SSH link\n(real)", color=TEXT, fontsize=8.5, va="center",
                      linespacing=1.15)
     axes[0].text(ON_NODE[0] / 1.4, ON_NODE[1] * 0.62, "on-node link\n(real)", color=TEXT, fontsize=8.5,
                  va="center", ha="right", linespacing=1.15)
-    axes[0].text(SPREAD_X / 1.3, 3.6, "middle half\nof requests", color=MUTED, fontsize=8.5,
+    axes[0].text(SPREAD_X / 1.3, 7.2, "middle half\nof requests", color=MUTED, fontsize=8.5,
                  va="top", ha="right", linespacing=1.15)
     fig.suptitle("Cache handoff needs bandwidth; token exchange needs proximity", x=0.065, y=1.15, ha="left",
                  fontsize=14, fontweight="bold")
