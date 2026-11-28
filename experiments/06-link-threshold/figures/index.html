@@ -1,0 +1,73 @@
+<title>Link Threshold Sweep</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+  /* Layout: one reading column; each figure sits on a white plate so the plots keep their own ground in both themes. */
+  :root {
+    --bg: #f6f7f9; --fg: #17191d; --muted: #5b6370; --rule: #dde1e7; --plate: #ffffff; --accent: #257de0;
+    --display: "Space Grotesk", "Inter", system-ui, sans-serif;
+    --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --bg: #14171b; --fg: #eceef1; --muted: #9aa3af; --rule: #2a2f37; --plate: #ffffff; --accent: #5aa2f0; color-scheme: dark }
+  }
+  :root[data-theme="dark"] { --bg: #14171b; --fg: #eceef1; --muted: #9aa3af; --rule: #2a2f37; --plate: #ffffff; --accent: #5aa2f0; color-scheme: dark }
+
+  body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 16px; line-height: 1.55; }
+  main {
+    max-width: 880px; margin: 0 auto; padding-block: 40px 56px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+    display: flex; flex-direction: column; gap: 36px;
+  }
+  header { display: flex; flex-direction: column; gap: 8px; }
+  .context { color: var(--muted); font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 500; }
+  h1 { font-family: var(--display); font-weight: 600; font-size: clamp(26px, 4.4vw, 36px); line-height: 1.15; margin: 0; text-wrap: balance; }
+  .lede { color: var(--muted); margin: 0; max-width: 65ch; }
+  figure { margin: 0; display: flex; flex-direction: column; gap: 12px; }
+  .plate { background: var(--plate); border: 1px solid var(--rule); border-radius: 6px; padding: 14px; }
+  .plate img { display: block; width: 100%; height: auto; }
+  figcaption { color: var(--muted); font-size: 14.5px; max-width: 70ch; }
+  figcaption b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+  footer { border-top: 1px solid var(--rule); padding-top: 18px; color: var(--muted); font-size: 13.5px; display: flex; flex-direction: column; gap: 6px; max-width: 70ch; }
+</style>
+
+<main>
+  <header>
+    <div class="context">Three workloads · four A100s · measured compute, modelled link</div>
+    <h1>How much link does a prefill/decode split need?</h1>
+    <p class="lede">Measured A100 compute replayed through a modelled link. Only the link changes between runs.</p>
+  </header>
+
+  <figure>
+    <div class="plate"><img src="goodput.png" alt="Sustainable request rate of the best prefill/decode split divided by colocated, against link bandwidth from 1 to 100 Gb/s on a log axis, for three workloads. Workload A, short prompt and long answer, levels off at 0.86 from about 4 Gb/s and never reaches colocated. Workload B, long prompt and medium answer, crosses colocated at 20 Gb/s and levels off at 1.33. Workload C, long prompt and short answer, crosses at 29 Gb/s and levels off at 1.87. Open circles mark the levels measured on real GPUs: 0.84, 1.29 and 1.72. Two real links are marked: one SSH stream at 0.36 Gb/s, measured, and 32 SSH tunnels at 7.35 Gb/s, benchmarked only."></div>
+  </figure>
+
+  <div class="context">The link formula against real transfers</div>
+
+  <figure>
+    <div class="plate"><img src="handoff.png" alt="Transfer time against KV cache size for real cross-host transfers in both directions. Two straight lines, one per direction, are the model: size divided by bandwidth. Eight hollow points between 198 and 293 megabytes were used to fit the lines. Four filled points at 66 and 85 megabytes were predicted first and then measured; three lie on the lines and one sits about 9 percent above."></div>
+  </figure>
+
+  <div class="context">Workload C at one fixed rate</div>
+
+  <figure>
+    <div class="plate"><img src="crossing.png" alt="Share of requests served in time against link bandwidth from 1 to 100 Gb/s on a log axis. The split prefill/decode curve stays near zero until about 25 Gb/s, then rises steeply past the colocated line at 29 Gb/s and levels off above it."></div>
+  </figure>
+
+  <div class="context">Detail</div>
+
+  <figure>
+    <div class="plate"><img src="threshold.png" alt="Share of requests meeting both latency limits against link bandwidth from 22 to 40 Gb/s. The median curve crosses the 90% target at 29.6 Gb/s, inside the predicted 28 to 32 Gb/s band, and is the same for 50 microseconds and 16.6 milliseconds of latency. A colocated run measured 87%."></div>
+    <figcaption>Threshold <b>29.6 Gb/s</b> at both latencies, against a prediction of 28–32. One of the five arrival seeds stays below 90% at any bandwidth.</figcaption>
+  </figure>
+
+  <figure>
+    <div class="plate"><img src="sharing.png" alt="The same measure against bandwidth from 1 to 100 Gb/s on a log axis for two link-sharing rules. With independent transfers the split passes from about 4 Gb/s; with one shared link it needs about 30 Gb/s, 7.5 times more. Thirty-two SSH tunnels sit at 7.35 Gb/s and a fabric at 100 Gb/s."></div>
+    <figcaption>Independent transfers pass from about <b>4 Gb/s</b>; one shared link needs about <b>30 Gb/s</b>.</figcaption>
+  </figure>
+
+  <footer>
+    <span>Calculator runs with five arrival seeds each. 26 and 27 November 2026.</span>
+    <span>The threshold is a model result. Real runs anchor it only at a fast on-node link and at a 0.4 Gb/s SSH link.</span>
+  </footer>
+</main>
