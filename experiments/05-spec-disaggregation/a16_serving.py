@@ -73,6 +73,17 @@ def check_streams(z, reference):
     )
 
 
+def decode_gaps(z, key):
+    first, later = [], []
+    with z.open(key + "/requests.jsonl") as f:
+        next(f)
+        for row in map(json.loads, f):
+            ts = row["token_times"]
+            first.append(1000 * (ts[1] - ts[0]))
+            later.append(1000 * (ts[-1] - ts[1]) / (len(ts) - 2))
+    return dict(median_first_gap_ms=median(first), median_later_gap_ms=median(later))
+
+
 def analyze(archive):
     with (
         ZipFile(HERE / "physical-pd.zip") as native,
@@ -80,14 +91,14 @@ def analyze(archive):
         ZipFile(archive) as new,
     ):
         overlap = check_streams(new, cache_hashes(stock, "direct-A"))
-        arms = [
-            measurements(z, key, "A", arm)
-            for z, key, arm in (
-                (native, "native-A", "native"),
-                (stock, "direct-A", "direct"),
-                (new, "direct-A-16", "direct"),
-            )
-        ]
+        arms = []
+        for z, key, arm in (
+            (native, "native-A", "native"),
+            (stock, "direct-A", "direct"),
+            (new, "direct-A-16", "direct"),
+        ):
+            points, ids, summary = measurements(z, key, "A", arm)
+            arms.append((points, ids, {**summary, **decode_gaps(z, key)}))
     p = presets()["A"]
     base = arms[0][2]
     t, d = base["joint90_ttft_ms"], base["joint90_tpot_ms"]
@@ -100,6 +111,8 @@ def analyze(archive):
             dict(
                 run=name,
                 **summary,
+                below_ttft=sum(r["ttft_ms"] < t for r in points),
+                below_tpot=sum(r["tpot_ms"] < d for r in points),
                 below_both=sum(r["ttft_ms"] < t and r["tpot_ms"] < d for r in points),
                 at_or_below_both=sum(r["ttft_ms"] <= t and r["tpot_ms"] <= d for r in points),
                 min90_ttft_ms=ft,

@@ -385,6 +385,8 @@ Each point in the [90% frontier](landings-frontiers.csv.gz) covers at least `cei
 
 The receiver verified all 900 caches against the frozen mixed run. All 16 sockets carried requests. Up to 14 cache payloads overlapped at the receivers, with a time average of 6.22. Full serving delivered 3.26 Gb/s of verified KV, compared with 1.29 Gb/s at three streams. Complete greedy outputs matched the frozen mixed run on 410/900 requests.
 
+Median wait to start prefill fell from 120.77 s at three streams to 17.77 ms at 16. That raised the number beating the all-A100 TTFT bound from 22 to 609. The number beating its TPOT bound fell from 613 to 87. At 16 streams the median first-to-second token gap was 1.47 s, compared with 58 ms on all-A100. Even after that handoff, the median per-request average gap between later tokens was 25.93 ms at 16 streams, versus 16.31 ms at three streams and 22.11 ms on all-A100.
+
 ![Workload A on all-A100 and on TPU prefill with three or sixteen real TCP connections](a16-serving.png)
 
 [Exact joint scores, companion bounds and output parity](a16-serving.csv) · [Requests, receiver-side transfer times and checksums](a16-serving.zip)
