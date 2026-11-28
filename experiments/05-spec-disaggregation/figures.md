@@ -141,6 +141,10 @@ Frozen greedy emits the highest-scoring token from the target model at every ste
 
 ## Communication, simulation and validation
 
+### Does a faster KV link change which placement wins?
+
+Cross-region direct TCP improved TTFT over SSH on A/B/C. The closest mixed result in Andrew’s concurrent same-zone simulation was A, where 785/900 requests beat both all-A100 bounds and 810 were needed. [Joint attainment heatmap](zone-transport.png) · [TTFT and TPOT heatmaps](zone-latencies.png) · [Shared-bandwidth sweep](zone-bandwidth.png) · [Runs and method](README.md#same-zone-versus-cross-region-tcp-and-ssh)
+
 ### Can TPU prefill improve full-trace A100 serving?
 
 The comparison holds the four-chip split fixed on each of Jan’s workloads. Filled markers show physical runs. Open diamonds use the shared 100 Gb/s simulation. Ratios compare the two measured systems within each workload. [Request records, bounds and method](README.md#tpu-prefill-to-a100-decode-on-the-real-vm-link)

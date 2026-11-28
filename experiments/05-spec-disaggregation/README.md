@@ -375,9 +375,21 @@ Each point in the [90% frontier](landings-frontiers.csv.gz) covers at least `cei
 
 ### Same-zone versus cross-region TCP and SSH
 
-This follow-up holds Jan’s A/B/C arrivals, the four-chip splits and Qwen3-8B fixed. It scores each mixed request against both latency bounds of the matching measured all-A100 run. The A/B/C bounds are **143.20/23.17**, **305.05/19.95** and **360.75/15.44 ms** (TTFT/TPOT). An outlined cell means at least 810/900, 459/510 or 621/690 mixed requests were strictly below both bounds. The CSV also gives each mixed run’s own balanced joint-90 pair and attainment of Jan’s fixed SLOs.
+**All-A100 won the measured cross-region comparison on A, B and C.** Direct TCP cut mixed TTFT by 66%, 41% and 46% relative to SSH. With Andrew’s concurrent simulator, same-zone TCP gave mixed serving a faster first token on every workload. Subsequent tokens were slower than all-A100 on all three. A came closest to a joint win.
+
+Each run uses Jan’s arrivals and the same four-chip split with Qwen3-8B. The paired numbers below are TTFT / TPOT in milliseconds, met simultaneously by at least 90% of the offered requests in that run. The final column counts requests in the same-zone TCP simulator that beat **both** corresponding all-A100 bounds.
+
+| Workload, input → output | All-A100, measured | Mixed same-zone TCP, simulated | Below both all-A100 bounds |
+|---|---:|---:|---:|
+| A · 576 → 1,472 · 1P/3D | 143.20 / 23.17 | 58.42 / 23.24 | 785/900 (87.2%) |
+| B · 1,728 → 320 · 2P/2D | 305.05 / 19.95 | 125.88 / 20.97 | 290/510 (56.9%) |
+| C · 1,984 → 64 · 2P/2D | 360.75 / 15.44 | 159.47 / 21.61 | 0/690 |
+
+The heatmap outlines a win when at least 810/900, 459/510 or 621/690 mixed requests beat both bounds. Jan’s published SLOs are a separate, looser target. On same-zone TCP, the concurrent simulator passed those SLOs on 899/900, 510/510 and 690/690 requests.
 
 ![Fraction of requests meeting the measured all-A100 joint bounds](zone-transport.png)
+
+![Balanced joint-90 TTFT and TPOT by workload, geography and transport](zone-latencies.png)
 
 The assigned v6e slice is in `us-east1-d` and the A100s are in `us-central1-c`. The project account used for inventory could not list additional instances. Google lists both accelerator types in `us-central1-b`; physical same-zone serving requires a separate allocation. The same-zone scenarios here use **TPU-host loopback** measurements plus an assumed **50 µs** of one-way network startup. Both host endpoints, encryption for SSH, and the payload checksums are included in the calibration. Actual intra-zone throughput remains unmeasured. [TPU locations](https://cloud.google.com/tpu/docs/regions-zones) · [GPU locations](https://cloud.google.com/compute/docs/regions-zones/gpu-regions-zones)
 
@@ -390,11 +402,15 @@ Each group used five timed frames per KV size (81, 243 and 279 MiB) after warmup
 
 Andrew’s concurrent simulator runs real prefill and decode workers with clock correction and synthetic KV on the receiving side. His calculator merges the archived isolated TPU-prefill and GPU-decode profiles in virtual time. Both give each concurrent transfer its specified bandwidth. The shared-link column keeps the same calculator and serializes payload bytes over one common bandwidth budget. A win visible only with independent handoffs depends on parallel bandwidth that the deployment must sustain. The actual direct-TCP experiment keeps the SSH control channel and sends the real KV frames directly over private TCP. [Simulator design](../../docs/kv-sim/DESIGN.md) · [Calculator design](../../docs/kv-sim/CALCULATOR.md)
 
-The initial calculator sweep predicts **900/900** A requests under both all-A100 bounds on same-zone TCP with either link-sharing rule. Same-zone SSH changes from **900/900** with independently provisioned transfers to **39/900** with shared bandwidth. B and C fall below 90% in both same-zone calculator scenarios. The cross-region SSH hardware controls are complete. The new direct-TCP controls and clock-adjusted runs are queued for idle devices.
+**Measured cross-region.** Direct TCP put 22/900, 0/510 and 0/690 requests below both all-A100 bounds, compared with 12/900, 0/510 and 0/690 for SSH. The real serving pipeline sustained 1.29, 0.94 and 1.01 Gb/s of checksummed KV in aggregate over direct TCP. The workloads offered 3.40, 17.33 and 26.91 Gb/s. While earlier requests held the bounded send slots, later arrivals waited to begin prefill. For C the median wait fell from 20.5 minutes on SSH to 11.4 minutes on direct TCP. Median TPU prefill compute was 66 ms on both. These measurements cover the entire host-to-host path, including staging and checksums. They cannot isolate geography alone.
+
+**Modeled same-zone.** Andrew’s profile calculator predicted 900/900 A requests under both all-A100 bounds on TCP with either link-sharing rule. The concurrent simulator reached 785/900. Its TPOT was 23.24 ms against the all-A100 bound of 23.17 ms. On SSH the predictions for A ranged from 900/900 with independent bandwidth per handoff to 39/900 with one shared link. The concurrent simulator reached 742/900. These single runs use the same arrival seed. All eight B/C simulator runs had zero late control messages. Across the four A runs, five handoff messages and one dispatch message arrived late, by up to 191 ms. A’s narrow TPOT difference merits a physical same-zone repeat.
+
+**Output checks.** On each real path the receiver verified all 2,100 KV frames (380.21 GiB per path). Between direct TCP and SSH, all per-request cache hashes and first tokens matched. Full greedy continuations matched on 385/900 A, 272/510 B and 690/690 C. Against all-A100, the direct-TCP full-output counts were 380/900, 209/510 and 434/690. Different serving schedules can change the decode batches. This experiment did not isolate the cause of the later token differences. Simulator output uses synthetic KV and supports timing comparisons only.
 
 At fixed 50 µs startup the first sampled shared capacity to put 90% strictly below both all-A100 bounds was **3.7 Gb/s** for A (841/900) and **48 Gb/s** for B (459/510). C reached **602/690** at 200 Gb/s and stayed below 90% across this grid. These are sampled capacities for these arrivals and compute profiles. Decode batch occupancy changes with transfer timing, so neighboring samples can change in either direction. [Bandwidth sweep plot](zone-bandwidth.png) · [Counts at each capacity](zone-bandwidth.csv)
 
-Run `python3 zone_transport.py` in this directory to regenerate the figure and CSV. The input archive includes calibrated probe timings, run receipts, and the study launchers. [Exact scores](zone-transport.csv) · [Experiment inputs](zone-transport.zip) · [KV-size probe](zone_probe.py)
+Run `python3 zone_transport.py` in this directory to regenerate the plots and tables. The score CSV gives each balanced pair, Jan’s SLO count, and the separate best TTFT and TPOT with their companion bounds. The archive contains the direct-TCP request logs, KV checksums, compact simulator timings, source-log hashes, probe samples and launchers. [Exact scores](zone-transport.csv) · [Experiment inputs](zone-transport.zip) · [KV-size probe](zone_probe.py)
 
 ### TPU prefill to A100 decode on the real VM link
 

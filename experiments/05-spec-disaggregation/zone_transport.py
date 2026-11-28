@@ -3,7 +3,7 @@
 import argparse
 import gzip
 import json
-from math import isclose
+from math import isclose, log2
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
@@ -98,7 +98,9 @@ def compare(w, zone, protocol, mode, points, baseline, link=None):
     p = presets()[w]
     if len(points) != p["n"] or {r["rid"] for r in points} != set(range(p["n"])):
         raise ValueError("offered denominator changed")
-    result, _ = summarize(points, p["ttft"], p["tpot"])
+    result, frontier = summarize(points, p["ttft"], p["tpot"])
+    fastest_first = min(frontier)
+    fastest_decode = min(frontier, key=lambda pair: (pair[1], pair[0]))
     t, d = baseline["joint90_ttft_ms"], baseline["joint90_tpot_ms"]
     strict = sum(r["ttft_ms"] < t and r["tpot_ms"] < d for r in points)
     meets = sum(r["ttft_ms"] <= t and r["tpot_ms"] <= d for r in points)
@@ -115,10 +117,16 @@ def compare(w, zone, protocol, mode, points, baseline, link=None):
         at_or_below_both=meets,
         win=int(10 * strict >= 9 * p["n"]),
         native_pair_pct=100 * meets / p["n"],
+        min90_ttft_ms=fastest_first[0],
+        companion_tpot_ms=fastest_first[1],
+        min90_tpot_ms=fastest_decode[1],
+        companion_ttft_ms=fastest_decode[0],
         full_matches_native="",
+        first_matches_ssh="",
         full_matches_ssh="",
         kv_matches_ssh="",
         verified_kv_bytes="",
+        measured_kv_gbps="",
         late_messages="",
         **result,
     )
@@ -173,6 +181,7 @@ def run(inputs, output):
             row.update(
                 full_matches_native=sum(a == b for a, b in zip(ssh_ids, native_ids, strict=True)),
                 verified_kv_bytes=summary["kv_verified_bytes"],
+                measured_kv_gbps=summary["measured_kv_gbps"],
             )
             rows.append(row)
             if f"direct-{w}/requests.jsonl" in new.namelist():
@@ -180,8 +189,10 @@ def run(inputs, output):
                 row = compare(w, "cross", "tcp", "physical", pts, baseline)
                 row.update(
                     full_matches_native=sum(a == b for a, b in zip(ids, native_ids, strict=True)),
+                    first_matches_ssh=sum(a[0] == b[0] for a, b in zip(ids, ssh_ids, strict=True)),
                     full_matches_ssh=sum(a == b for a, b in zip(ids, ssh_ids, strict=True)),
                     verified_kv_bytes=summary["kv_verified_bytes"],
+                    measured_kv_gbps=summary["measured_kv_gbps"],
                 )
                 direct_kv, ssh_kv = cache_hashes(new, f"direct-{w}"), cache_hashes(old, f"physical-{w}")
                 row["kv_matches_ssh"] = sum(direct_kv[i] == ssh_kv[i] for i in range(p["n"]))
@@ -222,6 +233,8 @@ def run(inputs, output):
                             or cfg["rate"] != p["rate"]
                             or cfg["seed"] != p["seed"]
                             or cfg["trace_sha256"] != baseline["trace_sha256"]
+                            or cfg["source_sha256"] != baseline["native_engine_source_sha256"]
+                            or cfg["model_revision"] != "b968826d9c46dd6066d109eabc6255188de91218"
                             or head["summary"]["n_completed"] != p["n"]
                         ):
                             raise ValueError(f"unmatched live simulation {record}")
@@ -230,8 +243,79 @@ def run(inputs, output):
                         rows.append(row)
     write_table(output / "zone-transport.csv", rows)
     plot(rows, output / "zone-transport.png")
+    plot_latencies(rows, output / "zone-latencies.png")
     write_table(output / "zone-bandwidth.csv", sensitivity)
     plot_bandwidth(sensitivity, output / "zone-bandwidth.png")
+
+
+def plot_latencies(rows, dest):
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import LinearSegmentedColormap
+
+    by = {(r["mode"], r["zone"], r["protocol"], r["workload"]): r for r in rows}
+    cases = [
+        ("physical", "cross", "ssh"),
+        ("physical", "cross", "tcp"),
+        ("live", "cross", "ssh"),
+        ("live", "cross", "tcp"),
+        ("live", "local", "ssh"),
+        ("live", "local", "tcp"),
+    ]
+    labels = [
+        "Measured all-A100",
+        "Measured cross-region SSH",
+        "Measured cross-region TCP",
+        "Simulated cross-region SSH",
+        "Simulated cross-region TCP",
+        "Simulated same-zone SSH",
+        "Simulated same-zone TCP",
+    ]
+    cmap = LinearSegmentedColormap.from_list("ratio", ["#e4b898", "#f7f6f2", "#72b5a5"])
+    fig, axes = plt.subplots(1, 2, figsize=(10.6, 4.5), sharey=True)
+    fig.subplots_adjust(left=0.25, right=0.98, top=0.73, bottom=0.16, wspace=0.1)
+    for ax, metric, title in zip(axes, ("ttft", "tpot"), ("Time to first token", "Time per output token")):
+        for x, w in enumerate("ABC"):
+            native = next(r for r in rows if r["workload"] == w)[f"native_{metric}_ms"]
+            for y, case in enumerate([None, *cases]):
+                row = by.get((*case, w)) if case else None
+                value = row[f"joint90_{metric}_ms"] if row else None
+                if case is None:
+                    value = native
+                color = "#e7edf0" if case is None else "#f1f1f1"
+                label = "—"
+                if value is not None:
+                    if case:
+                        color = cmap(0.5 + max(-1, min(1, log2(native / value))) / 2)
+                    label = f"{value / 1000:,.1f} s" if value >= 1000 else f"{value:,.2f} ms"
+                ax.add_patch(plt.Rectangle((x - 0.495, y - 0.48), 0.99, 0.96, facecolor=color))
+                ax.text(x, y, label, ha="center", va="center", fontsize=10, color="#182e33")
+        ax.set(
+            xlim=(-0.5, 2.5),
+            ylim=(6.5, -0.5),
+            xticks=range(3),
+            xticklabels=list("ABC"),
+            yticks=range(7),
+            yticklabels=labels,
+        )
+        ax.tick_params(length=0, pad=7)
+        ax.spines[:].set_visible(False)
+        ax.set_title(title, fontsize=12, weight="bold")
+    fig.suptitle("TTFT and TPOT at 90% joint attainment", y=0.96, fontsize=17, weight="bold")
+    fig.text(
+        0.61,
+        0.85,
+        "Each row uses its balanced TTFT and TPOT pair for each workload.",
+        ha="center",
+    )
+    fig.text(
+        0.55,
+        0.035,
+        "Teal is faster than the all-A100 reference. Tan is slower. Simulated rows use Andrew’s clock-adjusted workers.",
+        ha="center",
+        fontsize=9,
+    )
+    fig.savefig(dest, dpi=160, facecolor="white")
+    plt.close(fig)
 
 
 def plot_bandwidth(rows, dest):
