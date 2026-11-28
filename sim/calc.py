@@ -125,7 +125,7 @@ class _Decode:
         return max(self.t, min(wake, default=INF))
 
     def act(self, t: float, done: Dict[int, float],
-            transfer_s: Callable[[RequestRecord], float]) -> None:
+            transfer_done: Callable[[RequestRecord, float], float]) -> None:
         self.t = t
         for rec in list(self.receiving):
             if done[rec.rid] <= self.t:
@@ -138,7 +138,7 @@ class _Decode:
         while (self.inbox and self.inbox[0].transfer_start_t <= t
                and len(self.active) + len(self.receiving) < self.max_slots):
             rec = self.inbox.pop(0)
-            done[rec.rid] = self.t + transfer_s(rec)
+            done[rec.rid] = transfer_done(rec, self.t)
             self.receiving.append(rec)
         if not self.active:
             return
@@ -155,16 +155,24 @@ def merge(trace: List[Dict[str, Any]], arrivals: List[float],
           prefill: List[Dict[int, Tuple[float, float]]],
           decode: List[Dict[Tuple[str, int], float]],
           transfer_s: Callable[[int, int, int], float],
-          max_slots: int, max_pending: int = MAX_PENDING_SENDS) -> List[RequestRecord]:
+          max_slots: int, max_pending: int = MAX_PENDING_SENDS, *,
+          transfer_done: Callable[[int, int, int, float], float] | None = None) -> List[RequestRecord]:
     """Every request's timeline, in seconds from the start of the run.
 
     prefill[i], decode[j]   measured costs of the i-th prefill and j-th decode worker
     transfer_s(i, j, n)     KV transfer time for an n-token prompt between them
 
+    transfer_done(i, j, n, posted_s) optionally schedules a contended transfer and
+    returns its absolute completion time. Otherwise transfers proceed independently.
+
     Workers act in time order. A prefill worker decides when it starts a
     request; a decode worker decides at the top of each loop iteration. Each
     decision needs only what others decided earlier, so one pass is exact.
     """
+    if transfer_done is None:
+        def transfer_done(p, d, tokens, posted):
+            return posted + transfer_s(p, d, tokens)
+
     prefills = [_Prefill(cost, max_pending) for cost in prefill]
     decoders = [_Decode(cost, max_slots, f"decode worker {j}") for j, cost in enumerate(decode)]
     records = []
@@ -186,7 +194,7 @@ def merge(trace: List[Dict[str, Any]], arrivals: List[float],
             prefills[worker].act(t, done, decoders)
         else:
             decoders[worker - len(prefills)].act(
-                t, done, lambda r: transfer_s(r.prefill_rank, r.decode_rank, r.prompt_len))
+                t, done, lambda r, posted: transfer_done(r.prefill_rank, r.decode_rank, r.prompt_len, posted))
     stuck = [r.rid for r in records if not r.done_t]
     if stuck:
         raise RuntimeError(f"requests never finished: {stuck[:8]}")
