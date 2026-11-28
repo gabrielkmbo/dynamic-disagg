@@ -389,7 +389,11 @@ A mixed win requires at least 810/900 A, 459/510 B or 621/690 C requests to fall
 
 ![Per-request TTFT and TPOT at 100 Gb/s](live-bandwidth-100.png)
 
-The published checkpoint contains the three 100 Gb/s traces. The remaining grid points are queued separately. [Bandwidth sweep plot](live-bandwidth.png) · [Joint-90 scores and counts](live-bandwidth.csv) · [Per-request timing archive](live-bandwidth.zip)
+The published checkpoint covers 12 bandwidths on all three workloads (36 of 72 traces). A first passed at 25 Gb/s among these samples and missed at 10 Gb/s by two requests. B passed at 70 Gb/s (470/510) and missed at 50 Gb/s (428/510). C’s highest attainment was 601/690 at 200 Gb/s. Blank cells are pending measurements. [Bandwidth sweep plot](live-bandwidth.png) · [Joint-90 scores and counts](live-bandwidth.csv) · [Per-request timing archive](live-bandwidth.zip)
+
+On C, the first-to-second-token gap averaged 54.80 ms with mixed serving and 40.35 ms on all-A100. It spans KV handoff, admission and the first decode step. Later gaps averaged 14.56 ms on both placements. Dividing that 14.45 ms extra first gap over C’s 63 output gaps adds about 0.23 ms/token. This accounts for the difference in **mean** TPOT (15.20 vs 14.97 ms). The table reports the joint-90 bounds.
+
+To regenerate the figures, run `python3 live_bandwidth.py --score live-bandwidth.zip` in this directory. Add `--partial` for an incomplete archive. The launch and pack modes use the same two-host runtime as the [zonal experiment](zone-transport.zip). Each trace uses the frozen engine at `d0afe9c`, seed 1234, and 64 slots per A100 decoder.
 
 ### Same-zone versus cross-region TCP and SSH
 

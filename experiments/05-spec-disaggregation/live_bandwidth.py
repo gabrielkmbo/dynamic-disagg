@@ -7,6 +7,7 @@ import json
 import math
 import random
 from pathlib import Path
+from statistics import fmean
 from zipfile import ZIP_DEFLATED, ZipFile
 
 # Start with 100 Gb/s and cover the endpoints and calculator crossovers early.
@@ -78,6 +79,7 @@ def compact(attempt, receipt, w, speed):
     """Keep the source hash and the per-request measurements needed to reproduce the score."""
     digest = hashlib.sha256()
     points = []
+    first_gaps = []
     origins = []
     with (attempt / "requests.jsonl").open("rb") as source:
         header_line = next(source)
@@ -121,6 +123,7 @@ def compact(attempt, receipt, w, speed):
             elapsed += rng.expovariate(cfg["rate"])
             origins.append(r["arrival_t"] - elapsed)
             points.append((i, 1000 * ttft, 1000 * tpot))
+            first_gaps.append(1000 * (ts[1] - ts[0]))
     n = len(points)
     if (
         digest.hexdigest() != receipt["requests_sha256"]
@@ -130,7 +133,7 @@ def compact(attempt, receipt, w, speed):
         or max(origins) - min(origins) > 1e-5
     ):
         raise ValueError(f"incomplete source, altered arrivals or invalid SHA-256: {attempt}")
-    return {"config": cfg, "receipt": receipt, "requests": points}
+    return {"config": cfg, "receipt": receipt, "requests": points, "first_gap_ms": first_gaps}
 
 
 def pack(runtime, target, partial):
@@ -156,7 +159,8 @@ def pack(runtime, target, partial):
             ):
                 raise ValueError(f"inconsistent run receipts: {group}")
             key = f"{w}-{speed:g}.json"
-            if key in previous and json.loads(previous[key])["receipt"] == receipt:
+            saved = json.loads(previous[key]) if key in previous else {}
+            if saved.get("receipt") == receipt and "first_gap_ms" in saved:
                 entries[key] = previous[key]
             else:
                 entries[key] = json.dumps(compact(attempt, receipt, w, speed), separators=(",", ":")).encode()
@@ -201,6 +205,16 @@ def scores(bundle, partial):
                     raise ValueError(f"unmatched control: {key}")
                 points = [dict(rid=i, ttft_ms=t, tpot_ms=d) for i, t, d in item["requests"]]
                 result = compare(w, "local", "fabric", "live", points, bounds, Link(speed, STARTUP_MS / 1000))
+                first = item.get("first_gap_ms")
+                # TPOT averages every gap, including the KV handoff before the second token.
+                later = (
+                    fmean(
+                        (d["tpot_ms"] * (p["osl"] - 1) - gap) / (p["osl"] - 2)
+                        for d, gap in zip(points, first, strict=True)
+                    )
+                    if first is not None
+                    else ""
+                )
                 keep = (
                     "offered",
                     "completed",
@@ -225,6 +239,8 @@ def scores(bundle, partial):
                         below_ttft=sum(t["ttft_ms"] < result["native_ttft_ms"] for t in points),
                         below_tpot=sum(t["tpot_ms"] < result["native_tpot_ms"] for t in points),
                         **{k: result[k] for k in keep},
+                        mean_first_gap_ms=fmean(first) if first is not None else "",
+                        mean_later_gap_ms=later,
                         late_messages=json.dumps(cfg["sim"]["late"]),
                         raw_sha256=receipt["requests_sha256"],
                     )
