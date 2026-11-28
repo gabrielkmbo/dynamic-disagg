@@ -379,6 +379,18 @@ The sweep uses Andrew’s clock-adjusted TPU prefill and A100 decode workers on 
 
 A mixed win requires at least 810/900 A, 459/510 B or 621/690 C requests to fall strictly below **both** latency bounds from the [matched four-A100 controls](physical-pd-scores.csv). The scorer checks the workload, engine source, model revision, arrival sequence, output lengths and token timestamps. It retains the raw-log SHA-256 and clock-lateness counters for each run. [Sweep launcher and scoring code](live_bandwidth.py)
 
+**At 100 Gb/s per transfer, mixed won on A and B and fell short on C.** Every request on all three traces beat the all-A100 first-token bound. TPOT determined the pass count. All 2,100 requests met Jan’s original SLOs.
+
+| Workload | All-A100 TTFT / TPOT (ms) | Mixed TTFT / TPOT (ms) | Mixed below both bounds |
+|---|---:|---:|---:|
+| A · 1P/3D | 143.20 / 23.174 | 58.52 / 23.145 | 822/900 (91.3%) |
+| B · 2P/2D | 305.05 / 19.950 | 125.84 / 19.914 | 479/510 (93.9%) |
+| C · 2P/2D | 360.75 / 15.438 | 158.24 / 15.706 | 546/690 (79.1%) |
+
+![Per-request TTFT and TPOT at 100 Gb/s](live-bandwidth-100.png)
+
+The published checkpoint contains the three 100 Gb/s traces. The remaining grid points are queued separately. [Bandwidth sweep plot](live-bandwidth.png) · [Joint-90 scores and counts](live-bandwidth.csv) · [Per-request timing archive](live-bandwidth.zip)
+
 ### Same-zone versus cross-region TCP and SSH
 
 **All-A100 won the measured cross-region comparison on A, B and C.** Direct TCP cut mixed TTFT by 66%, 41% and 46% relative to SSH. With Andrew’s concurrent simulator, same-zone TCP gave mixed serving a faster first token on every workload. Subsequent tokens were slower than all-A100 on all three. A came closest to a joint win.

@@ -239,7 +239,7 @@ def plot(rows, path):
     import matplotlib.pyplot as plt
     from matplotlib.colors import LinearSegmentedColormap
     from matplotlib.patches import Rectangle
-    from matplotlib.ticker import FuncFormatter
+    from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
 
     speeds = sorted(SPEEDS)
     by = {(r["workload"], r["bandwidth_gbps"]): r for r in rows}
@@ -266,7 +266,10 @@ def plot(rows, path):
             xticks=[0.5, 2, 10, 50, 100, 200],
         )
         ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}"))
+        ax.set_xlim(0.45, 225)
+        ax.yaxis.set_major_locator(LogLocator(base=10, subs=(1, 2, 5)))
         ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _: f"{y:g}×"))
+        ax.yaxis.set_minor_formatter(NullFormatter())
         ax.grid(axis="y", alpha=0.15)
         ax.spines[["top", "right"]].set_visible(False)
         if j == 0:
@@ -315,6 +318,50 @@ def plot(rows, path):
     plt.close(fig)
 
 
+def plot_100(bundle, rows, path):
+    """Show how far individual requests fall on either side of the two bounds."""
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import FuncFormatter
+
+    references = {r["workload"]: r for r in rows if r["bandwidth_gbps"] == 100}
+    if len(references) != 3:
+        return
+    fig, axes = plt.subplots(1, 3, figsize=(12.6, 4.0))
+    fig.subplots_adjust(left=0.07, right=0.98, top=0.75, bottom=0.17, wspace=0.3)
+    fig.suptitle("Which requests beat all-A100 at 100 Gb/s?", y=0.98, fontsize=17, weight="bold")
+    fig.text(
+        0.5,
+        0.86,
+        "Green requests beat both dashed bounds. Andrew’s simulator models 100 Gb/s per active KV handoff.",
+        ha="center",
+        fontsize=10,
+    )
+    with ZipFile(bundle) as z:
+        for ax, w in zip(axes, "ABC"):
+            r = references[w]
+            points = json.loads(z.read(f"{w}-100.json"))["requests"]
+            t, d = r["native_ttft_ms"], r["native_tpot_ms"]
+            ax.axvline(t, ls="--", lw=1, color="#626c71")
+            ax.axhline(d, ls="--", lw=1, color="#626c71")
+            for won, color in ((False, "#b96737"), (True, "#15796a")):
+                group = [(x, y) for _, x, y in points if (x < t and y < d) == won]
+                if group:
+                    ax.scatter(*zip(*group), c=color, s=10, alpha=0.65, edgecolors="none")
+            ax.set(
+                xscale="log",
+                xlabel="TTFT (ms, log scale)",
+                title=f"{w}     {r['below_both']:,}/{r['offered']:,} below both",
+            )
+            ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}"))
+            ax.xaxis.set_minor_formatter(
+                FuncFormatter(lambda x, _: f"{x:g}" if x in (50, 60, 200, 300) else "")
+            )
+            ax.spines[["top", "right"]].set_visible(False)
+        axes[0].set_ylabel("TPOT (ms/token)")
+    fig.savefig(path, dpi=150, facecolor="white")
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group(required=True)
@@ -337,4 +384,5 @@ if __name__ == "__main__":
             out.mkdir(parents=True, exist_ok=True)
             write_table(out / "live-bandwidth.csv", rows)
             plot(rows, out / "live-bandwidth.png")
+            plot_100(args.score, rows, out / "live-bandwidth-100.png")
         print(f"{len(rows)}/{len(SPEEDS) * 3} scored traces")
