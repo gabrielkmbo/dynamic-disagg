@@ -23,6 +23,8 @@ SSH = (0.36, 16.6)                               # one SSH stream: measured KV r
 ON_NODE = (674.0, 0.145)                         # the link the real four-A100 runs used
 X_RANGE, Y_RANGE = (0.1, 1000.0), (0.03, 100.0)
 SPREAD_X = 150.0                                 # where the request-spread bar is drawn
+SSD_COLOUR = "#00b894"                           # SSD, as in experiment 09
+SSH_LABEL = {"A": (0.13, 7.0, "top"), "B": (0.13, 22.0, "bottom"), "C": (0.13, 22.0, "bottom")}   # x, y, anchor
 
 plt.rcParams.update({
     "font.family": "DejaVu Sans", "font.size": 10, "text.color": TEXT,
@@ -90,9 +92,35 @@ def gpu_points(workload):
     return points
 
 
+def later_results():
+    """From the experiments that followed: SSD's one-way break-even against greedy (09, the
+    model's curve) and what a real v6e drafter did across the SSH link (11). Empty if absent."""
+    ssd, real = {}, {}
+    path = HERE.parent / "09-ssd-link/results/predicted.csv"
+    if path.exists():
+        with open(path) as f:
+            curve = defaultdict(list)
+            for r in csv.DictReader(f):
+                curve[r["workload"]].append((float(r["round_trip_ms"]), float(r["ssd_ms_per_token"]) -
+                                             float(r["greedy_ms_per_token"])))
+        for workload, points in curve.items():
+            for (x0, y0), (x1, y1) in zip(points, points[1:]):
+                if y0 < 0 <= y1:
+                    ssd[workload] = (x0 + (0 - y0) * (x1 - x0) / (y1 - y0)) / 2
+    path = HERE.parent / "11-v6e-drafter/results/measured.csv"
+    if path.exists():
+        with open(path) as f:
+            passes = defaultdict(list)
+            for r in csv.DictReader(f):
+                passes[r["workload"]].append(float(r["drafting_ms_per_token"]) / float(r["greedy_ms_per_token"]) - 1)
+        real = {workload: (max(v) < 0, statistics.mean(v)) for workload, v in passes.items()}
+    return ssd, real
+
+
 def link_map():
     cache, cache_gain = cache_lines()
     even, spread, drafter_gain = drafter_lines()
+    ssd_line, real_link = later_results()
     fig, axes = plt.subplots(1, 3, figsize=(11.4, 4.1), sharex=True, sharey=True)
     tested = False
     for ax, workload in zip(axes, "ABC"):
@@ -102,8 +130,17 @@ def link_map():
         ax.plot(X_RANGE, [line] * 2, color=DRAFTER, lw=2.4, solid_capstyle="butt")
         ax.plot(X_RANGE, [even[workload, "batched engine"]] * 2, color=DRAFTER, lw=1.2, ls=(0, (4, 3)))
         ax.plot([SPREAD_X] * 2, [low, high], color=TEXT, lw=1.4, marker="_", ms=9, mew=1.4, zorder=5)
-        ax.text(1.6, line / 1.12, f"{line:.0f} ms" if line >= 10 else f"{line:.1f} ms", color=TEXT, fontsize=11,
-                fontweight="bold", va="top")
+        ms = lambda v: f"{v:.0f} ms" if v >= 10 else f"{v:.1f} ms"
+        other = ssd_line.get(workload)
+        if other is None:
+            ax.text(1.6, line / 1.12, ms(line), color=TEXT, fontsize=11, fontweight="bold", va="top")
+        elif abs(other / line - 1) < 0.1:                # the two lines coincide (workload C)
+            ax.plot(X_RANGE, [other] * 2, color=SSD_COLOUR, lw=1.8, solid_capstyle="butt", zorder=3)
+            ax.text(0.55, line * 1.12, f"SD and SSD: {ms(line)}", color=TEXT, fontsize=10, fontweight="bold", va="bottom")
+        else:
+            ax.plot(X_RANGE, [other] * 2, color=SSD_COLOUR, lw=1.8, solid_capstyle="butt", zorder=3)
+            ax.text(0.55, line * 1.12, f"SD: {ms(line)}", color=TEXT, fontsize=10, fontweight="bold", va="bottom")
+            ax.text(0.55, other / 1.12, f"SSD: {ms(other)}", color=TEXT, fontsize=10, fontweight="bold", va="top")
         ax.text(0.13, 0.4, f"remote drafter pays\n(up to {drafter_gain[workload]:.1f}×)", color=TEXT,
                 fontsize=9, va="center", linespacing=1.2)
         if cache[workload]:
@@ -126,7 +163,14 @@ def link_map():
         for bandwidth, latency, won in gpu_points(workload):
             tested = True
             ax.plot(bandwidth, latency, "o", ms=5.5, mfc=TEXT if won else "white", mec=TEXT, mew=1.2, zorder=7)
-        ax.plot(*SSH, "D", ms=7, color=TEXT, mec="white", mew=1.2, zorder=6)
+        if workload in real_link:                        # filled if the real v6e drafter beat no drafting there
+            won, change = real_link[workload]
+            ax.plot(*SSH, "D", ms=7.5, mfc=TEXT if won else "white", mec=TEXT, mew=1.4, zorder=6)
+            x, y, va = SSH_LABEL[workload]
+            ax.text(x, y, "our SSH link: a real v6e\ndrafter (SD) " + (f"wins by {-100 * change:.0f}%" if won else "loses"),
+                    color=TEXT, fontsize=8.5, va=va, linespacing=1.15)
+        else:
+            ax.plot(*SSH, "D", ms=7, color=TEXT, mec="white", mew=1.2, zorder=6)
         ax.plot(*ON_NODE, "D", ms=7, color=TEXT, mec="white", mew=1.2, zorder=6)
         ax.set_title(f"{workload}   {NAMES[workload]}", loc="left", fontsize=10.5, color=TEXT, pad=8)
         ax.set_xscale("log")
@@ -142,11 +186,12 @@ def link_map():
         ax.tick_params(which="minor", length=0)
         ax.set_xlabel("Link bandwidth (Gb/s)")
     axes[0].set_ylabel("One-way latency (ms)")
-    axes[2].text(SSH[0] * 1.4, SSH[1] * 1.3, "our SSH link\n(real)", color=TEXT, fontsize=8.5, va="center",
-                 linespacing=1.15)
+    if not real_link:
+        axes[2].text(SSH[0] * 1.4, SSH[1] * 1.3, "our SSH link\n(real)", color=TEXT, fontsize=8.5, va="center",
+                     linespacing=1.15)
     axes[0].text(ON_NODE[0] / 1.4, ON_NODE[1] * 0.62, "on-node link\n(real)", color=TEXT, fontsize=8.5,
                  va="center", ha="right", linespacing=1.15)
-    axes[0].text(SPREAD_X / 1.3, spread["A"][0] * 0.98, "middle half\nof requests", color=MUTED, fontsize=8.5,
+    axes[0].text(SPREAD_X / 1.3, 3.6, "middle half\nof requests", color=MUTED, fontsize=8.5,
                  va="top", ha="right", linespacing=1.15)
     fig.suptitle("Cache handoff needs bandwidth; token exchange needs proximity", x=0.065, y=1.15, ha="left",
                  fontsize=14, fontweight="bold")
@@ -155,9 +200,10 @@ def link_map():
             "speed against plain decoding\non the same chips (dashed: against the batched engine).")
     if tested:
         note = ("Shaded: where a split beats not splitting, predicted from measured compute, A100s on both sides "
-                "of the link.\nDots: real A100 runs with the link emulated, filled where the split won.\n"
+                "of the link.\nDots: real A100 runs with the link emulated, filled where the split won. "
+                "Diamonds: the two real links.\n"
                 "Cache split: sustainable rate against colocation. Remote drafter: one stream's token speed "
-                "against plain decoding\non the same chips (dashed: against the batched engine).")
+                "against plain decoding\non the same chips (orange: SD; green: SSD; dashed: SD against the batched engine).")
     fig.text(0.065, 0.955, note, ha="left", va="bottom", fontsize=9.5, color=MUTED, linespacing=1.3)
     fig.subplots_adjust(wspace=0.16)
     fig.savefig(HERE / "figures/map.png")
