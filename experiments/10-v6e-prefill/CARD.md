@@ -1,6 +1,6 @@
 # Faster remote prefill: same link threshold, higher ceiling (workload C)
 
-Status: designed, predictions written; runs not started. Owner: Andrew.
+Status: run; result drafted, the finding awaits Andrew's wording. Owner: Andrew.
 2026-11-28. Base: branch `andrew/link-map` at `b029c64`. Follows
 `08-link-map`, whose cache half had A100s on both sides of the link. This is
 the first of the two heterogeneous runs Andrew asked for; the second (a v6e
@@ -134,4 +134,106 @@ goodput / colocated
 
 ## Design changes after the pilot or after seeing data
 
+- 2026-11-28, pilot: 128 requests on a fast link ran cleanly on the first
+  attempt (100%, TTFT p50 67 ms). It showed that the forward control path is
+  not clean in this layout: 6 of 128 handoff messages arrived up to 11 ms
+  late. In this layout the one A100 worker is both the decoder and the
+  controller's process. The runs went ahead with the counts reported.
+- 2026-11-28, after the six runs: the 70 Gb/s point passed by 0.7 points
+  (90.7%), so it was run a second time, unchanged. No other point was added.
+
 <!-- The result section is appended here by results-interpretation. -->
+
+## 6. Result
+
+Interpreted 2026-11-28, in draft: the tables are observed values; the finding
+and the retro are Claude's wording and wait for Andrew's. The six runs ran
+from 02:56 to 03:06 UTC and the repeat at 03:10, from commit `4522216`, on
+the GPU host and the TPU VM, both free of other jobs. Raw files:
+`~/andrew/link-map-gpu/hetero/`; in the repository, `results/measured.csv`,
+`results/curves.csv` and `results/runs.tar.gz` (0.75 MB, the run files
+without their token arrays). Scored by `score.py`; figure
+`figures/v6e_prefill.png`.
+
+### Can the measurement be trusted?
+
+| Check | Expected | Observed | Holds? |
+|---|---|---|---|
+| TTFT p50 is one v6e prefill | 65 to 70 ms | 66.3 to 66.5 ms in every v6e run (524 ms in the A100 run, which is prefill-bound) | yes |
+| 22 req/s at 50 Gb/s fails on TPOT | byte demand above the link | 1,245 of 1,320 fail TPOT, none TTFT | yes |
+| Requests in equal requests out | equal | equal in all eight runs | yes |
+| Pipe carries one cache at a time | busiest 50 deliveries at least 0.996 transfer times apart | 0.996 to 1.000, except 0.935 in the overloaded 50 Gb/s run | no, in one run |
+| Forward control messages on time | none late | handoff messages late in every v6e run: 13 and 16 (up to 17 ms) at 10.68 req/s; 17 to 44 (up to 173 ms) at 22 req/s; 0 to 6 dispatch messages late at 22 req/s | no |
+| Backward messages late only where expected | `KV_DONE`, as DESIGN.md section 5 | `KV_DONE` only | yes |
+
+- Regime during the run: at or near each configuration's limit.
+- What the late forward messages can and cannot have done. They can only
+  lower attainment. In the fast-link run the 45 requests that failed did not
+  have delayed handoffs (first token to admission: median 45 ms, against 37
+  for the rest); they arrived within one 1.6 s window and each overran its
+  TPOT budget by a median of 31 ms in total. That fits one stall of the
+  process that is both decoder and controller, which would also make
+  messages late and deliveries look bunched. It is not confirmed.
+
+### Did the claim hold?
+
+| Metric (confirmatory) | Predicted | Measured | Difference | Noise floor |
+|---|---|---|---|---|
+| v6e, 10.68 req/s, 26 Gb/s | 46.5% (fails) | 45.6% | -0.9 | 0.4 points (one repeat) |
+| v6e, 10.68 req/s, 32 Gb/s | 99.1% (passes) | 99.2% | +0.1 | |
+| v6e, 22 req/s, 50 Gb/s | 8.0% (fails) | 5.7% | -2.3 | |
+| v6e, 22 req/s, 70 Gb/s | 94.8% (passes) | 90.7%, repeat 91.1% | -4.1, -3.7 | |
+| v6e, 22 req/s, fast link | 99.6% (passes) | 96.6% | -3.0 | |
+| A100, 22 req/s, on-node | 48.0% (fails) | 48.1% | +0.1 | |
+
+- Verdict: held. Every point fell on the predicted side, the 70 Gb/s point
+  twice, by 0.7 and 1.1 points. At 22 req/s the v6e runs are 3 to 4 points
+  below the calculator.
+
+### Deviations
+
+| Deviation | Size (x noise) | Class | Mechanism | Confirming measurement |
+|---|---|---|---|---|
+| The v6e runs at 22 req/s reach 3 to 4 points less than predicted | about 8 to 10 | not classified | at 70 Gb/s the failing requests wait longer for the link (first token to admission: median 177 ms against 82); on the fast link they come from one 1.6 s window with normal handoffs | partly done (the two observations); a stall of the decoder-and-controller process is a hypothesis, still to test by giving the controller its own process |
+
+### Finding
+
+- Finding (one sentence, Claude's draft): putting prefill on v6e chips, which
+  prefill twice as fast as A100s, leaves the bandwidth at which the split
+  starts to pay where it was (between 26 and 32 Gb/s) and raises what the
+  split can serve from under 22 req/s to at least 22 req/s (2.06 times
+  colocated), provided the link carries it: 70 Gb/s is enough and 50 Gb/s is
+  not.
+- Scope: tested on workload C, three v6e chips prefilling and one A100
+  decoding, real compute on both hosts, the link emulated as a shared pipe,
+  one seed, one repeat. Not tested: workloads A and B (the profiles say they
+  do not change, being limited by decode), other chip counts, a real fast
+  link, v6e decode (46 ms per step, above the 26 ms limit).
+- Take-away line and figure, for a later story: faster remote prefill does
+  not lower the bandwidth a split needs; it raises what the split can earn
+  (`figures/v6e_prefill.png`).
+
+### Exploratory observations (hypotheses, not findings)
+
+- With the controller sharing a process with the only decoder, forward
+  control messages are late in every run; with it sharing a process with a
+  prefill worker (experiment 08) they were not.
+- Three A100s prefilling at 22 req/s fail on TTFT (685 of 1,320), not TPOT:
+  the prefill chips are the limit there, as the calculator says.
+
+### Retro
+
+- Predicted wrongly, and what would have let me predict it. Claude: the
+  attainment at 22 req/s by 3 to 4 points, and a clean forward control path;
+  the pilot had already shown late handoffs, and the layout puts the
+  controller in the busiest process. Andrew made no prediction for this run.
+- First reading of the results that changed, and what changed it. Claude
+  first read the shortfall at 22 req/s as the effect of late handoffs; the
+  failing requests in the fast-link run turned out to have normal handoffs.
+
+### Next
+
+- Give the controller its own process in this layout and rerun the 22 req/s
+  points, to see whether the shortfall and the late messages go together.
+- Four v6e chips prefilling and more than one A100 decoding, the layout a
+  real deployment would use.

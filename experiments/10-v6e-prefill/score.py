@@ -22,6 +22,7 @@ RUNS = {
     "v6e-10.68rps-32gbps": ("tpu", 10.68, 641, ("fifo", 32.0, 50e-6)),
     "v6e-22rps-50gbps": ("tpu", 22.0, 1320, ("fifo", 50.0, 50e-6)),
     "v6e-22rps-70gbps": ("tpu", 22.0, 1320, ("fifo", 70.0, 50e-6)),
+    "v6e-22rps-70gbps-repeat": ("tpu", 22.0, 1320, ("fifo", 70.0, 50e-6)),
     "v6e-22rps-fast": ("tpu", 22.0, 1320, ("fifo", 674.0, 0.145e-3)),
     "a100-22rps-on-node": ("gpu", 22.0, 1320, ("independent", 674.0, 0.145e-3)),
 }

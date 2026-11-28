@@ -38,6 +38,10 @@ if [[ "${1:-}" == "--pilot" ]]; then
     v6e 10.68 128 pilot --sim-inter 674 0.145
     exit
 fi
+if [[ "${1:-}" == "--repeat-70" ]]; then      # the one point that passed within a point of the 90% line
+    v6e 22 1320 "v6e-22rps-70gbps-repeat" --sim-inter 70 0.05
+    exit
+fi
 v6e 10.68 641 "v6e-10.68rps-26gbps" --sim-inter 26 0.05
 v6e 10.68 641 "v6e-10.68rps-32gbps" --sim-inter 32 0.05
 v6e 22 1320 "v6e-22rps-50gbps" --sim-inter 50 0.05

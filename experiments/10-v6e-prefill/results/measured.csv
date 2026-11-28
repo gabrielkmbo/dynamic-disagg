@@ -1,0 +1,8 @@
+run,prefill,rate_rps,bandwidth_gbps,attainment_pct,predicted_pct,ttft_fails,tpot_fails,ttft_p50_ms,tpot_p90_ms,busiest_50_deliveries_in_transfer_times,late_handoff,latest_handoff_ms,late_req_meta,late_kv_done
+v6e-10.68rps-26gbps,v6e,10.68,26.0,45.55,46.49,0,349,66.4,39.33,0.997,13,12.20,0,3
+v6e-10.68rps-32gbps,v6e,10.68,32.0,99.22,99.06,0,5,66.4,22.19,0.997,16,16.61,0,41
+v6e-22rps-50gbps,v6e,22.0,50.0,5.68,8.03,0,1245,66.5,44.78,0.935,17,153.90,4,4
+v6e-22rps-70gbps,v6e,22.0,70.0,90.68,94.85,0,123,66.3,25.88,1.000,24,153.13,5,918
+v6e-22rps-70gbps-repeat,v6e,22.0,70.0,91.14,94.85,0,117,66.3,25.82,0.996,23,86.69,1,855
+v6e-22rps-fast,v6e,22.0,674.0,96.59,99.62,0,45,66.3,24.47,8.911,44,173.45,6,1320
+a100-22rps-on-node,A100,22.0,674.0,48.11,48.03,685,0,524.4,21.75,,2,0.42,0,1320
