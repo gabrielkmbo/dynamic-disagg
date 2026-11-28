@@ -373,6 +373,30 @@ Each point in the [90% frontier](landings-frontiers.csv.gz) covers at least `cei
 
 ## Isolating communication from prefill and decode
 
+### Concurrent KV transfers on the real TCP ports
+
+**Sixteen connections delivered 4.10–4.56 Gb/s of verified KV in aggregate. The frozen mixed engine lost to the matched all-A100 split on all three real traces.** Going from the frozen connection counts to 16 raised total throughput and increased the average time to deliver one cache.
+
+| Workload | Frozen connections | Probe at frozen count (Gb/s total) | 16-stream probe (Gb/s total / per busy stream) | Actual serving (Gb/s total) | Real requests beating both A100 bounds | First winning simulated Gb/s per transfer |
+|---|---:|---:|---:|---:|---:|---:|
+| A · 81 MiB | 3 | 1.46 | 4.56 / 0.31 | 1.29 | 22/900 (2.4%) | 15 |
+| B · 243 MiB | 2 | 1.07 | 4.10 / 0.30 | 0.94 | 0/510 | 70 |
+| C · 279 MiB | 2 | 1.01 | 4.20 / 0.31 | 1.01 | 0/690 | None through 200 |
+
+We sent real Qwen3-8B BF16 caches from the TPU host in `us-east1-d` to the A100 host in `us-central1-c`. Each persistent TCP connection carried one complete cache at a time. We overlapped 1, 2, 3, 4, 8 or 16 connections across the workload’s existing private serving ports. A used ports 34603–34605. B and C used 34604 and 34609. The frozen scheduler uses one connection per active prefill/decode rank pair, giving A three connections and B/C two each.
+
+![Measured aggregate KV payload bandwidth and bandwidth per active connection by workload](parallel-ports.png)
+
+The receiver verified 1,004 frames (157.41 GiB) across all 18 cases. Each connection warmed up with one frame, then sent complete frames for three eight-second windows. Timing starts before the sender hashes the frame and ends at the receiver’s verified acknowledgement. The aggregate includes the time for the last in-flight frames to finish. The rate per busy connection divides the same verified bits by the sum of the individual frame durations. Each workload reused the first request’s cache, checked against its original serving digest. The figures show useful payload bandwidth including both hosts’ checksum work.
+
+Jan’s arrival rates offer 3.40, 17.33 and 26.91 Gb/s of KV on A, B and C. Only A’s average demand fits inside its 16-stream measurement. B’s average time to send and acknowledge a cache grew from 3.8 s at two streams to 6.8 s at 16. These larger-stream tests measured transport only. The end-to-end measurements below retain the frozen scheduler’s connection counts.
+
+![Fraction of requests strictly beating both all-A100 latency bounds on real TCP and in the live bandwidth sweep](real-vs-sim-ports.png)
+
+The physical points reuse all 2,100 requests from the frozen four-chip direct-TCP runs. The line chart uses Andrew’s 72 live compute runs with a modeled KV handoff at 50 µs one-way startup. The earlier one-byte direct-TCP probe measured a 36.8 ms round trip on the physical route. It grants the specified bandwidth to **each active transfer**. Each mixed request must beat both the TTFT and TPOT bounds of its workload’s measured all-A100 split. Full GPU-reference output matches on real direct TCP were 380/900 (A), 209/510 (B), and 434/690 (C). The simulator uses synthetic KV. [Physical TTFT, TPOT and joint scores](zone-transport.csv) · [Request logs and checksums](zone-transport.zip) · [All-A100 controls](physical-pd.zip) · [Simulated sweep](live-bandwidth.csv)
+
+Run `python3 plot_parallel_kv.py` from this directory to audit the archives and regenerate both plots and the bandwidth table. To repeat a probe, expose one TPU chip to the frozen engine and run `parallel_kv.py export CACHE_DIR WEIGHTS_DIR` in its Python environment. Start `parallel_kv.py receive B 16 GPU_PRIVATE_IP --peer TPU_PRIVATE_IP` on the GPU host, then `parallel_kv.py send B 16 GPU_PRIVATE_IP --folder CACHE_DIR` on the TPU host. Substitute a workload and stream count from the grid. [Probe](parallel_kv.py) · [Scoring and plotting](plot_parallel_kv.py) · [Per-frame timings and receipts](parallel-ports.json.gz) · [Bandwidth by workload and stream count](parallel-ports.csv)
+
 ### Bandwidth sweep in Andrew’s live simulator
 
 **TPU prefill + A100 decode beat the matched all-A100 split at every tested speed from 15 through 200 Gb/s on A (13/24 speeds), at 70, 100 and 200 Gb/s on B (3/24), and at no tested speed on C (0/24).** At 10 Gb/s, A missed by two requests (808/900). B reached 428/510 at 50 Gb/s and 470/510 at 70 Gb/s. C peaked at 601/690 (87.1%) at 200 Gb/s. These are observed wins on the sampled grid. All 72 traces and 50,400 offered requests completed.

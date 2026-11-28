@@ -141,6 +141,10 @@ Frozen greedy emits the highest-scoring token from the target model at every ste
 
 ## Communication, simulation and validation
 
+### How much bandwidth did concurrent transfers get on the real ports?
+
+The direct-TCP probe sent checksummed 81, 243 and 279 MiB caches across the two VM hosts. The serving comparison counts requests that beat both matched all-A100 latency bounds. [Measured bandwidth at 1–16 connections](parallel-ports.png) · [Physical A/B/C runs alongside the live simulator](real-vs-sim-ports.png) · [Receipts and rebuild command](README.md#concurrent-kv-transfers-on-the-real-tcp-ports)
+
 ### Where does mixed serving beat all-A100 as bandwidth increases?
 
 Andrew’s clock-adjusted simulator runs TPU prefill and A100 decode on Jan’s full A/B/C traces. The heatmap counts requests beating both all-A100 bounds. At 100 Gb/s A and B passed, while C reached 79.1%. [Bandwidth sweep heatmap](live-bandwidth.png) · [Individual requests at 100 Gb/s](live-bandwidth-100.png) · [Runs and method](README.md#bandwidth-sweep-in-andrews-live-simulator)
