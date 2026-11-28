@@ -92,7 +92,8 @@ def busy_gpus():
             for pid in listing]
 
 
-def run(out, workloads, dry_run):
+def run(out, workloads, dry_run, points=POINTS, modes=("sd",)):
+    """Greedy once per workload, then every mode at every round trip, modes side by side."""
     head = subprocess.run(["git", "-C", str(ENGINE), "rev-parse", "HEAD"], capture_output=True, text=True)
     assert head.stdout.strip() == ENGINE_COMMIT, "Gabe's engine tree is not at the pinned commit"
     busy = busy_gpus()
@@ -102,7 +103,8 @@ def run(out, workloads, dry_run):
     for work in workloads:
         dest = out / work
         arms = [("greedy", "sequential", "ar", 0.0)] + [
-            (f"drafting-rt{rt:g}", "selected", "sd", rt) for rt in POINTS[work]]
+            (f"{'drafting' if mode == 'sd' else mode}-rt{rt:g}", "selected", mode, rt)
+            for rt in points[work] for mode in modes]
         for name, policy, mode, round_trip in arms:
             cmd = [PYTHON, "-u", str(Path(__file__).resolve()), "--entrypoint", "--hardware", "a100",
                    "--target", TARGET, "--draft", DRAFT, "--slots", "GGGG", "--layouts", "direct",
