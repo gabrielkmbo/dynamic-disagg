@@ -375,6 +375,20 @@ Each point in the [90% frontier](landings-frontiers.csv.gz) covers at least `cei
 
 ### Workload A with 16 serving connections
 
+**The 16-stream mixed run fell short of the matched all-A100 split at 90% joint attainment.** 46/900 requests beat both all-A100 latency bounds. The frozen three-stream run achieved this for 22/900.
+
+| Measured 1P/3D system | Joint-90 TTFT (ms) | Joint-90 TPOT (ms/token) | Strictly below both all-A100 bounds | Jan SLO passes | Full outputs matching all-A100 |
+|---|---:|---:|---:|---:|---:|
+| All-A100 | 143.20 | 23.174 | Reference | 900/900 | 900/900 |
+| TPU prefill, 3 streams | 238,467.14 | 33.049 | 22/900 | 22/900 | 380/900 |
+| TPU prefill, 16 streams | 3,165.24 | 30.098 | 46/900 | 109/900 | 379/900 |
+
+The receiver verified all 900 caches against the frozen mixed run. All 16 sockets carried requests. Up to 14 cache payloads overlapped at the receivers, with a time average of 6.22. Full serving delivered 3.26 Gb/s of verified KV, compared with 1.29 Gb/s at three streams. Complete greedy outputs matched the frozen mixed run on 410/900 requests.
+
+![Workload A on all-A100 and on TPU prefill with three or sixteen real TCP connections](a16-serving.png)
+
+[Exact joint scores, companion bounds and output parity](a16-serving.csv) · [Requests, receiver-side transfer times and checksums](a16-serving.zip)
+
 This experiment changes the physical KV transport on Jan’s 900-request A trace. One TPU handles prefill and three A100s handle decode. The decoders retain their original ports, with 6, 5 and 5 persistent connections opened before arrivals. Each request sends its entire 81 MiB cache over one connection. The prefill worker keeps the frozen cap of 16 pending sends and each decoder keeps 64 slots. The comparison uses the saved direct-TCP three-stream run and the matched four-A100 control.
 
 A mixed win requires at least 810 of the 900 requests to fall strictly below both all-A100 bounds, 143.205 ms TTFT and 23.174 ms/token TPOT. The frozen three-stream run achieved this for 22 requests. To score a new run, use `python3 a16_serving.py --pack RUN_DIR` from this directory. The scorer verifies the 900 caches against the three-stream receipts, checks which sockets actually carried each request, and compares every output token with both controls. [Transport](physical_pd.py) · [Scorer](a16_serving.py)

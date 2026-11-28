@@ -141,6 +141,10 @@ Frozen greedy emits the highest-scoring token from the target model at every ste
 
 ## Communication, simulation and validation
 
+### Does workload A benefit from sixteen real KV connections?
+
+With TPU prefill and A100 decode, 46/900 requests beat both all-A100 bounds at 16 connections, compared with 22/900 at three. [Three-arm comparison](a16-serving.png) · [Data and method](README.md#workload-a-with-16-serving-connections)
+
 ### How much bandwidth did concurrent transfers get on the real ports?
 
 The direct-TCP probe sent checksummed 81, 243 and 279 MiB caches across the two VM hosts. The serving comparison counts requests that beat both matched all-A100 latency bounds. [Measured bandwidth at 1–16 connections](parallel-ports.png) · [Physical A/B/C runs alongside the live simulator](real-vs-sim-ports.png) · [Receipts and rebuild command](README.md#concurrent-kv-transfers-on-the-real-tcp-ports)
