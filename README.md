@@ -2,6 +2,15 @@
 
 Experiments in prefill/decode disaggregation on four A100-SXM4 40 GB GPUs or four TPU v6e chips. The [frozen baseline guide](experiments/03-frozen-baseline/README.md) covers both engines, KV handoff, matched serving results and reproduction commands.
 
+## Experiment results
+
+| Study | Where to start |
+|---|---|
+| GPU and TPU engines, kernels, and KV handoff | [Frozen baseline guide](experiments/03-frozen-baseline/README.md) |
+| Workload shapes, offered rates, and SLOs | [Jan’s four-A100 workload study](experiments/04-workload-split-flash2/results.md) |
+| Whole and split drafting, SD/SSD placement, and mixed serving | [Experiment report](experiments/05-spec-disaggregation/README.md) · [Figures, raw data, and rebuild commands](experiments/05-spec-disaggregation/figures.md) |
+| TPU prefill and A100 decode over real TCP | [Full-trace A/B/C comparison](experiments/05-spec-disaggregation/README.md#same-zone-versus-cross-region-tcp-and-ssh) · [Workload A with 16 streams](experiments/05-spec-disaggregation/README.md#workload-a-with-16-serving-connections) |
+
 ## Workloads for new experiments
 
 Use `--workload A`, `B`, or `C` to compare placements and links. These presets reuse Jan's committed traces and read their SLOs from the [26 ms serving results](experiments/04-workload-split-flash2/tpot26/serving.csv). The offered rates below are Jan's selections. Each run uses seeded Poisson arrivals (1234) and scores the fraction of offered requests meeting **both** limits. The reference target is 90%.

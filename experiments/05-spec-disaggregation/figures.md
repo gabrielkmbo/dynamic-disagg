@@ -199,6 +199,30 @@ Rebuild with [`python3 scripts/plot_archived.py gimlet`](scripts/plot_archived.p
 
 ## Communication, simulation and validation
 
+### Does workload A benefit from sixteen real KV connections?
+
+With TPU prefill and A100 decode, 46/900 requests beat both all-A100 bounds at 16 connections, compared with 22/900 at three. [Three-arm comparison](figures/communication/a16-serving.png) · [Data and method](README.md#workload-a-with-16-serving-connections)
+
+[Scores](results/communication/a16-serving.csv) · [Request and transfer records](runs/communication/a16-serving.zip) · [Rebuild with `python3 scripts/a16_serving.py`](scripts/a16_serving.py).
+
+### How much bandwidth did concurrent transfers get on the real ports?
+
+The direct-TCP probe sent checksummed 81, 243 and 279 MiB caches across the two VM hosts. The serving comparison counts requests that beat both matched all-A100 latency bounds. [Measured bandwidth at 1–16 connections](figures/communication/parallel-ports.png) · [Physical A/B/C runs alongside the live simulator](figures/communication/real-vs-sim-ports.png) · [Receipts and rebuild command](README.md#concurrent-kv-transfers-on-the-real-tcp-ports)
+
+[Raw port timings](runs/communication/parallel-ports.json.gz) · [Measured rates](results/communication/parallel-ports.csv) · [Rebuild with `python3 scripts/plot_parallel_kv.py`](scripts/plot_parallel_kv.py).
+
+### Where does mixed serving beat all-A100 as bandwidth increases?
+
+Andrew’s clock-adjusted simulator runs TPU prefill and A100 decode on Jan’s full A/B/C traces. The heatmap counts requests beating both all-A100 bounds. At 100 Gb/s A and B passed, while C reached 79.1%. [Bandwidth sweep heatmap](figures/communication/live-bandwidth.png) · [Individual requests at 100 Gb/s](figures/communication/live-bandwidth-100.png) · [Runs and method](README.md#bandwidth-sweep-in-andrews-live-simulator)
+
+[Per-request archive](runs/communication/live-bandwidth.zip) · [Sweep scores](results/communication/live-bandwidth.csv) · [Rebuild with `python3 scripts/live_bandwidth.py --score runs/communication/live-bandwidth.zip`](scripts/live_bandwidth.py).
+
+### Does a faster KV link change which placement wins?
+
+Cross-region direct TCP improved TTFT over SSH on A/B/C. The closest mixed result in Andrew’s concurrent same-zone simulation was A, where 785/900 requests beat both all-A100 bounds and 810 were needed. [Joint attainment heatmap](figures/communication/zone-transport.png) · [TTFT and TPOT heatmaps](figures/communication/zone-latencies.png) · [Shared-bandwidth sweep](figures/communication/zone-bandwidth.png) · [Runs and method](README.md#same-zone-versus-cross-region-tcp-and-ssh)
+
+[Measured and modeled inputs](runs/communication/zone-transport.zip) · [Scores](results/communication/zone-transport.csv) · [Rebuild with `python3 scripts/zone_transport.py`](scripts/zone_transport.py).
+
 ### Can TPU prefill improve full-trace A100 serving?
 
 The comparison holds the four-chip split fixed on each of Jan’s workloads. Filled markers show physical runs. Open diamonds use the shared 100 Gb/s simulation. Ratios compare the two measured systems within each workload. [Request records, bounds and method](README.md#tpu-prefill-to-a100-decode-on-the-real-vm-link)

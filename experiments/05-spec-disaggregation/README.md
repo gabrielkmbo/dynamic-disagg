@@ -16,6 +16,12 @@ python3 -m unittest discover -s tests -t .           # CPU regression tests
 
 **On four A100s, the cuBLASLt five-token verifier let both SD and SSD beat same-placement greedy on TTFT and TPOT across Jan’s A/B/C prefixes. The original four-token sweep had no repeatable latency win across 24 placements. Four v6e chips also improved TPOT on the 4,096-input, 512-output coding prompt.** In the recording, Gabe owned the frozen compute engines (25:00–29:08), whole versus split drafter placement, speculative depth, the lightweight next-round predictor and its placement (50:00–57:30). Jan supplied the committed workloads. Andrew supplied the cross-machine communication pipeline. The later multirow-verifier tuning is a separate follow-up.
 
+### Measurement coverage
+
+Both Gimlet studies have paper-curve reconstructions and four-chip Qwen adaptations. The placement matrix covers 24 GPU/TPU layouts on each of A/B/C, with ordinary SD, next-round SSD and a same-placement greedy control. Each run uses Jan’s first ten arrivals. Predictor trials on selected placements compare host CPU, A100 and v6e. [Gimlet methods](guides/gimlet.md) · [Predictor placement](guides/ssd.md) · [Measured matrix](results/serving/placement-greedy-speedups.csv)
+
+The separate prefill/decode comparison uses all 900/510/690 requests over direct TCP and SSH. The 16-stream end-to-end repeat covers A. The same-zone and 100 Gb/s scenarios model the link. Mixed-system board power and original Corsair hardware were unavailable. [Full-trace transport comparison](#same-zone-versus-cross-region-tcp-and-ssh) · [16-stream A result](#workload-a-with-16-serving-connections)
+
 ### Four-chip serving results
 
 The table holds placement fixed at two target-prefill chips, one whole-drafter chip and one target-verifier chip. Greedy reserves the same chips with drafting disabled. Each cell is **TTFT in seconds / TPOT in ms** for the same nine of ten offered requests within that run. SD uses four draft tokens per round. SSD overlaps a prediction of the next draft with current verification. All 18 groups matched frozen greedy on 10/10 outputs and met Jan’s fixed limits on 1/10. Waiting for the single decode lane dominates TTFT here. [Per-request scores](results/serving/matched-baselines.csv) · [Separate serving-engine baselines](figures/serving/measured-baselines.png)
@@ -380,6 +386,119 @@ The [earlier frozen-engine archive](runs/serving/frozen-serving.zip) preserves t
 Each point in the [90% frontier](results/serving/landings-frontiers.csv.gz) covers at least `ceil(0.9 × offered)` of the **same requests** on both metrics. Among feasible pairs we report the one minimizing the larger of TTFT/Jan’s TTFT limit and TPOT/26 ms, breaking ties by lower TTFT. [Scores](results/serving/landings-scores.csv) also give the original fixed limits, joint passes and denominator. An unfinished request misses both metrics. Regenerate from this directory with `python3 scripts/score.py runs/serving/landings.csv.gz`.
 
 ## Isolating communication from prefill and decode
+
+### Workload A with 16 serving connections
+
+**The 16-stream mixed run fell short of the matched all-A100 split at 90% joint attainment.** 46/900 requests beat both all-A100 latency bounds. The frozen three-stream run achieved this for 22/900.
+
+| Measured 1P/3D system | Joint-90 TTFT (ms) | Joint-90 TPOT (ms/token) | Strictly below both all-A100 bounds | Jan SLO passes | Full outputs matching all-A100 |
+|---|---:|---:|---:|---:|---:|
+| All-A100 | 143.20 | 23.174 | Reference | 900/900 | 900/900 |
+| TPU prefill, 3 streams | 238,467.14 | 33.049 | 22/900 | 22/900 | 380/900 |
+| TPU prefill, 16 streams | 3,165.24 | 30.098 | 46/900 | 109/900 | 379/900 |
+
+The receiver verified all 900 caches against the frozen mixed run. All 16 sockets carried requests. Up to 14 cache payloads overlapped at the receivers, with a time average of 6.22. Full serving delivered 3.26 Gb/s of verified KV, compared with 1.29 Gb/s at three streams. Complete greedy outputs matched the frozen mixed run on 410/900 requests.
+
+Median wait to start prefill fell from 120.77 s at three streams to 17.77 ms at 16. That raised the number beating the all-A100 TTFT bound from 22 to 609. The number beating its TPOT bound fell from 613 to 87. At 16 streams the median first-to-second token gap was 1.47 s, compared with 58 ms on all-A100. Even after that handoff, the median per-request average gap between later tokens was 25.93 ms at 16 streams, versus 16.31 ms at three streams and 22.11 ms on all-A100.
+
+![Workload A on all-A100 and on TPU prefill with three or sixteen real TCP connections](figures/communication/a16-serving.png)
+
+[Exact joint scores, companion bounds and output parity](results/communication/a16-serving.csv) · [Requests, receiver-side transfer times and checksums](runs/communication/a16-serving.zip)
+
+This experiment changes the physical KV transport on Jan’s 900-request A trace. One TPU handles prefill and three A100s handle decode. The decoders retain their original ports, with 6, 5 and 5 persistent connections opened before arrivals. Each request sends its entire 81 MiB cache over one connection. The prefill worker keeps the frozen cap of 16 pending sends and each decoder keeps 64 slots. The comparison uses the saved direct-TCP three-stream run and the matched four-A100 control.
+
+A mixed win requires at least 810 of the 900 requests to fall strictly below both all-A100 bounds, 143.205 ms TTFT and 23.174 ms/token TPOT. The frozen three-stream run achieved this for 22 requests. Rebuild the published comparison with `python3 scripts/a16_serving.py`. To score a new run, use `python3 scripts/a16_serving.py --pack RUN_DIR` from this directory. The scorer verifies the 900 caches against the three-stream receipts, checks which sockets actually carried each request, and compares every output token with both controls. [Transport](scripts/physical_pd.py) · [Scorer](scripts/a16_serving.py)
+
+### Concurrent KV transfers on the real TCP ports
+
+**Sixteen connections delivered 4.10–4.56 Gb/s of verified KV in aggregate. The frozen mixed engine lost to the matched all-A100 split on all three real traces.** Going from the frozen connection counts to 16 raised total throughput and increased the average time to deliver one cache.
+
+| Workload | Frozen connections | Probe at frozen count (Gb/s total) | 16-stream probe (Gb/s total / per busy stream) | Actual serving (Gb/s total) | Real requests beating both A100 bounds | First winning simulated Gb/s per transfer |
+|---|---:|---:|---:|---:|---:|---:|
+| A · 81 MiB | 3 | 1.46 | 4.56 / 0.31 | 1.29 | 22/900 (2.4%) | 15 |
+| B · 243 MiB | 2 | 1.07 | 4.10 / 0.30 | 0.94 | 0/510 | 70 |
+| C · 279 MiB | 2 | 1.01 | 4.20 / 0.31 | 1.01 | 0/690 | None through 200 |
+
+We sent real Qwen3-8B BF16 caches from the TPU host in `us-east1-d` to the A100 host in `us-central1-c`. Each persistent TCP connection carried one complete cache at a time. We overlapped 1, 2, 3, 4, 8 or 16 connections across the workload’s existing private serving ports. A used ports 34603–34605. B and C used 34604 and 34609. The frozen scheduler uses one connection per active prefill/decode rank pair, giving A three connections and B/C two each.
+
+![Measured aggregate KV payload bandwidth and bandwidth per active connection by workload](figures/communication/parallel-ports.png)
+
+The receiver verified 1,004 frames (157.41 GiB) across all 18 cases. Each connection warmed up with one frame, then sent complete frames for three eight-second windows. Timing starts before the sender hashes the frame and ends at the receiver’s verified acknowledgement. The aggregate includes the time for the last in-flight frames to finish. The rate per busy connection divides the same verified bits by the sum of the individual frame durations. Each workload reused the first request’s cache, checked against its original serving digest. The figures show useful payload bandwidth including both hosts’ checksum work.
+
+Jan’s arrival rates offer 3.40, 17.33 and 26.91 Gb/s of KV on A, B and C. Only A’s average demand fits inside its 16-stream measurement. B’s average time to send and acknowledge a cache grew from 3.8 s at two streams to 6.8 s at 16. These larger-stream tests measured transport only. The end-to-end measurements below retain the frozen scheduler’s connection counts.
+
+![Fraction of requests strictly beating both all-A100 latency bounds on real TCP and in the live bandwidth sweep](figures/communication/real-vs-sim-ports.png)
+
+The physical points reuse all 2,100 requests from the frozen four-chip direct-TCP runs. The line chart uses Andrew’s 72 live compute runs with a modeled KV handoff at 50 µs one-way startup. The earlier one-byte direct-TCP probe measured a 36.8 ms round trip on the physical route. It grants the specified bandwidth to **each active transfer**. Each mixed request must beat both the TTFT and TPOT bounds of its workload’s measured all-A100 split. Full GPU-reference output matches on real direct TCP were 380/900 (A), 209/510 (B), and 434/690 (C). The simulator uses synthetic KV. [Physical TTFT, TPOT and joint scores](results/communication/zone-transport.csv) · [Request logs and checksums](runs/communication/zone-transport.zip) · [All-A100 controls](runs/communication/physical-pd.zip) · [Simulated sweep](results/communication/live-bandwidth.csv)
+
+Run `python3 scripts/plot_parallel_kv.py` from this directory to audit the archives and regenerate both plots and the bandwidth table. To repeat a probe, expose one TPU chip to the frozen engine and run `python3 scripts/parallel_kv.py export CACHE_DIR WEIGHTS_DIR` in its Python environment. Start `python3 scripts/parallel_kv.py receive B 16 GPU_PRIVATE_IP --peer TPU_PRIVATE_IP` on the GPU host, then `python3 scripts/parallel_kv.py send B 16 GPU_PRIVATE_IP --folder CACHE_DIR` on the TPU host. Substitute a workload and stream count from the grid. [Probe](scripts/parallel_kv.py) · [Scoring and plotting](scripts/plot_parallel_kv.py) · [Per-frame timings and receipts](runs/communication/parallel-ports.json.gz) · [Bandwidth by workload and stream count](results/communication/parallel-ports.csv)
+
+### Bandwidth sweep in Andrew’s live simulator
+
+**TPU prefill + A100 decode beat the matched all-A100 split at every tested speed from 15 through 200 Gb/s on A (13/24 speeds), at 70, 100 and 200 Gb/s on B (3/24), and at no tested speed on C (0/24).** At 10 Gb/s, A missed by two requests (808/900). B reached 428/510 at 50 Gb/s and 470/510 at 70 Gb/s. C peaked at 601/690 (87.1%) at 200 Gb/s. These are observed wins on the sampled grid. All 72 traces and 50,400 offered requests completed.
+
+![TTFT and TPOT speedups with per-request joint attainment across the complete live bandwidth sweep](figures/communication/live-bandwidth.png)
+
+The sweep uses Andrew’s clock-adjusted TPU prefill and A100 decode workers on Jan’s full traces. It covers the original 24 bandwidth values from 0.5 to 200 Gb/s, including 100 Gb/s, at 50 µs one-way startup. Each active KV handoff receives the specified bandwidth. The [shared-link calculator sweep](results/communication/zone-bandwidth.csv) instead serializes bytes across all transfers. Hardware compute and queueing are live in the simulator. KV payload contents and link delays are synthetic.
+
+A mixed win requires at least 810/900 A, 459/510 B or 621/690 C requests to fall strictly below **both** latency bounds from the [matched four-A100 controls](results/communication/physical-pd-scores.csv). The scorer checks the workload, engine source, model revision, arrival sequence, output lengths and token timestamps. It retains the raw-log SHA-256 and clock-lateness counters for each run. [Sweep launcher and scoring code](scripts/live_bandwidth.py)
+
+**At 100 Gb/s per transfer, mixed won on A and B and fell short on C.** Every request on all three traces beat the all-A100 first-token bound. TPOT determined the pass count. All 2,100 requests met Jan’s original SLOs.
+
+| Workload | All-A100 TTFT / TPOT (ms) | Mixed TTFT / TPOT (ms) | Mixed below both bounds |
+|---|---:|---:|---:|
+| A · 1P/3D | 143.20 / 23.174 | 58.52 / 23.145 | 822/900 (91.3%) |
+| B · 2P/2D | 305.05 / 19.950 | 125.84 / 19.914 | 479/510 (93.9%) |
+| C · 2P/2D | 360.75 / 15.438 | 158.24 / 15.706 | 546/690 (79.1%) |
+
+![Per-request TTFT and TPOT at 100 Gb/s](figures/communication/live-bandwidth-100.png)
+
+For Jan’s original SLOs, the first sampled bandwidth reaching 90% was 0.5 Gb/s for A (900/900), 2 Gb/s for B (510/510) and 3.6 Gb/s for C (682/690). The CSV includes these counts alongside joint wins against all-A100 and each mixed run’s fastest TTFT and TPOT with their companion bounds. [Joint-90 scores and counts](results/communication/live-bandwidth.csv) · [Per-request timing archive and source hashes](runs/communication/live-bandwidth.zip)
+
+On C, the first-to-second-token gap averaged 54.80 ms with mixed serving and 40.35 ms on all-A100. It spans KV handoff, admission and the first decode step. Later gaps averaged 14.56 ms on both placements. Dividing that 14.45 ms extra first gap over C’s 63 output gaps adds about 0.23 ms/token. This accounts for the difference in **mean** TPOT (15.20 vs 14.97 ms). The table reports the joint-90 bounds.
+
+At 100 Gb/s, the simulator reported two late forward handoff messages on A and zero on B/C. All three runs reported late return acknowledgements for every request. The default 40 ms decode-clock lag can delay a prefill worker learning that a transfer finished, which matters if its pending-send slots fill. The table retains the observed end-to-end timings. Each bandwidth uses one replay of the same arrivals, and the A/B TPOT margins at 100 Gb/s are under 0.04 ms/token. [Andrew’s clock and backpressure model](../../docs/kv-sim/DESIGN.md#the-trade-off-made-by-the-decode-lag-d8)
+
+To regenerate the figures, run `python3 scripts/live_bandwidth.py --score runs/communication/live-bandwidth.zip` in this directory. Add `--partial` for an incomplete archive. The launch and pack modes use the same two-host runtime as the [zonal experiment](runs/communication/zone-transport.zip). Each trace uses the frozen engine at `d0afe9c`, seed 1234, and 64 slots per A100 decoder.
+
+### Same-zone versus cross-region TCP and SSH
+
+**All-A100 won the measured cross-region comparison on A, B and C.** Direct TCP cut mixed TTFT by 66%, 41% and 46% relative to SSH. With Andrew’s concurrent simulator, same-zone TCP gave mixed serving a faster first token on every workload. Subsequent tokens were slower than all-A100 on all three. A came closest to a joint win.
+
+Each run uses Jan’s arrivals and the same four-chip split with Qwen3-8B. The paired numbers below are TTFT / TPOT in milliseconds, met simultaneously by at least 90% of the offered requests in that run. The final column counts requests in the same-zone TCP simulator that beat **both** corresponding all-A100 bounds.
+
+| Workload, input → output | All-A100, measured | Mixed same-zone TCP, simulated | Below both all-A100 bounds |
+|---|---:|---:|---:|
+| A · 576 → 1,472 · 1P/3D | 143.20 / 23.17 | 58.42 / 23.24 | 785/900 (87.2%) |
+| B · 1,728 → 320 · 2P/2D | 305.05 / 19.95 | 125.88 / 20.97 | 290/510 (56.9%) |
+| C · 1,984 → 64 · 2P/2D | 360.75 / 15.44 | 159.47 / 21.61 | 0/690 |
+
+The heatmap outlines a win when at least 810/900, 459/510 or 621/690 mixed requests beat both bounds. Jan’s published SLOs are a separate, looser target. On same-zone TCP, the concurrent simulator passed those SLOs on 899/900, 510/510 and 690/690 requests.
+
+![Fraction of requests meeting the measured all-A100 joint bounds](figures/communication/zone-transport.png)
+
+![Balanced joint-90 TTFT and TPOT by workload, geography and transport](figures/communication/zone-latencies.png)
+
+The assigned v6e slice is in `us-east1-d` and the A100s are in `us-central1-c`. The project account used for inventory could not list additional instances. Google lists both accelerator types in `us-central1-b`; physical same-zone serving requires a separate allocation. The same-zone scenarios here use **TPU-host loopback** measurements plus an assumed **50 µs** of one-way network startup. Both host endpoints, encryption for SSH, and the payload checksums are included in the calibration. Actual intra-zone throughput remains unmeasured. [TPU locations](https://cloud.google.com/tpu/docs/regions-zones) · [GPU locations](https://cloud.google.com/compute/docs/regions-zones/gpu-regions-zones)
+
+| Link input | Direct TCP | OpenSSH forwarding |
+|---|---:|---:|
+| Cross-region, measured single-stream effective bandwidth | 0.52–0.53 Gb/s | 0.41 Gb/s |
+| Same-zone proxy, measured on host loopback | 5.94–6.01 Gb/s | 2.70–2.73 Gb/s |
+
+Each group used five timed frames per KV size (81, 243 and 279 MiB) after warmup. The sender hashes each frame, waits for the receiver to verify it and records time to acknowledgement. Effective bandwidth excludes the median one-byte round trip. The simulator charges half that round trip as a one-way startup, plus the assumed 50 µs only for the same-zone proxy. Separate probe passes estimate effective transport on this route; the numbers include application processing.
+
+Andrew’s concurrent simulator runs real prefill and decode workers with clock correction and synthetic KV on the receiving side. His calculator merges the archived isolated TPU-prefill and GPU-decode profiles in virtual time. Both give each concurrent transfer its specified bandwidth. The shared-link column keeps the same calculator and serializes payload bytes over one common bandwidth budget. A win visible only with independent handoffs depends on parallel bandwidth that the deployment must sustain. The actual direct-TCP experiment keeps the SSH control channel and sends the real KV frames directly over private TCP. [Simulator design](../../docs/kv-sim/DESIGN.md) · [Calculator design](../../docs/kv-sim/CALCULATOR.md)
+
+**Measured cross-region.** Direct TCP put 22/900, 0/510 and 0/690 requests below both all-A100 bounds, compared with 12/900, 0/510 and 0/690 for SSH. The real serving pipeline sustained 1.29, 0.94 and 1.01 Gb/s of checksummed KV in aggregate over direct TCP. The workloads offered 3.40, 17.33 and 26.91 Gb/s. While earlier requests held the bounded send slots, later arrivals waited to begin prefill. For C the median wait fell from 20.5 minutes on SSH to 11.4 minutes on direct TCP. Median TPU prefill compute was 66 ms on both. These measurements cover the entire host-to-host path, including staging and checksums. They cannot isolate geography alone.
+
+**Modeled same-zone.** Andrew’s profile calculator predicted 900/900 A requests under both all-A100 bounds on TCP with either link-sharing rule. The concurrent simulator reached 785/900. Its TPOT was 23.24 ms against the all-A100 bound of 23.17 ms. On SSH the predictions for A ranged from 900/900 with independent bandwidth per handoff to 39/900 with one shared link. The concurrent simulator reached 742/900. These single runs use the same arrival seed. All eight B/C simulator runs had zero late control messages. Across the four A runs, five handoff messages and one dispatch message arrived late, by up to 191 ms. A’s narrow TPOT difference merits a physical same-zone repeat.
+
+**Output checks.** On each real path the receiver verified all 2,100 KV frames (380.21 GiB per path). Between direct TCP and SSH, all per-request cache hashes and first tokens matched. Full greedy continuations matched on 385/900 A, 272/510 B and 690/690 C. Against all-A100, the direct-TCP full-output counts were 380/900, 209/510 and 434/690. Different serving schedules can change the decode batches. This experiment did not isolate the cause of the later token differences. Simulator output uses synthetic KV and supports timing comparisons only.
+
+At fixed 50 µs startup the first sampled shared capacity to put 90% strictly below both all-A100 bounds was **3.7 Gb/s** for A (841/900) and **48 Gb/s** for B (459/510). C reached **602/690** at 200 Gb/s and stayed below 90% across this grid. These are sampled capacities for these arrivals and compute profiles. Decode batch occupancy changes with transfer timing, so neighboring samples can change in either direction. [Bandwidth sweep plot](figures/communication/zone-bandwidth.png) · [Counts at each capacity](results/communication/zone-bandwidth.csv)
+
+Run `python3 scripts/zone_transport.py` in this directory to regenerate the plots and tables. The score CSV gives each balanced pair, Jan’s SLO count, and the separate best TTFT and TPOT with their companion bounds. The archive contains the direct-TCP request logs, KV checksums, compact simulator timings, source-log hashes, probe samples and launchers. [Exact scores](results/communication/zone-transport.csv) · [Experiment inputs](runs/communication/zone-transport.zip) · [KV-size probe](scripts/zone_probe.py)
 
 ### TPU prefill to A100 decode on the real VM link
 

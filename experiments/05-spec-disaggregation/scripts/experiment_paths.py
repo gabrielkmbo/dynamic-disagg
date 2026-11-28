@@ -18,3 +18,12 @@ def input_path(value):
             if candidate.is_file():
                 return candidate
     return path
+
+
+def communication_outputs(override=None):
+    """Return the table and figure directories, honoring a single export directory."""
+    tables = override or RESULTS / "communication"
+    figures = override or HERE / "figures" / "communication"
+    for directory in (tables, figures):
+        directory.mkdir(parents=True, exist_ok=True)
+    return tables, figures
