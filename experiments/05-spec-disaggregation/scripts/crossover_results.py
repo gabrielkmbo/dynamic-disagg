@@ -6,8 +6,9 @@ import json
 from statistics import median
 from zipfile import ZipFile
 
+from experiment_paths import RESULTS, RUNS
 from ablation_results import load_native
-from score import HERE, presets, summarize, write_table
+from score import presets, summarize, write_table
 from spec_replay import arrival_trace
 
 
@@ -189,6 +190,6 @@ def scores(path, reference):
 
 if __name__ == "__main__":
     write_table(
-        HERE / "link-crossover.csv",
-        list(scores(HERE / "link-crossover.zip", HERE / "exact-native.jsonl.gz")),
+        RESULTS / "communication/link-crossover.csv",
+        list(scores(RUNS / "communication/link-crossover.zip", RUNS / "token-audits/exact-native.jsonl.gz")),
     )

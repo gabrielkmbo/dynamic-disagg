@@ -6,9 +6,9 @@ import io
 import math
 import sys
 from collections import defaultdict
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+from experiment_paths import HERE, RESULTS, RUNS, input_path
+
 sys.path.insert(0, str(HERE.parent / "03-frozen-baseline"))
 sys.path.insert(0, str(HERE.parents[1] / "scripts"))
 from attainment import frontier  # noqa: E402
@@ -139,5 +139,8 @@ def score_file(path, prefix):
 
 
 if __name__ == "__main__":
-    path = Path(sys.argv[1])
-    score_file(path, path.with_name(path.name.split(".")[0]))
+    path = input_path(sys.argv[1])
+    prefix = path.with_name(path.name.split(".")[0])
+    if path.resolve() == RUNS / "serving/landings.csv.gz":
+        prefix = RESULTS / "serving/landings"
+    score_file(path, prefix)

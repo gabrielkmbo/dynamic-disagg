@@ -11,8 +11,9 @@ import sys
 from threading import Barrier, Event, local
 from time import perf_counter_ns
 
+from experiment_paths import RUNS
 from mixed_serving import Peer, receive, send, service
-from score import HERE, presets
+from score import presets
 from ssd import jan_prompt, predict_outcome, records
 from spec_replay import DRAFT_KV, TARGET_KV
 
@@ -250,7 +251,7 @@ def cpu_responder(src, out):
 def cpu_queries(src, out, hw):
     """Sample early, middle and late eligible rounds from each independent SD control."""
     samples, seen = [], set()
-    for r in records([HERE / "exact-native.jsonl.gz"]):
+    for r in records([RUNS / "token-audits/exact-native.jsonl.gz"]):
         if (
             r.get("mode") != "sd"
             or r.get("target_device") != hw

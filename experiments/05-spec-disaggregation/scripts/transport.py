@@ -3,11 +3,11 @@
 import csv
 from bisect import bisect_left
 import json
-from pathlib import Path
 from statistics import median
 
-HERE = Path(__file__).resolve().parent
-with (HERE / "links.csv").open() as stream:
+from experiment_paths import RESULTS, RUNS
+
+with (RESULTS / "communication/links.csv").open() as stream:
     LOCAL = {}
     for row in csv.DictReader(stream):
         if row["status"] == "measured":
@@ -18,7 +18,7 @@ with (HERE / "links.csv").open() as stream:
 
 def cloud_parameters():
     """Fit bulk slope using the two largest archived direct SSH and checksum transfers."""
-    with (HERE / "cloud-link.jsonl").open() as f:
+    with (RUNS / "communication/cloud-link.jsonl").open() as f:
         rows = [r for r in map(json.loads, f) if r["initiator"] == "consumer"]
     rows.sort(key=lambda r: r["bytes"])
 
@@ -28,7 +28,7 @@ def cloud_parameters():
     first, last = rows[-2:]
     ms_per_byte = (elapsed(last) - elapsed(first)) / (last["bytes"] - first["bytes"])
     # Ready handshakes in the producer probe cost one control RTT.
-    with (HERE / "cloud-link.jsonl").open() as f:
+    with (RUNS / "communication/cloud-link.jsonl").open() as f:
         rtts = [
             t["offer_to_ack_ms"] - t["payload_to_ack_ms"]
             for r in map(json.loads, f)

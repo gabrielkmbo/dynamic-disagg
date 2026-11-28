@@ -17,10 +17,10 @@ from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 
+from experiment_paths import RESULTS, RUNS
 import score
 
-HERE = Path(__file__).resolve().parent
-ARCHIVE = HERE / "native.jsonl.gz"
+ARCHIVE = RUNS / "verification/native.jsonl.gz"
 # Frozen-stage continuous-batching measurements and modeled results are scored separately.
 SOURCES = (
     "stage-*.jsonl",
@@ -227,8 +227,8 @@ def table(path):
             )
         )
     if rows:
-        score.write_table(HERE / "native-scores.csv", rows)
-        score.write_table(HERE / "native-frontiers.csv.gz", frontiers)
+        score.write_table(RESULTS / "verification/native-scores.csv", rows)
+        score.write_table(RESULTS / "verification/native-frontiers.csv.gz", frontiers)
     return rows
 
 

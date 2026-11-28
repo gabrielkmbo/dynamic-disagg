@@ -22,6 +22,7 @@ import sys
 import threading
 from time import perf_counter_ns
 
+from experiment_paths import RUNS
 from bulk_order import frame_order
 from light_predictor import add_options, build, configure
 from physical_serving import (
@@ -469,7 +470,7 @@ def main():
     ap.add_argument(
         "--references",
         type=Path,
-        default=Path(__file__).with_name("exact-native.jsonl.gz"),
+        default=RUNS / "token-audits/exact-native.jsonl.gz",
     )
     ap.add_argument("--requests", type=int, default=10)
     ap.add_argument(

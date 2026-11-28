@@ -15,6 +15,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from experiment_paths import RUNS
 from native_tpu import Runner, append, frozen
 from native_sd import shapes
 from native_cross import speculative, timed
@@ -313,7 +314,7 @@ def entry():
     ap.add_argument("--model", type=Path, required=True)
     ap.add_argument("--draft", type=Path)
     ap.add_argument(
-        "--archive", type=Path, default=Path(__file__).with_name("native.jsonl.gz")
+        "--archive", type=Path, default=RUNS / "verification/native.jsonl.gz"
     )
     ap.add_argument(
         "--host-argmax",

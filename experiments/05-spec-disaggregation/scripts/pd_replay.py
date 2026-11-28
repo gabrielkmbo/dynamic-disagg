@@ -8,6 +8,7 @@ from pathlib import Path
 from statistics import median
 import sys
 
+from experiment_paths import RESULTS, RUNS
 from score import HERE, presets, summarize, write_table
 from transport import LINKS, components
 
@@ -153,8 +154,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--pack", type=Path, help="directory of original standalone measurement JSONLs"
     )
-    parser.add_argument("--bundle", type=Path, default=HERE / "pd-profiles.json.gz")
-    parser.add_argument("--out", type=Path, default=HERE)
+    parser.add_argument("--bundle", type=Path, default=RUNS / "communication/pd-profiles.json.gz")
+    parser.add_argument("--out", type=Path, default=RESULTS / "communication")
     args = parser.parse_args()
     if args.pack:
         pack(args.pack, args.bundle, args.workloads)

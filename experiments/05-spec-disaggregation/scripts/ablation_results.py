@@ -6,8 +6,9 @@ import gzip
 import json
 from pathlib import Path
 
+from experiment_paths import RESULTS, RUNS
 from physical_serving import placement_check
-from score import HERE, compare_homogeneous, observed_rates, presets, summarize, write_table
+from score import compare_homogeneous, observed_rates, presets, summarize, write_table
 from spec_replay import DRAFT_KV, TARGET_KV, arrival_trace
 from ssd import records
 
@@ -223,10 +224,10 @@ def select_parents(matrix, reference, workload):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--pack", type=Path, nargs="+")
-    ap.add_argument("--aux", type=Path, default=HERE / "ablations.jsonl.gz")
-    ap.add_argument("--matrix", type=Path, default=HERE / "measured-requests.jsonl.gz")
-    ap.add_argument("--reference", type=Path, default=HERE / "exact-native.jsonl.gz")
-    ap.add_argument("--out", type=Path, default=HERE / "matched-baselines.csv")
+    ap.add_argument("--aux", type=Path, default=RUNS / "verification/ablations.jsonl.gz")
+    ap.add_argument("--matrix", type=Path, default=RUNS / "token-audits/measured-requests.jsonl.gz")
+    ap.add_argument("--reference", type=Path, default=RUNS / "token-audits/exact-native.jsonl.gz")
+    ap.add_argument("--out", type=Path, default=RESULTS / "serving/matched-baselines.csv")
     ap.add_argument(
         "--parents",
         choices=tuple("ABC"),

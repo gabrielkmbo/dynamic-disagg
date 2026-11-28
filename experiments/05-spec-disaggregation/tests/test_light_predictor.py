@@ -14,7 +14,7 @@ from light_predictor import PredictionGate, configure, outcome_kernel
 from mixed_serving import TARGET
 from physical_serving import placement_check, trace
 from ssd import LOOKAHEAD, predict_outcome
-from test_mixed_serving import loopback
+from .test_mixed_serving import loopback
 
 
 class Predictor(unittest.TestCase):

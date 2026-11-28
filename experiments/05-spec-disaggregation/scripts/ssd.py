@@ -8,9 +8,9 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
+from experiment_paths import RESULTS, RUNS
 from transport import LINKS, delay_ms
 
-HERE = Path(__file__).resolve().parent
 DEVICES = ("a100", "v6e")
 LOOKAHEAD = 8
 
@@ -219,7 +219,7 @@ def rows_for(data, links):
 
 
 
-def request_deltas(data=HERE/"ssd-inputs.jsonl.gz"):
+def request_deltas(data=RUNS / "verification/ssd-inputs.jsonl.gz"):
     """Exact total critical-path change in ms, indexed by native prompt seed.
 
     Outer key: (workload, width, target, draft, source_draft, ssd_device, link).
@@ -235,10 +235,10 @@ def main():
     sub = ap.add_subparsers(dest="action",required=True)
     p = sub.add_parser("pack",help="pack measured profiles and native round decisions")
     p.add_argument("files",nargs="+",type=Path)
-    p.add_argument("--out",type=Path,default=HERE/"ssd-inputs.jsonl.gz")
+    p.add_argument("--out",type=Path,default=RUNS / "verification/ssd-inputs.jsonl.gz")
     p = sub.add_parser("replay",help="write link/compute sensitivity for the recorded requests")
-    p.add_argument("--input",type=Path,default=HERE/"ssd-inputs.jsonl.gz")
-    p.add_argument("--out",type=Path,default=HERE/"ssd-stage-costs.csv")
+    p.add_argument("--input",type=Path,default=RUNS / "verification/ssd-inputs.jsonl.gz")
+    p.add_argument("--out",type=Path,default=RESULTS / "verification/ssd-stage-costs.csv")
     p.add_argument("--links",nargs="+",choices=LINKS,default=LINKS)
     args = ap.parse_args()
     if args.action == "pack":

@@ -11,6 +11,7 @@ from contextlib import AsyncExitStack
 from pathlib import Path
 from time import perf_counter, perf_counter_ns, time_ns
 
+from experiment_paths import RUNS
 from light_predictor import PredictionGate, add_options, configure
 from native_cross import timed
 from score import presets
@@ -588,7 +589,7 @@ def main():
     p.add_argument(
         "--references",
         type=Path,
-        default=Path(__file__).with_name("exact-native.jsonl.gz"),
+        default=RUNS / "token-audits/exact-native.jsonl.gz",
     )
     for name in ("target", "draft", "out"):
         p.add_argument("--" + name, type=Path, required=True)

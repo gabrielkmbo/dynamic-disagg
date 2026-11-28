@@ -31,6 +31,7 @@ import struct
 
 from scripts.jan_workload import apply_workload, workload_metadata
 from scripts.run_experiment import load_trace, prepare_trace
+from experiment_paths import RUNS
 
 HEADER = struct.Struct("!III32s")
 KV_BYTES_PER_TOKEN = 36 * 2 * 8 * 128 * 2
@@ -185,9 +186,8 @@ def main():
             with a.output.open() as stream:
                 next(stream)
                 actual = {r["rid"]: r["tokens"] for r in map(json.loads, stream)}
-            from score import HERE
 
-            with gzip.open(HERE / "ablations.jsonl.gz", "rt") as stream:
+            with gzip.open(RUNS / "verification/ablations.jsonl.gz", "rt") as stream:
                 refs = {
                     r["rid"]: r["token_ids"]
                     for r in map(json.loads, stream)

@@ -1,0 +1,10 @@
+workload,system,label,layout,isl,osl,offered_rps,decoder_slots,requests,joint_pass,joint_pct,ttft_p90_ms,tpot_p90_ms,ttft_slo_ms,tpot_slo_ms,source
+A,a100,Jan · four A100s,1P/3D,576,1472,5,64,900,900,100.0,74.9671459197998,23.11804374005015,170.89009504293116,26.0,gabe-dynamic-disagg/experiments/04-workload-split-flash2/tpot26/serving.csv
+A,mixed,Gabe · TPU → A100,1P/3D,576,1472,5,64,900,895,99.44444444444444,24.93882179260254,23.13415198647028,170.89009504293116,26.0,gabe-baseline-research/verify-jan-andrew-8119241/matched-A-1tpuP3gpuD.jsonl
+B,a100,Jan · four A100s,2P/2D,1728,320,8.5,64,510,510,100.0,198.43602180480957,19.89317538222549,443.2340113415808,26.0,gabe-dynamic-disagg/experiments/04-workload-split-flash2/tpot26/serving.csv
+B,mixed,Gabe · TPU → A100,2P/2D,1728,320,8.5,64,510,510,100.0,61.17105484008789,19.941856868588438,443.2340113415808,26.0,gabe-baseline-research/verify-jan-andrew-8119241/matched-B-2tpuP2gpuD.jsonl
+B,tpu,Gabe · four v6e TPUs,2P/2D,1728,320,8.5,16,510,0,0.0,139466.25590324402,92.93231246613409,443.2340113415808,26.0,gabe-baseline-research/verify-jan-andrew-8119241/live-v6e-B.summary.json
+C,a100,Four A100s · exact-rate rerun,2P/2D,1984,64,11.5,64,690,673,97.53623188405797,359.6618175506592,15.30554937937903,508.67756545470723,26.0,gabe-baseline-research/verify-jan-andrew-8119241/native-C-4a100-2p2d-r11p5-20261123-1852.jsonl
+C,mixed,Gabe · A100 → TPU,2P/2D,1984,64,11.5,16,690,0,0.0,1417.9041385650635,92.05471901666552,508.67756545470723,26.0,gabe-baseline-research/verify-jan-andrew-8119241/matched-C-2gpuP2tpuD.jsonl
+C,repeat,Gabe · A100 → TPU repeat,2P/2D,1984,64,11.5,16,690,0,0.0,1457.4613571166992,92.05525262015206,508.67756545470723,26.0,gabe-baseline-research/verify-jan-andrew-8119241/repeat-C-2gpuP2tpuD-20261123-1852.jsonl
+C,tpu,Gabe · four v6e TPUs,2P/2D,1984,64,11.5,16,690,0,0.0,1239.8009300231934,92.89571595570398,508.67756545470723,26.0,gabe-baseline-research/verify-jan-andrew-8119241/live-v6e-C.summary.json

@@ -11,7 +11,8 @@ import random
 from pathlib import Path
 from statistics import median
 
-from score import HERE, presets, summarize, write_table
+from experiment_paths import RESULTS
+from score import presets, summarize, write_table
 from transport import LINKS, components, delay_ms
 from ssd import request_deltas
 
@@ -77,7 +78,7 @@ def candidates(scratch):
         flops = row["width"] * linear_flops_per_token(model)
         peak = 312 if row["device"] == "a100" else 918
         row["linear_mfu_pct"] = 100 * flops / (row["ms"] * 1e9 * peak)
-    write_table(HERE / "spec-costs.csv", stage)
+    write_table(RESULTS / "verification/spec-costs.csv", stage)
     sources = sorted(scratch.glob("request-chip*.jsonl")) + sorted(
         scratch.glob("held-BC.jsonl")
     )
@@ -139,7 +140,7 @@ def candidates(scratch):
                     parity=parity,
                     hist=[[a, b, e, c] for (a, b, e), c in sorted(hist.items())],
                 )
-    (HERE / "spec-rounds.json").write_text(
+    (RESULTS / "verification/spec-rounds.json").write_text(
         json.dumps(list(corpus.values()), separators=(",", ":")) + "\n"
     )
 
@@ -276,7 +277,7 @@ def serve(p, arrivals, service, lanes, transfers):
 
 
 def replay_ssd(scores, costs, corpus):
-    table = list(csv.DictReader((HERE / "ssd-stage-costs.csv").open()))
+    table = list(csv.DictReader((RESULTS / "verification/ssd-stage-costs.csv").open()))
     summaries, curves = [], []
     deltas = request_deltas()
     cases = presets()
@@ -374,17 +375,17 @@ def replay_ssd(scores, costs, corpus):
                     )
                     curves.extend(dict(**tag, ttft_ms=a, tpot_ms=b) for a, b in front)
     if summaries:
-        write_table(HERE / "ssd-serving.csv", summaries)
-        write_table(HERE / "ssd-frontiers.csv.gz", curves)
+        write_table(RESULTS / "verification/ssd-serving.csv", summaries)
+        write_table(RESULTS / "verification/ssd-frontiers.csv.gz", curves)
 
 
 def run():
     costs = {
         (r["device"], r["workload"], r["role"], int(r["width"])): float(r["ms"])
-        for r in csv.DictReader((HERE / "spec-costs.csv").open())
+        for r in csv.DictReader((RESULTS / "verification/spec-costs.csv").open())
     }
     corpus = defaultdict(list)
-    for r in json.loads((HERE / "spec-rounds.json").read_text()):
+    for r in json.loads((RESULTS / "verification/spec-rounds.json").read_text()):
         corpus[r["workload"], r["target"], r["draft"], r["width"]].append(r)
     scores, curves, by_config = [], [], {}
     for w, p in presets().items():
@@ -483,8 +484,8 @@ def run():
     for s in scores:
         s["pareto_links"] = " ".join(s["pareto_links"])
         s["parity_pareto_links"] = " ".join(s["parity_pareto_links"])
-    write_table(HERE / "spec-scores.csv", scores)
-    write_table(HERE / "spec-frontiers.csv.gz", curves)
+    write_table(RESULTS / "verification/spec-scores.csv", scores)
+    write_table(RESULTS / "verification/spec-frontiers.csv.gz", curves)
     replay_ssd(scores, costs, corpus)
 
 

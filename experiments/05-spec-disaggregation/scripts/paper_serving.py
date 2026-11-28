@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 from types import MethodType
 from zipfile import ZipFile
+from experiment_paths import RUNS
 
 
 class LocalPaperFabric:
@@ -27,7 +28,7 @@ def install_block(worker, hardware, policy, depth):
     """Use the same block implementations as the four-chip K=5 control archive."""
     if policy == "sequential":
         return
-    archive = Path(__file__).with_name("block-serving.zip")
+    archive = RUNS / "verification/block-serving.zip"
     directory = "a100" if hardware == "a100" else "tpu"
     sys.path.insert(0, f"{archive}/scripts/{directory}")
     try:
@@ -159,7 +160,7 @@ def main():
         help="one or more comma-separated lists of arrival offsets in seconds",
     )
     ap.add_argument(
-        "--archive", type=Path, default=Path(__file__).with_name("paper-controls.zip")
+        "--archive", type=Path, default=RUNS / "gimlet/paper-controls.zip"
     )
     for name in ("target", "draft"):
         ap.add_argument("--" + name, type=Path, required=True)

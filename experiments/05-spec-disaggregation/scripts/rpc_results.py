@@ -7,8 +7,9 @@ import hashlib
 import json
 from pathlib import Path
 
+from experiment_paths import RESULTS, RUNS
 from ablation_results import load_native
-from score import HERE, presets, summarize, write_table
+from score import presets, summarize, write_table
 from spec_replay import arrival_trace
 
 FIELDS = (
@@ -154,9 +155,9 @@ def score(archive, reference):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
-        "--archive", type=Path, default=HERE / "coalesced-requests.jsonl.gz"
+        "--archive", type=Path, default=RUNS / "communication/coalesced-requests.jsonl.gz"
     )
-    ap.add_argument("--reference", type=Path, default=HERE / "exact-native.jsonl.gz")
-    ap.add_argument("--out", type=Path, default=HERE / "coalesced-results.csv")
+    ap.add_argument("--reference", type=Path, default=RUNS / "token-audits/exact-native.jsonl.gz")
+    ap.add_argument("--out", type=Path, default=RESULTS / "communication/coalesced-results.csv")
     args = ap.parse_args()
     write_table(args.out, list(score(args.archive, args.reference)))

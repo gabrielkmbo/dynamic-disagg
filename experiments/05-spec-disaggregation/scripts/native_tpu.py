@@ -14,7 +14,7 @@ import numpy as np
 from jax import lax
 from safetensors import safe_open
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from backends.tpu import engine as frozen
 from system.engine import make_prompt
 from native_cross import propose, requests, serve

@@ -14,7 +14,8 @@ import json
 from pathlib import Path
 from statistics import median
 
-from score import HERE, presets, summarize, write_table
+from experiment_paths import RESULTS, RUNS
+from score import presets, summarize, write_table
 from spec_replay import DRAFT_KV, TARGET_KV, arrival_trace, wire
 from ssd import LOOKAHEAD, jan_prompt, predict_outcome, records, transition
 from transport import components
@@ -229,7 +230,7 @@ class Corpus:
         self.costs = {k: median(x) for k, x in self.costs.items()}
         self.ngram = {
             r["workload"]: r["ms"]
-            for r in records([HERE / "ssd-inputs.jsonl.gz"])
+            for r in records([RUNS / "verification/ssd-inputs.jsonl.gz"])
             if r.get("kind") == "timing"
             and r["device"] == "cpu"
             and r["role"] == "ngram"
@@ -471,8 +472,8 @@ def run(inputs, out):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
-        "--inputs", nargs="+", type=Path, default=[HERE / "exact-native.jsonl.gz"]
+        "--inputs", nargs="+", type=Path, default=[RUNS / "token-audits/exact-native.jsonl.gz"]
     )
-    ap.add_argument("--out", type=Path, default=HERE)
+    ap.add_argument("--out", type=Path, default=RESULTS / "communication")
     args = ap.parse_args()
     run(args.inputs, args.out)
