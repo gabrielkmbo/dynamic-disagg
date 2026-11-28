@@ -48,7 +48,7 @@ def behind_link(worker, round_trip_s):
 def entrypoint():
     """What Gabe's `loaded_lt.py --entrypoint` does, plus the link in front of the drafter."""
     import physical_serving
-    round_trip_s = float(os.environ["LINK_MAP_ROUND_TRIP_MS"]) / 1e3
+    round_trip_s = float(os.environ.get("LINK_MAP_ROUND_TRIP_MS", "0")) / 1e3
     previous = physical_serving.LocalRoles.__init__
 
     def init(fabric, args, cap):
@@ -68,7 +68,8 @@ def entrypoint():
                 capture_lt(target, choices, depth)
 
         grouped_verify_gpu.capture = capture
-    sys.argv[1] = "gpu-local"
+    # "gpu-mixed" puts the drafter on the TPU VM for real (experiment 11); no delay is injected then.
+    sys.argv[1] = os.environ.get("LINK_MAP_ENTRY", "gpu-local")
     runpy.run_path(str(ENTRY / "loaded_entry.py"), run_name="__main__")
 
 
