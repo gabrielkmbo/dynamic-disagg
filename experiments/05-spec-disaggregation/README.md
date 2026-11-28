@@ -375,6 +375,10 @@ Each point in the [90% frontier](landings-frontiers.csv.gz) covers at least `cei
 
 ### Bandwidth sweep in Andrew’s live simulator
 
+**TPU prefill + A100 decode beat the matched all-A100 split at every tested speed from 15 through 200 Gb/s on A (13/24 speeds), at 70, 100 and 200 Gb/s on B (3/24), and at no tested speed on C (0/24).** At 10 Gb/s, A missed by two requests (808/900). B reached 428/510 at 50 Gb/s and 470/510 at 70 Gb/s. C peaked at 601/690 (87.1%) at 200 Gb/s. These are observed wins on the sampled grid. All 72 traces and 50,400 offered requests completed.
+
+![TTFT and TPOT speedups with per-request joint attainment across the complete live bandwidth sweep](live-bandwidth.png)
+
 The sweep uses Andrew’s clock-adjusted TPU prefill and A100 decode workers on Jan’s full traces. It covers the original 24 bandwidth values from 0.5 to 200 Gb/s, including 100 Gb/s, at 50 µs one-way startup. Each active KV handoff receives the specified bandwidth. The [shared-link calculator sweep](zone-bandwidth.csv) instead serializes bytes across all transfers. Hardware compute and queueing are live in the simulator. KV payload contents and link delays are synthetic.
 
 A mixed win requires at least 810/900 A, 459/510 B or 621/690 C requests to fall strictly below **both** latency bounds from the [matched four-A100 controls](physical-pd-scores.csv). The scorer checks the workload, engine source, model revision, arrival sequence, output lengths and token timestamps. It retains the raw-log SHA-256 and clock-lateness counters for each run. [Sweep launcher and scoring code](live_bandwidth.py)
@@ -389,9 +393,11 @@ A mixed win requires at least 810/900 A, 459/510 B or 621/690 C requests to fall
 
 ![Per-request TTFT and TPOT at 100 Gb/s](live-bandwidth-100.png)
 
-The published checkpoint covers 12 bandwidths on all three workloads (36 of 72 traces). A first passed at 25 Gb/s among these samples and missed at 10 Gb/s by two requests. B passed at 70 Gb/s (470/510) and missed at 50 Gb/s (428/510). C’s highest attainment was 601/690 at 200 Gb/s. Blank cells are pending measurements. [Bandwidth sweep plot](live-bandwidth.png) · [Joint-90 scores and counts](live-bandwidth.csv) · [Per-request timing archive](live-bandwidth.zip)
+For Jan’s original SLOs, the first sampled bandwidth reaching 90% was 0.5 Gb/s for A (900/900), 2 Gb/s for B (510/510) and 3.6 Gb/s for C (682/690). The CSV includes these counts alongside joint wins against all-A100 and each mixed run’s fastest TTFT and TPOT with their companion bounds. [Joint-90 scores and counts](live-bandwidth.csv) · [Per-request timing archive and source hashes](live-bandwidth.zip)
 
 On C, the first-to-second-token gap averaged 54.80 ms with mixed serving and 40.35 ms on all-A100. It spans KV handoff, admission and the first decode step. Later gaps averaged 14.56 ms on both placements. Dividing that 14.45 ms extra first gap over C’s 63 output gaps adds about 0.23 ms/token. This accounts for the difference in **mean** TPOT (15.20 vs 14.97 ms). The table reports the joint-90 bounds.
+
+At 100 Gb/s, the simulator reported two late forward handoff messages on A and zero on B/C. All three runs reported late return acknowledgements for every request. The default 40 ms decode-clock lag can delay a prefill worker learning that a transfer finished, which matters if its pending-send slots fill. The table retains the observed end-to-end timings. Each bandwidth uses one replay of the same arrivals, and the A/B TPOT margins at 100 Gb/s are under 0.04 ms/token. [Andrew’s clock and backpressure model](../../docs/kv-sim/DESIGN.md#the-trade-off-made-by-the-decode-lag-d8)
 
 To regenerate the figures, run `python3 live_bandwidth.py --score live-bandwidth.zip` in this directory. Add `--partial` for an incomplete archive. The launch and pack modes use the same two-host runtime as the [zonal experiment](zone-transport.zip). Each trace uses the frozen engine at `d0afe9c`, seed 1234, and 64 slots per A100 decoder.
 

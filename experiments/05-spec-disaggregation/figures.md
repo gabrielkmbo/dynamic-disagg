@@ -141,6 +141,10 @@ Frozen greedy emits the highest-scoring token from the target model at every ste
 
 ## Communication, simulation and validation
 
+### Where does mixed serving beat all-A100 as bandwidth increases?
+
+Andrew’s clock-adjusted simulator runs TPU prefill and A100 decode on Jan’s full A/B/C traces. The heatmap counts requests beating both all-A100 bounds. At 100 Gb/s A and B passed, while C reached 79.1%. [Bandwidth sweep heatmap](live-bandwidth.png) · [Individual requests at 100 Gb/s](live-bandwidth-100.png) · [Runs and method](README.md#bandwidth-sweep-in-andrews-live-simulator)
+
 ### Does a faster KV link change which placement wins?
 
 Cross-region direct TCP improved TTFT over SSH on A/B/C. The closest mixed result in Andrew’s concurrent same-zone simulation was A, where 785/900 requests beat both all-A100 bounds and 810 were needed. [Joint attainment heatmap](zone-transport.png) · [TTFT and TPOT heatmaps](zone-latencies.png) · [Shared-bandwidth sweep](zone-bandwidth.png) · [Runs and method](README.md#same-zone-versus-cross-region-tcp-and-ssh)
