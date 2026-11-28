@@ -193,7 +193,7 @@ def tokens_per_round():
     ax.set_yticks(range(0, 61, 20))
     ax.set_xlabel("Tokens emitted per drafting round")
     ax.set_ylabel("Largest round trip at which\nthe remote drafter still pays (ms)")
-    ax.set_title("How far away the drafter can be follows how many\ndrafted tokens are accepted, not the workload",
+    ax.set_title("How far away the drafter can be follows\nhow many drafted tokens are accepted",
                  loc="left", fontsize=12.5, fontweight="bold", color=TEXT, pad=40)
     ax.text(0, 1.03, "Each letter is one request of workload A, B or C (four A100s, draft depth 5).\n"
             "Diamonds: break-even measured on real A100s with an emulated link.",

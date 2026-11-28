@@ -338,8 +338,9 @@ A100s from 22:08 to 23:05 UTC, from commit `6ebded1`. Raw files:
   bandwidth and the drafter by round trip, and every A100 point fell on the
   predicted side. The drafter break-evens are 6 to 9% below the predicted
   numbers, outside the noise floor, with the cause measured (below). The part
-  of the claim that gave A, B and C different drafter limits describes these
-  thirty prompts, not the workloads' shapes.
+  of the claim that gave A, B and C different drafter limits is an effect of
+  acceptance, not of the workload's shape as such: see the note on position
+  in the answer under the exploratory observations.
 
 ### Deviations
 
@@ -371,6 +372,19 @@ A100s from 22:08 to 23:05 UTC, from commit `6ebded1`. Raw files:
 
 ### Exploratory observations (hypotheses, not findings)
 
+- Why A, B and C differ on the drafter side (added 2026-11-28). The formula
+  holds nothing about the workload except tokens emitted per round. Prompt
+  length does not move the per-round costs: verifying takes 14.0 to 14.1 ms
+  and drafting 11.3 to 13.1 ms on all three. Acceptance depends on position
+  in the answer: in the first 63 output tokens the three workloads emit 3.05,
+  2.51 and 2.49 tokens per round (medians); after that A emits 5.70 and B
+  4.63. C's answers are 64 tokens long, so they never reach the stretch that
+  drafts well. Whether acceptance rises along a real answer, or only along
+  these synthetic ones, is not known; Gabe's real coding prompt averaged 4.7
+  over 1,024 tokens.
+- Colocated drafting is faster than remote drafting at every round trip and
+  on every workload. At 33.2 ms: A 11.7 (measured) against 5.0 ms per token
+  colocated; B 16.2 (measured) against 6.9; C 24.8 (replay) against 10.3.
 - With an A100-speed drafter, workload A's drafting still beat greedy at a
   33.2 ms round trip, the latency of our SSH link (11.7 against 13.2 ms per
   token).
