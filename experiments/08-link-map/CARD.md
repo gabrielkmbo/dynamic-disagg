@@ -299,6 +299,14 @@ A100s from 22:08 to 23:05 UTC, from commit `6ebded1`. Raw files:
 (cache side). Scored by `gpu_check.py`; figures `figures/map.png` and
 `figures/tokens.png`.
 
+Data in the repository, tracked although `results/` is ignored: the eight
+summary tables in `results/*.csv` that the figures are drawn from, and
+`results/gpu-runs.tar.gz` (2.9 MB), the 33 stage 2 run files with their
+names and fields unchanged apart from the token arrays (`tokens`,
+`token_times`, `token_ids`, and the per-round `inputs`), which are dropped;
+68 MB with them. To score again: `tar -xzf results/gpu-runs.tar.gz -C <dir>`,
+then `gpu_check.py --drafter <dir>/drafter --cache <dir>/cache`.
+
 ### Can the measurement be trusted?
 
 | Check | Expected | Observed | Holds? |

@@ -1,0 +1,91 @@
+workload,drafter_speed,bandwidth_gbps,baseline,break_even_round_trip_ms
+A,1.0,0.1,same-chip greedy,43.57
+A,1.0,0.36,same-chip greedy,43.58
+A,1.0,1,same-chip greedy,43.58
+A,1.0,10,same-chip greedy,43.58
+A,1.0,100,same-chip greedy,43.58
+A,1.0,0.1,batched engine,45.83
+A,1.0,0.36,batched engine,45.84
+A,1.0,1,batched engine,45.84
+A,1.0,10,batched engine,45.84
+A,1.0,100,batched engine,45.84
+A,1.0,0.1,"same-chip greedy, loaded",26.66
+A,1.0,0.36,"same-chip greedy, loaded",26.67
+A,1.0,1,"same-chip greedy, loaded",26.67
+A,1.0,10,"same-chip greedy, loaded",26.67
+A,1.0,100,"same-chip greedy, loaded",26.67
+A,1.9,0.1,same-chip greedy,32.23
+A,1.9,0.36,same-chip greedy,32.23
+A,1.9,1,same-chip greedy,32.24
+A,1.9,10,same-chip greedy,32.24
+A,1.9,100,same-chip greedy,32.24
+A,1.9,0.1,batched engine,34.49
+A,1.9,0.36,batched engine,34.49
+A,1.9,1,batched engine,34.50
+A,1.9,10,batched engine,34.50
+A,1.9,100,batched engine,34.50
+A,1.9,0.1,"same-chip greedy, loaded",15.97
+A,1.9,0.36,"same-chip greedy, loaded",15.98
+A,1.9,1,"same-chip greedy, loaded",15.98
+A,1.9,10,"same-chip greedy, loaded",15.98
+A,1.9,100,"same-chip greedy, loaded",15.98
+B,1.0,0.1,same-chip greedy,23.75
+B,1.0,0.36,same-chip greedy,23.77
+B,1.0,1,same-chip greedy,23.77
+B,1.0,10,same-chip greedy,23.77
+B,1.0,100,same-chip greedy,23.77
+B,1.0,0.1,batched engine,27.78
+B,1.0,0.36,batched engine,27.79
+B,1.0,1,batched engine,27.79
+B,1.0,10,batched engine,27.79
+B,1.0,100,batched engine,27.80
+B,1.0,0.1,"same-chip greedy, loaded",18.74
+B,1.0,0.36,"same-chip greedy, loaded",18.75
+B,1.0,1,"same-chip greedy, loaded",18.76
+B,1.0,10,"same-chip greedy, loaded",18.76
+B,1.0,100,"same-chip greedy, loaded",18.76
+B,1.9,0.1,same-chip greedy,13.11
+B,1.9,0.36,same-chip greedy,13.12
+B,1.9,1,same-chip greedy,13.12
+B,1.9,10,same-chip greedy,13.12
+B,1.9,100,same-chip greedy,13.12
+B,1.9,0.1,batched engine,17.13
+B,1.9,0.36,batched engine,17.14
+B,1.9,1,batched engine,17.15
+B,1.9,10,batched engine,17.15
+B,1.9,100,batched engine,17.15
+B,1.9,0.1,"same-chip greedy, loaded",8.34
+B,1.9,0.36,"same-chip greedy, loaded",8.35
+B,1.9,1,"same-chip greedy, loaded",8.36
+B,1.9,10,"same-chip greedy, loaded",8.36
+B,1.9,100,"same-chip greedy, loaded",8.36
+C,1.0,0.1,same-chip greedy,6.80
+C,1.0,0.36,same-chip greedy,6.82
+C,1.0,1,same-chip greedy,6.83
+C,1.0,10,same-chip greedy,6.83
+C,1.0,100,same-chip greedy,6.83
+C,1.0,0.1,batched engine,16.55
+C,1.0,0.36,batched engine,16.57
+C,1.0,1,batched engine,16.58
+C,1.0,10,batched engine,16.58
+C,1.0,100,batched engine,16.58
+C,1.0,0.1,"same-chip greedy, loaded",3.24
+C,1.0,0.36,"same-chip greedy, loaded",3.26
+C,1.0,1,"same-chip greedy, loaded",3.26
+C,1.0,10,"same-chip greedy, loaded",3.27
+C,1.0,100,"same-chip greedy, loaded",3.27
+C,1.9,0.1,same-chip greedy,
+C,1.9,0.36,same-chip greedy,
+C,1.9,1,same-chip greedy,
+C,1.9,10,same-chip greedy,
+C,1.9,100,same-chip greedy,
+C,1.9,0.1,batched engine,7.33
+C,1.9,0.36,batched engine,7.35
+C,1.9,1,batched engine,7.36
+C,1.9,10,batched engine,7.36
+C,1.9,100,batched engine,7.36
+C,1.9,0.1,"same-chip greedy, loaded",
+C,1.9,0.36,"same-chip greedy, loaded",
+C,1.9,1,"same-chip greedy, loaded",
+C,1.9,10,"same-chip greedy, loaded",
+C,1.9,100,"same-chip greedy, loaded",
