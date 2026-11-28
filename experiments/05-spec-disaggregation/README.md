@@ -392,6 +392,8 @@ Andrew’s concurrent simulator runs real prefill and decode workers with clock 
 
 The initial calculator sweep predicts **900/900** A requests under both all-A100 bounds on same-zone TCP with either link-sharing rule. Same-zone SSH changes from **900/900** with independently provisioned transfers to **39/900** with shared bandwidth. B and C fall below 90% in both same-zone calculator scenarios. The cross-region SSH hardware controls are complete. The new direct-TCP controls and clock-adjusted runs are queued for idle devices.
 
+At fixed 50 µs startup the first sampled shared capacity to put 90% strictly below both all-A100 bounds was **3.7 Gb/s** for A (841/900) and **48 Gb/s** for B (459/510). C reached **602/690** at 200 Gb/s and stayed below 90% across this grid. These are sampled capacities for these arrivals and compute profiles. Decode batch occupancy changes with transfer timing, so neighboring samples can change in either direction. [Bandwidth sweep plot](zone-bandwidth.png) · [Counts at each capacity](zone-bandwidth.csv)
+
 Run `python3 zone_transport.py` in this directory to regenerate the figure and CSV. The input archive includes calibrated probe timings, run receipts, and the study launchers. [Exact scores](zone-transport.csv) · [Experiment inputs](zone-transport.zip) · [KV-size probe](zone_probe.py)
 
 ### TPU prefill to A100 decode on the real VM link

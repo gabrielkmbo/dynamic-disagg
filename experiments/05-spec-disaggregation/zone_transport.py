@@ -127,6 +127,7 @@ def compare(w, zone, protocol, mode, points, baseline, link=None):
 def run(inputs, output):
     output.mkdir(parents=True, exist_ok=True)
     rows = []
+    sensitivity = []
     with (
         ZipFile(inputs) as new,
         ZipFile(HERE / "physical-pd.zip") as old,
@@ -135,6 +136,38 @@ def run(inputs, output):
         profiles = json.load(f)
         for w, p in presets().items():
             _, native_ids, baseline = measurements(old, f"native-{w}", w, "native")
+            for gbps in (
+                0.5,
+                1,
+                2,
+                3,
+                3.5,
+                3.6,
+                3.7,
+                4,
+                5,
+                6,
+                10,
+                15,
+                20,
+                25,
+                30,
+                40,
+                42,
+                44,
+                46,
+                48,
+                50,
+                70,
+                100,
+                200,
+            ):
+                pts = replay(w, profiles, Link(gbps, ZONE_STARTUP_MS / 1000), True)
+                fast = sum(
+                    q["ttft_ms"] < baseline["joint90_ttft_ms"] and q["tpot_ms"] < baseline["joint90_tpot_ms"]
+                    for q in pts
+                )
+                sensitivity.append(dict(workload=w, shared_gbps=gbps, below_both=fast, offered=p["n"]))
             ssh, ssh_ids, summary = measurements(old, f"physical-{w}", w, "physical")
             row = compare(w, "cross", "ssh", "physical", ssh, baseline)
             row.update(
@@ -197,6 +230,50 @@ def run(inputs, output):
                         rows.append(row)
     write_table(output / "zone-transport.csv", rows)
     plot(rows, output / "zone-transport.png")
+    write_table(output / "zone-bandwidth.csv", sensitivity)
+    plot_bandwidth(sensitivity, output / "zone-bandwidth.png")
+
+
+def plot_bandwidth(rows, dest):
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import ScalarFormatter
+
+    fig, ax = plt.subplots(figsize=(8.4, 4.4))
+    fig.subplots_adjust(left=0.11, right=0.97, top=0.80, bottom=0.16)
+    ax.axhline(90, color="#50575b", ls="--", lw=1)
+    for w, color in zip("ABC", ("#087665", "#a55027", "#386080")):
+        data = [r for r in rows if r["workload"] == w]
+        ax.plot(
+            [r["shared_gbps"] for r in data],
+            [100 * r["below_both"] / r["offered"] for r in data],
+            color=color,
+            marker="o",
+            ms=3.5,
+            lw=1.8,
+            label=w,
+        )
+    ax.set(
+        xscale="log",
+        ylim=(-3, 104),
+        yticks=[0, 25, 50, 75, 90, 100],
+        xticks=[0.5, 1, 2, 4, 10, 25, 50, 100, 200],
+        xlabel="Effective shared bandwidth (Gb/s, log scale)",
+        ylabel="Requests below both bounds (%)",
+    )
+    ax.xaxis.set_major_formatter(ScalarFormatter())
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(axis="y", alpha=0.14)
+    ax.legend(loc="center right", title="Workload", frameon=True)
+    fig.suptitle("How much shared bandwidth does mixed serving need?", fontsize=16, weight="bold", y=0.98)
+    fig.text(
+        0.5,
+        0.88,
+        "Modeled at 50 µs one-way startup against the measured all-A100 joint-90 pair",
+        ha="center",
+        fontsize=10,
+    )
+    fig.savefig(dest, dpi=160, facecolor="white")
+    plt.close(fig)
 
 
 def plot(rows, dest):
@@ -267,7 +344,7 @@ def plot(rows, dest):
     fig.text(
         0.55,
         0.105,
-        "Outlined cells have at least 90% strictly faster on both bounds. A dash means no measurement.",
+        "Outlines mark at least 90% strictly below both reference bounds. A dash means no measurement.",
         ha="center",
         fontsize=10,
     )
