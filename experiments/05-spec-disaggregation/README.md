@@ -373,6 +373,12 @@ Each point in the [90% frontier](landings-frontiers.csv.gz) covers at least `cei
 
 ## Isolating communication from prefill and decode
 
+### Bandwidth sweep in Andrew’s live simulator
+
+The sweep uses Andrew’s clock-adjusted TPU prefill and A100 decode workers on Jan’s full traces. It covers the original 24 bandwidth values from 0.5 to 200 Gb/s, including 100 Gb/s, at 50 µs one-way startup. Each active KV handoff receives the specified bandwidth. The [shared-link calculator sweep](zone-bandwidth.csv) instead serializes bytes across all transfers. Hardware compute and queueing are live in the simulator. KV payload contents and link delays are synthetic.
+
+A mixed win requires at least 810/900 A, 459/510 B or 621/690 C requests to fall strictly below **both** latency bounds from the [matched four-A100 controls](physical-pd-scores.csv). The scorer checks the workload, engine source, model revision, arrival sequence, output lengths and token timestamps. It retains the raw-log SHA-256 and clock-lateness counters for each run. [Sweep launcher and scoring code](live_bandwidth.py)
+
 ### Same-zone versus cross-region TCP and SSH
 
 **All-A100 won the measured cross-region comparison on A, B and C.** Direct TCP cut mixed TTFT by 66%, 41% and 46% relative to SSH. With Andrew’s concurrent simulator, same-zone TCP gave mixed serving a faster first token on every workload. Subsequent tokens were slower than all-A100 on all three. A came closest to a joint win.
