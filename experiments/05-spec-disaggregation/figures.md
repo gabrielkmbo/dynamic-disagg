@@ -4,9 +4,9 @@ The four-chip placement matrix uses the first ten arrivals from each of Jan’s 
 
 Frozen greedy emits the highest-scoring token from the target model at every step. The control reserves the same chips and uses the same prompts, arrival times, scheduler and token-release rule as its speculative partner. SD has a drafter propose several tokens for the target to check. SSD also predicts the next round while verification runs.
 
-[Experiment handoff](README.md) · [Gimlet methods](guides/gimlet.md) · [GPU/TPU verifier methods](guides/native.md) · [SSD predictor trials](guides/ssd.md)
+[Experiment report](README.md) · [Gimlet methods](guides/gimlet.md) · [GPU/TPU verifier methods](guides/native.md) · [SSD predictor trials](guides/ssd.md)
 
-Run the rebuild commands from this experiment directory. Each figure links to its scored data and source runs. For a ZIP, the path after the arrow names a member inside it. For example, `unzip -p runs/verification/a100-verifier.zip lt-serving/comparison.csv` prints the scores behind the four-A100 heatmap.
+Set up the [CPU plotting environment](../../README.md#rebuild-a-published-result-on-cpu) and run the rebuild commands from this experiment directory. Each figure links to its scored data and source runs. For a ZIP, the path after the arrow names a member inside it. For example, `unzip -p runs/verification/a100-verifier.zip lt-serving/comparison.csv` prints the scores behind the four-A100 heatmap.
 
 ## Contents
 

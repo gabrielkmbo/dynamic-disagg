@@ -11,6 +11,20 @@ Experiments in prefill/decode disaggregation on four A100-SXM4 40 GB GPUs or fou
 | Whole and split drafting, SD/SSD placement, and mixed serving | [Experiment report](experiments/05-spec-disaggregation/README.md) · [Figures, raw data, and rebuild commands](experiments/05-spec-disaggregation/figures.md) |
 | TPU prefill and A100 decode over real TCP | [Full-trace A/B/C comparison](experiments/05-spec-disaggregation/README.md#same-zone-versus-cross-region-tcp-and-ssh) · [Workload A with 16 streams](experiments/05-spec-disaggregation/README.md#workload-a-with-16-serving-connections) |
 
+## Rebuild a published result on CPU
+
+From the repository root, create a plotting environment (tested with Python 3.14). This example reads the archived requests and KV receipts, checks their hashes, and writes one CSV and one figure.
+
+```bash
+python3 -m venv .venv-plots
+. .venv-plots/bin/activate
+python -m pip install numpy==2.4.2 matplotlib==3.10.8
+cd experiments/05-spec-disaggregation
+python scripts/a16_serving.py --out reproduced
+```
+
+Open `reproduced/a16-serving.png`. In `reproduced/a16-serving.csv`, the 16-stream mixed run should give **3,165.24 ms TTFT and 30.098 ms/token TPOT** for the same 810 of 900 requests. Only 46 of 900 beat both all-A100 bounds. The [figure gallery](experiments/05-spec-disaggregation/figures.md) links each chart to its rebuild command, score table, and source data. To collect new measurements, use the hardware setup in the [frozen baseline guide](experiments/03-frozen-baseline/README.md).
+
 ## Workloads for new experiments
 
 Use `--workload A`, `B`, or `C` to compare placements and links. These presets reuse Jan's committed traces and read their SLOs from the [26 ms serving results](experiments/04-workload-split-flash2/tpot26/serving.csv). The offered rates below are Jan's selections. Each run uses seeded Poisson arrivals (1234) and scores the fraction of offered requests meeting **both** limits. The reference target is 90%.

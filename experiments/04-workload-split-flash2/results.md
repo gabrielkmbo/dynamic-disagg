@@ -3,7 +3,7 @@
 Reproduces experiment 2's `tpot_rescore/tpot26/goodput_abs_causes_logosl.png` (`86e0106`) with the frozen GPU engine
 (`flash2`, native CUDA prefill QKV kernel, `system/` at `6fa1b75`) instead of `gqa`, and 4 NCCL P2P channels instead of 1.
 Same 52 cells (13 workloads with ISL + OSL = 2048 × coloc / 1P3D / 2P2D / 3P1D), per-cell run lengths, seed 1234,
-TTFT SLO from `slo.py`, 64 decode slots, recorded TPOT SLO 97.2 ms, re-scored at **TPOT 26 ms**. Method: `HANDOFF.md`; log: `PROGRESS.md`.
+TTFT SLO from `slo.py`, 64 decode slots, recorded TPOT SLO 97.2 ms, re-scored at **TPOT 26 ms**.
 
 **Result.** Every cell is bracketed at 26 ms (`goodput_kind == "~"` for 52/52). `flash2` raises goodput in all 52 cells,
 by 1.02–1.30× (median 1.13×). The figure keeps 02's shape: coloc leads at long outputs (1P3D ties it at ISL 1136–1280),
@@ -16,17 +16,21 @@ by 1.02–1.30× (median 1.13×). The figure keeps 02's shape: coloc leads at lo
 `tpot26/goodput_abs_causes_logosl.{png,pdf}`, `tpot26/goodput.csv`. The right-hand image is a copy of
 `86e0106:experiments/02-workload-split/tpot_rescore/tpot26/goodput_abs_causes_logosl.png`.
 
-## Deviation from the handoff
+## Reproduce the sweep
 
-- **Shifted ladders for coloc and 3P1D (approved, 22:00 UTC).** coloc/3p1d round 1 used 0.9–1.35× after 1p3d passed every
-  0.8×/0.9× rung; 1p3d/2p2d used 0.8–1.2×. Rates are `sorted({sig2(f · g26_gqa)})`, so the 1.35× tags are the ones round 2
-  would have made. Recorded in `plans/repro_cells.json` (`note_round1_shift`; original at `c38453a`). The stop was a SIGTERM
-  to the `stage.py` parent only, and the running 2P2D torchrun finished untouched. No `*.py` changed, so all results share one `source_sha256`.
-- **10 h GPU budget lifted by the user.** It wasn't reached anyway: about 8.1 h from the first check to the end of round 2.
-- **Environment additions.** Transformers 4.51.3 refuses the kvplace venv's tokenizers 0.23.3 and huggingface_hub 2.3.0, so the
-  `--no-deps --target` overlay also holds tokenizers 0.21.4 and huggingface_hub 0.36.2. The kvplace venv has no matplotlib, so
-  plotting used a second `--no-deps` overlay (matplotlib 3.11.2) for `analyze.py` only. Both are under
-  `/home/team/.claude-jan/jobs/e0cd4fee/` and the venv is unmodified.
+Use four A100-SXM4 40 GB GPUs and the Qwen3-8B revision in [the engine constants](../../constants.py). The original run used PyTorch 2.13.0+cu132, Transformers 4.51.3, tokenizers 0.21.4 and huggingface_hub 0.36.2. The launcher expects cached weights, 64 decode slots and four NCCL P2P channels. By default it uses the repository’s `.venv`. To select another environment, set `EXP_PY` and `EXP_TORCHRUN` to its Python and torchrun executables.
+
+Run these commands from this experiment directory. The dry run should list 52 workload/layout combinations, including 26 longer than 60 seconds.
+
+```bash
+python stage.py repro --dry
+mkdir -p raw
+python stage.py repro --fg
+python stage.py repro --round 2 --fg
+python analyze.py --tpot-slo-ms 26 --out-dir tpot26
+```
+
+The first round uses the committed rate ladders in [repro_cells.json](plans/repro_cells.json). The second round extends only the cells that still lack a passing and a failing rate. Colocated and 3P/1D used 0.9–1.35× the earlier goodput estimate, while 1P/3D and 2P/2D used 0.8–1.2×. Compare the outputs to the committed [per-run scores](tpot26/serving.csv) and [goodput crossings](tpot26/goodput.csv).
 
 ## Runs
 
@@ -37,8 +41,7 @@ by 1.02–1.30× (median 1.13×). The figure keeps 02's shape: coloc leads at lo
   0 crashes, 0 drain timeouts, 0 incomplete runs that weren't early-stopped, no `_vN` versions.
 - Every header: `engine=flash2`, `nccl_max_p2p_nchannels=4`, `tpot_slo_s=0.0972`, `model_revision=b968826d9c46…`,
   `source_sha256=5f3499aa…` (one value).
-- Raw results (gitignored): `ee339-team-wu-yu-sun:/home/team/jan/dynamic-disagg/experiments/04-workload-split-flash2/raw/`
-  (`raw/repro/*.jsonl`, `raw/smoke/`, launch logs).
+- Per-request logs for this sweep are generated locally under `raw/repro/`. The committed tables contain the measured summaries.
 - `serving.csv` (plain `analyze.py`) is committed. Its 97.2 ms crossings aren't reported: the ladders stop below most of them.
 
 ## Step 1 gates: `flash2` vs `gqa` calibration (one A100, p50)
@@ -59,7 +62,7 @@ by 1.02–1.30× (median 1.13×). The figure keeps 02's shape: coloc leads at lo
 
 ## What moved
 
-- **TPOT-limited cells moved more than the decode step.** As `HANDOFF.md` §6 expected, the B≈64 step sits close to 26 ms, so a
+- **TPOT-limited cells moved more than the decode step.** The B≈64 step sits close to 26 ms, so a
   0–17% faster step gave 1.03–1.30× goodput (31 cells now fail TPOT first, median 1.13×). The largest gains are in 3P1D at ISL 1136–1648 (1.23–1.30×), where one decoder
   runs near 64 rows at short contexts.
 - **TTFT-limited cells gained about 2–3× the prefill speedup.** 1P3D ISL 1648–2016 and 2P2D ISL 1840–2016 rose 1.17–1.21× from a
@@ -68,10 +71,10 @@ by 1.02–1.30× (median 1.13×). The figure keeps 02's shape: coloc leads at lo
 - **Smallest changes:** 3P1D ISL 1984/2016 (1.02×, TTFT-bound on three prefill GPUs) and 2P2D ISL 1648 (1.03×).
 - **Fail causes flipped (TPOT → TTFT):** coloc ISL 576, 1P3D ISL 576, 1P3D ISL 1136. With faster decode these cells now fail
   TTFT first. At 1P3D ISL 1136 the 1.35× run early-stopped on TTFT.
-- **Long-cell selection (§6) holds.** At its top passing rate, no 60 s cell reaches a late-run decode batch of 54 or more. The
+- **Run duration check.** At its top passing rate, no 60 s cell reaches a late-run decode batch of 54 or more. The
   largest is 2P2D ISL 1728 at 42.9. The highest on any non-early-stopped run is 53.0 (2P2D ISL 1648 at its failing 11 rps rung).
   No cells are listed.
-- Not measured here (§5): seed error bars, 60 s goodput, the 97.2 ms figures, and a 1-channel control. The figure changes the
+- Outside this sweep: seed error bars, 60 s goodput, the 97.2 ms figures, and a 1-channel control. The figure changes the
   engine and the channel count together.
 
 ## Per cell (seed 1234, TPOT 26 ms)

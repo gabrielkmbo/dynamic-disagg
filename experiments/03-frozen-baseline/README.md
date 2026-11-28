@@ -45,12 +45,7 @@ At 28/s, p90 arrival-to-prefill-start fell from 78.30 to 49.36 ms and p90 prefil
 
 Across the 12 primary workloads, the selected engine completed all 2,696 requests. It matched the previous engine on 2,693 first tokens and 2,237 full greedy sequences. Serving can change which requests share a batch. The bitwise prefill comparison holds shape and inputs fixed. [All workloads and repeats](https://github.com/gabrielkmbo/dynamic-disagg/pull/1)
 
-On the GPU VM, the measured checkouts, runner, raw request logs and kernel experiment bundle are under `/home/team2/gabe/benchmarks/native-kernels-mSurC0Fl`. Run this command from that directory to replay a matched case.
-
-```bash
-/home/team2/kvplace/.venv/bin/python run_matrix.py \
-  control:chat1234:my_chat native:chat1234:my_chat final:chat1234:my_chat
-```
+The original paired GPU kernel runs are summarized in [PR #1](https://github.com/gabrielkmbo/dynamic-disagg/pull/1). The standalone trial bundle is stored on the project VM. Use the checked-in benchmark commands below to measure the selected engine.
 
 ### TPU Pallas kernel comparison
 
@@ -83,12 +78,7 @@ Across the 12 trace workloads, all 2,696 complete output sequences matched the o
 
 The full logits and KV matched bitwise at B4×722, B64×722 and B1×4,000. A ragged B3×1,073 holdout matched KV and first-token IDs with a small logit difference. At two tile boundaries, decode from transferred KV matched independent full-prefill top tokens for all eight rows. The TPU also resumed the A100's 737,280-byte KV fixture with tokens `264, 3146, 304`.
 
-On the TPU VM, `/home/team2/gabe/results/tpu/pallas-review-SdvPtswq` contains the raw request records, paired engine sources, XProf capture and `tpu-pallas-kernel-experiments.zip` with the candidate kernels and single-chip timings. In that directory, run the following to reproduce the old and new four-chip chat measurements with a fresh output tag.
-
-```bash
-/home/team2/gabe/.tpu-venv/bin/python run_suite.py \
-  control:moderate:my_chat hybrid:moderate:my_chat
-```
+The raw XProf capture and rejected Pallas candidates are in the project VM’s original trial bundle. The [TPU benchmark](../../backends/tpu/bench.py) profiles the selected implementation from this checkout.
 
 ### Selecting the A100 decode kernel
 
@@ -126,16 +116,15 @@ The unchanged controls reproduced the saved joint pass counts in all 15 GPU, TPU
 
 The updated GPU matched all four HF prefill top tokens and 30/32 teacher-forced decode top tokens (maximum KL 0.00166). Against the paged-only rerun it matched the first token on all 560 requests across the eight A100 serving cases and the entire greedy sequence on 321/560. The serving comparisons fix the requested output length. Pin the engine revision for experiments that depend on generated text. The real GPU↔TPU cache fixture resumed with `264, 3146, 304` in both directions.
 
-Raw runs on the project VMs are under `/home/team2/gabe/benchmarks/engine-review-4YmjH8UW/{old,frozen,updated}/results` on GPU and `/home/team2/gabe/results/tpu/engine-review-17eM6oPs` on TPU.
-
-## Run from /home/team2/gabe/dynamic-disagg
+## Run the frozen engines
 
 The measured GPU environment uses PyTorch 2.13.0+cu132, Triton 3.7.1, vLLM 0.30.0’s FA2 wrapper and a Transformers 4.51.3 overlay. The native prefill extension requires a CUDA toolkit with `nvcc`, a C++ compiler and Ninja on the first run. The VM uses CUDA Toolkit 12.9. PyTorch caches the compiled extension across runs. The independent reference uses vLLM 0.33.0. The TPU uses JAX/jaxlib 0.7.1 and libtpu 0.0.20.
 
 ```bash
 # GPU. Keep four NCCL channels for every placement and for --engine gqa comparisons.
-export PATH="/home/team2/kvplace/.venv/bin:/usr/local/cuda/bin:$PATH"
-export PYTHONPATH="$PWD:/home/team2/gabe/gpu-runtime"
+source .venv/bin/activate
+export PATH="/usr/local/cuda/bin:$PATH"
+export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 export HF_HUB_OFFLINE=1 CUDA_HOME=/usr/local/cuda TORCH_CUDA_ARCH_LIST=8.0
 export NCCL_MAX_P2P_NCHANNELS=4
 python -m scripts.check_engine --engine flash2
@@ -146,16 +135,16 @@ python -m scripts.bench_decode --engine flash2 --prompt-len 722 --prefill-batche
   --batches 64 --steps 5 --profile --out-dir ../benchmarks/isolated
 
 # Production reference, fresh GPU shell. Activation makes Ninja available to FlashInfer.
-source /home/team2/jan/dynamic-disagg-realistic/.venv/bin/activate
+source "${VLLM_VENV:?set VLLM_VENV to the vLLM 0.33.0 environment}/bin/activate"
 env -u PYTHONPATH HF_HUB_OFFLINE=1 OMP_NUM_THREADS=1 CUDA_HOME=/usr/local/cuda \
   python -m scripts.bench_vllm --trace chat --rate 8 --n-requests 64 \
   --max-slots 16 --seed 1234 --out results/vllm_chat.jsonl
 
 # TPU. Stage measurements include a per-row full-prefill oracle and optional XProf trace.
-source ../.tpu-venv/bin/activate
-export TPU_LOG_DIR=/home/team2/.cache/tpu-logs JAX_COMPILATION_CACHE_DIR=/home/team2/gabe/.jax-cache
-python backends/tpu/bench.py --weights ../checkpoints/Qwen3-8B --profile ../results/tpu/xprof
-python backends/tpu/replay.py --weights ../checkpoints/Qwen3-8B --prompt 722 --output 185 \
+source "${TPU_VENV:?set TPU_VENV to the JAX environment}/bin/activate"
+export TPU_LOG_DIR="$HOME/.cache/tpu-logs" JAX_COMPILATION_CACHE_DIR="$HOME/.cache/jax"
+python backends/tpu/bench.py --weights "${TPU_WEIGHTS:?set TPU_WEIGHTS to the Qwen3-8B snapshot directory}" --profile ../results/tpu/xprof
+python backends/tpu/replay.py --weights "${TPU_WEIGHTS:?set TPU_WEIGHTS to the Qwen3-8B snapshot directory}" --prompt 722 --output 185 \
   --batch 4 --batches 9 --interval .95
 ```
 
@@ -192,6 +181,6 @@ For the original Experiment 01 runs, `archive TAG [TAG ...]` reads the measured 
 
 A single output finishes on prefill. For longer outputs the producer retains its buffer until send completion and the receiver admits only after KV is ready. All 24 multi-output requests in the mixed GPU check followed prefill → send → receive → admit → token two. All 12 single-output requests skipped the transfer. [Scheduler](../../system/worker.py) · [Wire format](../../transfer.py)
 
-Run `DISAGG_ENGINE=flash2 python -m scripts.check_handoff --out ../interop/gpu.json` on GPU. Copy the manifest and sibling `.bin` to TPU. Run the same module there with `--weights ../checkpoints/Qwen3-8B --fixture ../interop/gpu.json --out ../interop/tpu.json`. Return that pair to GPU and rerun with `--fixture` and a fresh output path. Both frozen engines resumed from the peer’s 737,280-byte cache and produced `264, 3146, 304`.
+Run `DISAGG_ENGINE=flash2 python -m scripts.check_handoff --out ../interop/gpu.json` on GPU. Copy the manifest and sibling `.bin` to TPU. Run the same module there with `--weights "${TPU_WEIGHTS:?set TPU_WEIGHTS to the Qwen3-8B snapshot directory}" --fixture ../interop/gpu.json --out ../interop/tpu.json`. Return that pair to GPU and rerun with `--fixture` and a fresh output path. Both frozen engines resumed from the peer’s 737,280-byte cache and produced `264, 3146, 304`.
 
 A 722-token BF16 cache is 106,463,232 bytes. One preposted NCCL channel on NVLink moved real KV in **5.081 ms** median (25 trials, digest checked). Application-observed handoff averaged **21.6 ms** in the one-channel 1P/3D chat run. Over direct private GPU→TPU SSH, median payload-to-checksum-ack was **1.782 s** after producer notification or **1.745 s** with receiver credit (three trials each). Those larger network payloads repeated real BF16 bytes and include userspace copies, encryption and hashing. Raw measurements are under `../benchmarks` on GPU, `../results/tpu` on TPU and `../interop` on both.

@@ -10,8 +10,7 @@ Owner: Andrew (`kv-sim` branch). Update this file whenever a decision changes.
 
 ## 1. Why
 
-The A100 host and the TPU host share one weak link: SSH only, about 33 ms round
-trip, about 0.24 Gbit/s per tunnel. A 722-token Qwen3-8B cache is 106 MB
+The original A100 and TPU experiment used SSH with about 33 ms round-trip latency and 0.24 Gbit/s per tunnel. The [later physical-link study](../../experiments/05-spec-disaggregation/figures.md#section-4) also measured direct TCP. A 722-token Qwen3-8B cache is 106 MB
 (147,456 bytes per token), so moving real KV across it takes seconds and says
 nothing about a datacenter link.
 
@@ -194,7 +193,7 @@ New code lives in a `sim/` package and one TPU adapter file.
   host, checks clock sync on both, forwards the control port over SSH, starts
   the TPU-side workers, then runs the driver with the remote ranks named.
   The TPU host needs PyTorch importable (CPU only) because the shared worker
-  and prompt code import it; it is installed under `~/andrew`, not system-wide.
+  and prompt code import it.
 
 ## 7. Message flow for one request (prefill on host A, decode on host B)
 
@@ -338,7 +337,9 @@ behaviour would not carry over to a network transfer.
 
 ### Across hosts (2026-11-22)
 
-    source ~/andrew/gpu_env.sh
+Activate the GPU environment on the launch host. Set `TPU_HOST` to a configured SSH alias and `TPU_ENV` to a shell script on that host that activates the TPU Python environment and exports `TPU_WEIGHTS` as an absolute checkpoint path. Both hosts need `chronyc tracking` and synchronized clocks. The launcher stages the worker source and workload in a temporary directory and removes it on exit.
+
+    export TPU_HOST=my-tpu TPU_ENV=envs/tpu.sh
     scripts/run_cross_host.sh 2 "2:prefill:0 3:prefill:1" --prefill 2,3 --decode 0,1 \
         --trace chat --rate 16 --n-requests 128 --max-slots 16 --engine flash2 \
         --sim-intra 674 0.145 --sim-inter 100 0.05

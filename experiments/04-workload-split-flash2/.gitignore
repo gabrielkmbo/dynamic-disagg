@@ -1,3 +1,4 @@
 raw/
 *.log
 __pycache__/
+/PROGRESS.md

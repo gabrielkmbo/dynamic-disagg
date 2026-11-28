@@ -114,7 +114,7 @@ With the earlier singleton-projection verifier on A100 at K=5, exact all-A100 SD
 
 At matched four-A100 efficiency, target-only P/D delivered 71.52 tokens/s/user and exact K=5 SD delivered 51.64. Their measured efficiencies were 111.96 and 111.92 output tokens/kJ, with overlapping counter-sampling bounds. On November’s shorter coding shape, whole-drafter K=8 SD on four A100s took 24.07 ms/token with the exact fallback versus 13.49 ms for greedy. On four v6e chips the corresponding pair was 8.66 versus 16.71 ms. [Power-matched four-chip comparison](guides/gimlet.md#four-a100-comparison-at-matched-measured-efficiency) · [Loaded K=5 verifier comparisons](figures/verification/jan-verifier-comparison.png)
 
-The team2 coordinator retains job manifests, eligible receipts and failed-attempt logs under `/home/team2/gabe/physical-serving-runs/paper-followup`. The paper-size runner is pinned at `3b38397`.
+The [paper comparison archive](runs/gimlet/paper-comparison.zip) contains the per-case receipts, attempt table, and as-run sources. The paper-size runner is pinned at `3b38397`.
 
 <a id="measured-four-tpu-placements"></a>
 
@@ -459,7 +459,7 @@ On C, the first-to-second-token gap averaged 54.80 ms with mixed serving and 40.
 
 At 100 Gb/s, the simulator reported two late forward handoff messages on A and zero on B/C. All three runs reported late return acknowledgements for every request. The default 40 ms decode-clock lag can delay a prefill worker learning that a transfer finished, which matters if its pending-send slots fill. The table retains the observed end-to-end timings. Each bandwidth uses one replay of the same arrivals, and the A/B TPOT margins at 100 Gb/s are under 0.04 ms/token. [Andrew’s clock and backpressure model](../../docs/kv-sim/DESIGN.md#the-trade-off-made-by-the-decode-lag-d8)
 
-To regenerate the figures, run `python3 scripts/live_bandwidth.py --score runs/communication/live-bandwidth.zip` in this directory. Add `--partial` for an incomplete archive. The launch and pack modes use the same two-host runtime as the [zonal experiment](runs/communication/zone-transport.zip). Each trace uses the frozen engine at `d0afe9c`, seed 1234, and 64 slots per A100 decoder.
+To regenerate the figures, run `python3 scripts/live_bandwidth.py --score runs/communication/live-bandwidth.zip` in this directory. Add `--partial` for an incomplete archive. The [zonal archive](runs/communication/zone-transport.zip) retains the original host-specific launch configuration for provenance. To run on your own hosts, use the [cross-host launcher](../../docs/kv-sim/DESIGN.md#across-hosts-2026-11-22) with `--workload A`, `B` or `C`, `--max-slots 64` and `--sim-inter GBPS 0.05`. Use three GPU decode workers and one TPU prefill worker for A, or two of each for B/C. Each trace uses the frozen engine at `d0afe9c`, seed 1234, and 64 slots per A100 decoder.
 
 ### Same-zone versus cross-region TCP and SSH
 
