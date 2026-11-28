@@ -153,4 +153,15 @@ decode ms per token          A                    B                   C
 
 ## Design changes after the pilot or after seeing data
 
+- 2026-11-28, before any run, decided by Andrew: the runs use SSD as Gabe's
+  pinned engine implements it and as his results report it, with the resolve
+  as its own call. The variant in which the resolve rides with the next call
+  is not added as an arm. So the finding will describe this implementation's
+  messaging; it will not say whether SSD in general needs more locality. In
+  the model the resolve's own round trip is most of the reason SSD loses to
+  SD beyond about 14 ms, and on Gabe's real cross-machine runs the riding
+  variant cut workload A's time by about 20% (210.92 to 169.36 s TTFT, 78.11
+  to 66.64 ms TPOT). A follow-up if the result is to be stated about SSD
+  itself.
+
 <!-- The result section is appended here by results-interpretation. -->
