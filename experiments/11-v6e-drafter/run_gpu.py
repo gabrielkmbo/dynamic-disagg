@@ -72,7 +72,18 @@ def run(out, workloads, dry_run):
         print("GPUs in use now:", ", ".join(busy) or "none", "| TPU VM:", others or "free")
 
 
-def score(out):
+def score(outs):
+    """One row per workload and pass; several passes show how much identical runs differ."""
+    rows = []
+    for number, out in enumerate(outs, 1):
+        rows += score_pass(out.expanduser(), number)
+    with open(HERE / "results/measured.csv", "w", newline="") as f:
+        table = csv.DictWriter(f, list(rows[0]))
+        table.writeheader()
+        table.writerows(rows)
+
+
+def score_pass(out, number):
     rows = []
     for work in "ABC":
         if not (out / work / "drafting-raw.jsonl").exists():
@@ -85,17 +96,14 @@ def score(out):
             per_token[name] = statistics.median((r["last_ms"] - r["decode_start_ms"]) / (r["osl"] - 1) for r in run_rows)
             matches = sum(bool(r.get("matches_placement_ar", r.get("matches_reference"))) for r in run_rows)
             rounds = sum(-(-r["proposed"] // 5) for r in run_rows) if name == "drafting" else 0
-        rows.append(dict(workload=work, greedy_ms_per_token=f"{per_token['greedy']:.3f}",
+        rows.append(dict(run_pass=number, workload=work, greedy_ms_per_token=f"{per_token['greedy']:.3f}",
                          drafting_ms_per_token=f"{per_token['drafting']:.3f}", predicted_ms_per_token=PREDICTED[work],
                          colocated_ms_per_token=COLOCATED[work], drafting_outputs_matching_greedy=matches, rounds=rounds))
-        print(f"{work}: drafting {per_token['drafting']:.2f} ms per token (predicted {PREDICTED[work]}, "
+        print(f"pass {number} {work}: drafting {per_token['drafting']:.2f} ms per token (predicted {PREDICTED[work]}, "
               f"{100 * (per_token['drafting'] / PREDICTED[work] - 1):+.1f}%), greedy {per_token['greedy']:.2f}, "
               f"colocated drafting {COLOCATED[work]}; drafting {'beats' if per_token['drafting'] < per_token['greedy'] else 'loses to'} "
               f"greedy; outputs matching greedy {matches}/10; rounds {rounds}")
-    with open(HERE / "results/measured.csv", "w", newline="") as f:
-        table = csv.DictWriter(f, list(rows[0]))
-        table.writeheader()
-        table.writerows(rows)
+    return rows
 
 
 if __name__ == "__main__":
@@ -103,10 +111,10 @@ if __name__ == "__main__":
     ap.add_argument("--out", type=Path, help="directory for this run's outputs, outside the repository")
     ap.add_argument("--workloads", nargs="+", default=["C", "B", "A"], choices=list("ABC"))
     ap.add_argument("--dry-run", action="store_true", help="print the commands and both hosts' state")
-    ap.add_argument("--score", type=Path, help="compare a finished run with the predictions")
+    ap.add_argument("--score", type=Path, nargs="+", help="compare finished runs (one directory per pass) with the predictions")
     args = ap.parse_args()
     if args.score:
-        score(args.score.expanduser())
+        score(args.score)
     elif args.out:
         run(args.out.expanduser().resolve(), args.workloads, args.dry_run)
     else:

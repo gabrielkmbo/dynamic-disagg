@@ -1,0 +1,7 @@
+run_pass,workload,greedy_ms_per_token,drafting_ms_per_token,predicted_ms_per_token,colocated_ms_per_token,drafting_outputs_matching_greedy,rounds
+1,A,13.174,12.004,12.2,5.02,10,3048
+1,B,13.213,17.398,15.8,6.9,10,840
+1,C,13.235,25.192,24.5,10.31,10,225
+2,A,13.160,12.005,12.2,5.02,10,3048
+2,B,13.199,16.429,15.8,6.9,10,840
+2,C,13.233,25.241,24.5,10.31,10,225

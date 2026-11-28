@@ -1,6 +1,6 @@
 # A v6e drafter across the real link, with the fast verifier (workloads A, B, C)
 
-Status: designed, predictions written; runs not started. Owner: Andrew.
+Status: run twice; result drafted, the finding awaits Andrew's wording. Owner: Andrew.
 2026-11-28. Base: branch `andrew/link-map` at `3a9cf55`. The second of the
 two heterogeneous runs Andrew asked for. Follows `08-link-map` and
 `09-ssd-link`, whose drafter runs kept every chip on one host and injected
@@ -115,4 +115,95 @@ measured point at a 33 ms round trip beside the emulated SD line.
 
 ## Design changes after the pilot or after seeing data
 
+- 2026-11-28, after the first pass: workload B came out 10% above its
+  prediction and no cross-host noise figure existed, so the whole experiment
+  was run a second time, unchanged, to measure how much identical runs
+  differ. The card's repeat rule (A within 3% of greedy) was not triggered.
+
 <!-- The result section is appended here by results-interpretation. -->
+
+## 6. Result
+
+Interpreted 2026-11-28, in draft: the tables are observed values; the finding
+and the retro are Claude's wording and wait for Andrew's. Two passes of six
+arms ran from 03:11 to 03:24 and from 03:25 to 03:37 UTC, from commit
+`947119e`, on the GPU host and the TPU VM, both free of other jobs. Raw
+files: `~/andrew/link-map-gpu/v6e-drafter/` and `v6e-drafter-repeat/`; in the
+repository, `results/measured.csv` and `results/runs.tar.gz`. Scored by
+`run_gpu.py --score`; figure `figures/v6e_drafter.png`.
+
+### Can the measurement be trusted?
+
+| Check | Expected | Observed | Holds? |
+|---|---|---|---|
+| Greedy on this placement equals all-A100 greedy | 13.2 ms per token, within 1% | 13.16 to 13.24 in six runs | yes |
+| Drafting outputs match greedy on the same placement | all 60 | all 60 | yes |
+| Rounds within about 1% of the colocated runs | 3,051, 842, 227 | 3,048, 840, 225 in both passes | yes |
+| Both hosts free at the start and after each arm | free | free | yes |
+
+- Noise floor, measured: the two passes agree request by request within
+  0.2% on A and 0.5% on C. On B every request is 5 to 6% slower in the first
+  pass than in the second; the whole arm ran with a higher cost per drafter
+  call (39.6 against 36.0 ms). The cause of that shift is not known.
+- Regime during the run: one stream at a time.
+
+### Did the claim hold?
+
+| Metric (confirmatory) | Predicted | Measured (pass 1, pass 2) | Difference | Noise floor |
+|---|---|---|---|---|
+| A, drafting, ms per token | 12.2 | 12.00, 12.01 | -1.6% | 0.2% |
+| A, against no drafting | wins | about 9% faster than 13.17 | | |
+| B, drafting | 15.8 | 17.40, 16.43 | +10.1%, +4.0% | 5.6% between passes |
+| B, against no drafting | loses | 32% and 24% slower | | |
+| C, drafting | 24.5 | 25.19, 25.24 | +2.8%, +3.0% | 0.5% |
+| C, against no drafting | loses | 90% slower | | |
+
+- Verdict: held. A real v6e drafter across the SSH link still beats no
+  drafting on A, and loses on B and C. A is within 2% of its prediction; B
+  and C are above theirs.
+
+### Deviations
+
+| Deviation | Size (x noise) | Class | Mechanism | Confirming measurement |
+|---|---|---|---|---|
+| B and C cost more per drafter call than assumed: 36.0 to 39.6 ms on B and 34.1 ms on C, against 33.6 and 31.9; A costs 37.4 against 38.2 | C: about 6; B: within its own pass-to-pass shift | wrong input | the per-call cost was taken from runs with the sequential verifier; under the fast verifier it is 2 to 6 ms higher on B and C | done for the size, from the per-request times of both passes; the reason is not established |
+| B's first pass is 5.6% slower than its second, uniformly across requests | | not classified | an arm-level shift of 3.6 ms per call | not done; a third pass, or logging the link's round trip beside each arm, would tell |
+
+### Finding
+
+- Finding (one sentence, Claude's draft): with the target on A100s and the
+  fast verifier, a real v6e drafter 33 ms away over SSH still makes
+  answer-heavy work 9% faster than no drafting (12.0 against 13.2 ms per
+  token on A) and makes B and C slower (16 to 17 and 25 ms per token), which
+  is where the emulated delay put it within 2 to 10%; beside the verifier
+  the same drafting takes 5.0, 6.9 and 10.3 ms per token.
+- Scope: tested with real hardware on both sides and the real link, Jan's A,
+  B and C (ten synthetic prompts each), draft depth 5, ordinary drafting,
+  two passes. Not tested: SSD across the real link, the split-drafter
+  layout, real prompts, any round trip other than this link's.
+- Take-away line and figure, for a later story: a real v6e drafter one
+  region away lands close to where the emulated delay put it
+  (`figures/v6e_drafter.png`).
+
+### Exploratory observations (hypotheses, not findings)
+
+- The cost of a drafter call across the link is 34 to 40 ms against a probed
+  round trip of 33.2 ms, so a real remote drafter pays 1 to 6 ms per call
+  beyond the round trip.
+- One arm shifted by 3.6 ms per call between passes while the others
+  repeated within 0.5%; the link may not be as steady as the probes suggest.
+
+### Retro
+
+- Predicted wrongly, and what would have let me predict it. Claude: B by 4
+  to 10% and C by 3%; the per-call cost was borrowed from runs with a
+  different verifier, which the card listed as left out. Andrew made no
+  prediction for this run.
+- First reading of the results that changed, and what changed it. After the
+  first pass B looked like a clear miss; the second pass showed that B alone
+  moves by 5.6% between identical runs.
+
+### Next
+
+- Gabe's real coding prompt with the delay, then across the real link.
+- A third pass with the link's round trip logged, if B's shift matters.
