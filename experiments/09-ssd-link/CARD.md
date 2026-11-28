@@ -1,6 +1,6 @@
 # Does SSD need the drafter closer than SD does? (workloads A, B, C)
 
-Status: designed, predictions written; GPU runs not started. Owner: Andrew.
+Status: run; result drafted, the finding awaits Andrew's wording. Owner: Andrew.
 2026-11-28. Base: branch `andrew/link-map` at `5d47a38`. Follows
 `08-link-map`, which tested ordinary drafting (SD) only.
 
@@ -165,3 +165,95 @@ decode ms per token          A                    B                   C
   itself.
 
 <!-- The result section is appended here by results-interpretation. -->
+
+## 6. Result
+
+Interpreted 2026-11-28, in draft: the tables are observed values; the finding
+and the retro are Claude's wording and wait for Andrew's. The 23 arms ran on
+four A100s from 02:03 to 02:45 UTC, from commit `1f957f4`. Raw files:
+`~/andrew/link-map-gpu/ssd/`; in the repository, `results/measured.csv`,
+`results/predicted.csv` and `results/gpu-runs.tar.gz` (3.2 MB, the run files
+without their token arrays). Scored by `ssd.py --score`; figure
+`figures/ssd.png`.
+
+### Can the measurement be trusted?
+
+| Check | Expected | Observed | Holds? |
+|---|---|---|---|
+| Round trip 0 reproduces Gabe's colocated runs | SD 5.02, 6.90, 10.31; SSD 3.09, 5.61, 10.41 ms per token, within 1% | SD 5.03, 6.92, 10.32; SSD 3.09, 5.58, 10.41 | yes, within 0.6% |
+| Outputs match the greedy reference | all 230 streams | all 230 | yes |
+| Forecasts and hits do not depend on the round trip | the colocated counts at every point | 2,053 and 1,824 (A), 286 and 266 (B), 24 and 21 (C) at every point; no forecast skipped | yes |
+| Each row records its round trip and mode | as requested | as requested | yes |
+| Nobody else on the GPUs between arms | none | none | yes |
+| Hand estimate, SSD on A at 20 ms | about 10 ms per token | 10.14 | yes |
+
+- Noise floor, measured: nine arms repeat experiment 08's runs of the night
+  before (SD at A 0 and 33.2 ms, B 0 ms, C 0, 4 and 10 ms, and the three
+  greedy runs). They differ by -0.2% to +0.7%.
+- Regime during the run: one stream at a time through one decode lane.
+
+### Did the claim hold?
+
+| Metric (confirmatory) | Predicted | Measured | Difference | Noise floor |
+|---|---|---|---|---|
+| A, round trip where SSD stops beating SD | 13.6 ms | about 14.5 ms (SSD 20% faster at 6 ms, 9% slower at 20 ms) | +0.9 ms | 0.7% per point |
+| B, the same | 12.6 ms | about 14.6 ms (9% faster at 8 ms, 9% slower at 25 ms) | +2.0 ms | 0.7% per point |
+| A, SSD break-even against greedy | 30.2 ms | about 29.0 ms | -1.2 ms | |
+| A, SD break-even against greedy | 43.6 ms | beyond 33.2 ms, the last point (41.1 ms in experiment 08) | | |
+| B, SSD break-even against greedy | 20.5 ms | about 19.5 ms | -1.0 ms | |
+| B, SD break-even against greedy | 23.8 ms | about 21.7 ms | -2.1 ms | |
+| C, largest SSD-to-SD difference | under 2% | 1.1% (+0.8%, -1.1%, +0.9%) | | 0.7% |
+| A at 33.2 ms, our SSH link's round trip | SD beats greedy, SSD does not | SD 11.77, SSD 14.68, greedy 13.24 | as predicted | |
+| All 20 points against their predictions | | -0.8% to +6.2% | | |
+
+- Verdict: held, for SSD as this engine implements it (the resolve as its
+  own call). The crossings are straight-line readings between points 12 to
+  17 ms apart, so they are good to a few ms.
+
+### Deviations
+
+| Deviation | Size (x noise) | Class | Mechanism | Confirming measurement |
+|---|---|---|---|---|
+| Both modes run 1 to 6% slower than predicted once the round trip is 6 ms or more | up to 9 | model omission, the one found in experiment 08 | compute slows after the chips wait: at 20 ms and above, verify 14.1 to 15.0 ms, propose 10.9 to 12.6 ms, forecast 13.2 to 15.3 ms | done, from the per-call timings of both modes; cause of the slowdown not established |
+
+### Finding
+
+- Finding (one sentence, Claude's draft): as Gabe's engine implements it,
+  SSD is up to 39% faster than SD beside the verifier and loses that lead by
+  a round trip of about 14 ms, because it calls the drafter about 1.75 times
+  per round where SD calls once; where it rarely forecasts (C) it behaves
+  like SD at every distance.
+- Scope: tested on four A100s with the delay injected per drafter call,
+  Jan's A, B and C (ten synthetic prompts each), draft depth 5, the
+  predictor beside the verifier. Not tested: a resolve that rides with the
+  next call, real prompts, a v6e drafter, a predictor behind the link.
+- Take-away line and figure, for a later story: SSD is the faster scheme
+  beside the verifier and the first to lose across a link
+  (`figures/ssd.png`).
+
+### Exploratory observations (hypotheses, not findings)
+
+- At our SSH link's round trip (33.2 ms) on A, SD is still 11% faster than
+  no drafting and SSD is 11% slower.
+- SSD's forecast is launched only when its predictor is confident: 67%, 34%
+  and 10% of rounds on A, B and C. On real text that share is unknown.
+
+### Retro
+
+- Predicted wrongly, and what would have let me predict it. Andrew guessed
+  that SSD needs more locality, which is what was measured on A and B. His
+  reason was that a faster drafter needs lower latency; the runs do not
+  support that reason: on C, SSD is no faster and behaves like SD, and
+  across workloads the fastest drafting (A) tolerates the largest round
+  trip. Counting calls to the drafter per round gives all three workloads.
+  Claude: nothing new beyond experiment 08's slowdown, which was left out
+  again and again showed up.
+- First reading of the results that changed, and what changed it: Andrew's,
+  to be written.
+
+### Next
+
+- The riding-resolve variant, if the result is to be stated about SSD in
+  general.
+- Heterogeneous hardware (v6e prefill to A100 decode; a v6e drafter across
+  the real link), then Gabe's real coding prompt.

@@ -134,6 +134,29 @@ def score(out):
                 f"{m.upper()} measured {v:6.2f} (predicted {ms_per_token(basis[m], rt):6.2f}, "
                 f"{100 * (v / ms_per_token(basis[m], rt) - 1):+.1f}%)" for m, v in got.items())
                 + (f"; SSD is {100 * (got['ssd'] / got['sd'] - 1):+.1f}% against SD" if len(got) == 2 else ""))
+        # Between the two points that bracket it, by a straight line.
+        value = {(r["mode"], float(r["round_trip_ms"])): float(r["measured_ms_per_token"])
+                 for r in rows if r["workload"] == w}
+        gap = lambda rt, mode, against: value[mode, rt] - (greedy if against == "greedy" else value[against, rt])
+        for mode, against in (("sd", "greedy"), ("ssd", "greedy"), ("ssd", "sd")):
+            points = [rt for rt in POINTS[w] if (mode, rt) in value and (against == "greedy" or (against, rt) in value)]
+            where = next(((a, b) for a, b in zip(points, points[1:])
+                          if gap(a, mode, against) < 0 <= gap(b, mode, against)), None)
+            label = f"{mode.upper()} stops beating {'greedy' if against == 'greedy' else against.upper()}"
+            if where:
+                a, b = where
+                at = a + (0 - gap(a, mode, against)) * (b - a) / (gap(b, mode, against) - gap(a, mode, against))
+                print(f"   {label} at about {at:.1f} ms (between the points at {a:g} and {b:g})")
+            elif all(gap(rt, mode, against) < 0 for rt in points):
+                print(f"   {label} beyond {points[-1]:g} ms, the last point run")
+            else:
+                print(f"   {label}: no single crossing between the points run "
+                      f"(differences {', '.join(f'{gap(rt, mode, against):+.2f}' for rt in points)} ms per token)")
+        ssd_runs = [measured(out / w / f"ssd-rt{rt:g}-raw.jsonl") for rt in POINTS[w]]
+        counts = {(sum(r["forecasts"] for r in run), sum(r["hits"] for r in run)) for run in ssd_runs}
+        base = archived(w, "selected", "ssd")
+        print(f"   forecasts and hits at every round trip: {sorted(counts)}; in Gabe's colocated run: "
+              f"({sum(r['forecasts'] for r in base)}, {sum(r['hits'] for r in base)})")
     with open(HERE / "results/measured.csv", "w", newline="") as f:
         table = csv.DictWriter(f, list(rows[0]))
         table.writeheader()

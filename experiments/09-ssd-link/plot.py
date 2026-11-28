@@ -50,7 +50,7 @@ if __name__ == "__main__":
         for r in measured:
             if r["workload"] == workload:
                 ax.plot(float(r["round_trip_ms"]), float(r["measured_ms_per_token"]), "o", ms=7,
-                        color=SD if r["mode"] == "sd" else SSD, mec="white", mew=1.5, zorder=5)
+                        color=SD if r["mode"] == "sd" else SSD, mec="white", mew=1.5, zorder=5, clip_on=False)
         ax.set_title(f"{workload}   {NAMES[workload]}", loc="left", fontsize=10.5, color=TEXT, pad=8)
         ax.set_xlim(0, X_MAX[workload])
         ax.set_ylim(0, 22)
@@ -63,6 +63,8 @@ if __name__ == "__main__":
     axes[0].text(41, at("sd_ms_per_token", 40) - 1.6, "SD", color=TEXT, fontsize=10.5, fontweight="bold")
     axes[0].text(33, at("ssd_ms_per_token", 40) + 0.2, "SSD", color=TEXT, fontsize=10.5, fontweight="bold", ha="right")
     axes[0].text(1, at("greedy_ms_per_token", 0) + 0.5, "no drafting", color=TEXT, fontsize=9, va="bottom")
+    axes[2].text(17, 12, "SD and SSD coincide:\nSSD forecasts in one\nround in ten", color=MUTED, fontsize=9,
+                 va="top", linespacing=1.25)
     fig.suptitle("SSD is the faster scheme beside the verifier and the first to lose across a link",
                  x=0.065, y=1.14, ha="left", fontsize=14, fontweight="bold")
     note = "Lines: predicted from measured colocated runs, one round trip added per drafter call."
