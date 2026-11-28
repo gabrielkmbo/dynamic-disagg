@@ -373,6 +373,12 @@ Each point in the [90% frontier](landings-frontiers.csv.gz) covers at least `cei
 
 ## Isolating communication from prefill and decode
 
+### Workload A with 16 serving connections
+
+This experiment changes the physical KV transport on Jan’s 900-request A trace. One TPU handles prefill and three A100s handle decode. The decoders retain their original ports, with 6, 5 and 5 persistent connections opened before arrivals. Each request sends its entire 81 MiB cache over one connection. The prefill worker keeps the frozen cap of 16 pending sends and each decoder keeps 64 slots. The comparison uses the saved direct-TCP three-stream run and the matched four-A100 control.
+
+A mixed win requires at least 810 of the 900 requests to fall strictly below both all-A100 bounds, 143.205 ms TTFT and 23.174 ms/token TPOT. The frozen three-stream run achieved this for 22 requests. To score a new run, use `python3 a16_serving.py --pack RUN_DIR` from this directory. The scorer verifies the 900 caches against the three-stream receipts, checks which sockets actually carried each request, and compares every output token with both controls. [Transport](physical_pd.py) · [Scorer](a16_serving.py)
+
 ### Concurrent KV transfers on the real TCP ports
 
 **Sixteen connections delivered 4.10–4.56 Gb/s of verified KV in aggregate. The frozen mixed engine lost to the matched all-A100 split on all three real traces.** Going from the frozen connection counts to 16 raised total throughput and increased the average time to deliver one cache.
