@@ -13,12 +13,20 @@ import math
 import os
 from pathlib import Path
 import random
+import struct
 import tempfile
 import time
 
 import constants
 from scripts.jan_workload import add_trace_arguments, apply_workload, workload_metadata
 from scripts.run_experiment import load_max_slots, load_trace, prepare_trace
+
+
+def clock_anchor():
+    """Bracket the wall-clock read so monotonic token times can be joined to telemetry."""
+    before = time.monotonic_ns()
+    wall = time.time_ns()
+    return before, wall, time.monotonic_ns()
 
 
 async def run_replica(rank, config, work, gate, start):
@@ -94,6 +102,7 @@ async def run_replica(rank, config, work, gate, start):
             (rid, prompt(config["seed"] + rid, length), output, offset)
             for rid, length, output, offset in work
         ]
+        clock_before = clock_anchor()
         if gate.wait(timeout=900) == 0:
             start.value = time.monotonic() + 1
         gate.wait(timeout=30)
@@ -103,9 +112,11 @@ async def run_replica(rank, config, work, gate, start):
                 for rid, ids, size, offset in jobs
             )
         )
-        return dict(
-            vllm=vllm.__version__, device=torch.cuda.get_device_name(0), rows=rows
-        )
+        clock_after = clock_anchor()
+        for row, (_, ids, _, _) in zip(rows, jobs):
+            row["prompt_i32_sha256"] = hashlib.sha256(struct.pack(f"<{len(ids)}i", *ids)).hexdigest()
+        return dict(vllm=vllm.__version__, device=torch.cuda.get_device_name(0), rows=rows,
+                    clocks=[clock_before, clock_after])
     finally:
         engine.shutdown()
 
@@ -126,11 +137,18 @@ def main():
     )
     parser.add_argument("--n-requests", type=int)
     parser.add_argument("--max-slots", type=int)
+    parser.add_argument(
+        "--kv-cache-slots", type=int,
+        help="Reserve KV memory for this many full-length sequences (defaults to --max-slots).",
+    )
     parser.add_argument("--seed", type=int)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     apply_workload(args)
     slots = load_max_slots(args)
+    cache_slots = slots if args.kv_cache_slots is None else args.kv_cache_slots
+    if cache_slots < 1:
+        parser.error("--kv-cache-slots must be positive")
     if slots < 1 or (args.n_requests is not None and args.n_requests < 1):
         parser.error("positive slot and request counts required")
     if args.rate is not None and (not math.isfinite(args.rate) or args.rate <= 0):
@@ -168,7 +186,7 @@ def main():
         dtype="bfloat16",
         max_model_len=capacity,
         max_num_seqs=slots,
-        kv_cache_memory_bytes=slots * capacity * bytes_per_token,
+        kv_cache_memory_bytes=cache_slots * capacity * bytes_per_token,
         enable_prefix_caching=False,
         enable_chunked_prefill=True,
         max_num_batched_tokens=2048,
@@ -183,6 +201,7 @@ def main():
         model_revision=constants.MODEL_REVISION,
         max_seq_len=capacity,
         max_slots=slots,
+        kv_cache_slots=cache_slots,
         arrivals="recorded" if recorded else "poisson",
         rate=args.rate,
         seed=args.seed,
@@ -218,7 +237,9 @@ def main():
             (r for replica in ranks for r in replica["rows"]), key=lambda r: r["rid"]
         )
         config.update(
-            vllm_version=ranks[0]["vllm"], devices=[r["device"] for r in ranks]
+            vllm_version=ranks[0]["vllm"], devices=[r["device"] for r in ranks],
+            replica_clocks=[r["clocks"] for r in ranks],
+            runner_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         )
         output = scratch / "run.jsonl"
         with output.open("w") as stream:

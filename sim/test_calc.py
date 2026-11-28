@@ -61,6 +61,21 @@ class OneRequest(unittest.TestCase):
         self.assertEqual((r.done_t, r.decode_rank, r.token_times), (10.0, -1, [10.0]))
 
 
+class SharedLink(unittest.TestCase):
+    def test_two_receivers_share_serialization_but_overlap_propagation(self):
+        trace = [{"prompt_len": 100, "output_len": 2}] * 2
+        free = 0.
+        def reserve(_, decoder, tokens, posted):
+            nonlocal free
+            self.assertEqual(tokens, 100)
+            free = max(free, posted) + 3.
+            return free + 7.
+        result = merge(trace, [0., 0.], [prefill_cost(2)]*2, [decode_cost(1)]*2,
+                       lambda *_: 0., 1, transfer_done=reserve)
+        self.assertEqual([r.transfer_end_t for r in result], [21., 24.])
+        self.assertEqual([r.ttft for r in result], [10., 10.])
+
+
 class Prefill(unittest.TestCase):
     def test_requests_queue_in_arrival_order(self):
         a, b = run([0.0, 1.0])

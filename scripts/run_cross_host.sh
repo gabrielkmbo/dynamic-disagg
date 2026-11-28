@@ -1,40 +1,82 @@
-#!/bin/bash
-# A simulated run with workers on the GPU host and the TPU host
-# (docs/kv-sim/DESIGN.md, D11). Run on the GPU host, after `source gpu_env.sh`:
-#
-#   scripts/run_cross_host.sh 2 "2:decode:0 3:decode:1" --prefill 0,1 --decode 2,3 \
-#       --trace chat --rate 8 --n-requests 128 --max-slots 16 --engine flash2 \
-#       --sim-intra 674 0.145 --sim-inter 100 0.05
-#
-#   $1    number of GPU workers (ranks 0 .. $1-1)
-#   $2    TPU workers, each rank:role:chip
-#   rest  scripts.run_experiment arguments, given to both hosts
+#!/usr/bin/env bash
+# Start on the GPU host. See docs/kv-sim/DESIGN.md, "Across hosts".
+# Usage: run_cross_host.sh GPU_COUNT "RANK:ROLE:CHIP ..." [driver arguments]
 set -euo pipefail
-gpus=$1 tpu_workers=$2; shift 2
-peer=${TPU_HOST:-team2@10.91.0.2}
-ssh_opts=(-i "${PD_LINK_KEY:-$HOME/andrew/pd_link_key}" -o BatchMode=yes -o ExitOnForwardFailure=yes)
-port=$(python -c 'import constants; print(constants.CONTROLLER_PORT)')
-remote_ranks=$(for w in $tpu_workers; do echo "${w%%:*}"; done | paste -sd,)
+: "${TPU_HOST:?Set TPU_HOST to the TPU host or its SSH alias}"
+gpus=${1:?GPU worker count required}
+read -ra workers <<< "${2:?TPU worker list required}"
+shift 2
 cd "$(dirname "$0")/.."
 
-rsync -a --delete -e "ssh ${ssh_opts[*]}" --exclude .git --exclude results \
-    --exclude __pycache__ --exclude '*.pyc' ./ "$peer:andrew/dynamic-disagg/"
+ssh_opts=(-o BatchMode=yes -o ExitOnForwardFailure=yes)
+if [[ -n ${PD_LINK_KEY:-} ]]; then ssh_opts+=(-i "$PD_LINK_KEY"); fi
+port=$(python -c 'import constants; print(constants.CONTROLLER_PORT)')
+ranks=()
+for worker in "${workers[@]}"; do ranks+=("${worker%%:*}"); done
+remote_ranks=$(IFS=,; echo "${ranks[*]}")
 
-# Timestamps cross hosts, so both clocks must be within a fraction of a millisecond.
-offset='chronyc tracking | awk "/System time/ {print \$4}"'
-for o in "$(eval "$offset")" "$(ssh "${ssh_opts[@]}" "$peer" "$offset")"; do
-    awk -v o="$o" 'BEGIN {exit !(o != "" && o < 0.0005)}' ||
-        { echo "clock offset '$o' s: hosts are not synchronised" >&2; exit 1; }
+# The clock-adjusted workers compare timestamps from both machines.
+local_clock=$(chronyc tracking)
+peer_clock=$(ssh "${ssh_opts[@]}" "$TPU_HOST" 'chronyc tracking')
+for clock in "$local_clock" "$peer_clock"; do
+    awk '/System time/ && $4 ~ /^[0-9]+([.][0-9]+)?$/ && $4 < 0.0005 {ok=1} END {exit !ok}' <<< "$clock" ||
+        { echo 'Clock offset must be below 0.5 ms on both hosts.' >&2; exit 1; }
 done
 
-# The TPU workers reach the controller through the forwarded control port.
-ssh "${ssh_opts[@]}" -R "$port:127.0.0.1:$port" "$peer" \
-    "source ~/andrew/tpu_env.sh && cd ~/andrew/dynamic-disagg && exec python -m sim.tpu \
-     --weights \$TPU_WEIGHTS --workers $tpu_workers $(printf '%q ' "$@")" &
-remote=$!
-trap 'kill $remote 2>/dev/null || true; ssh "${ssh_opts[@]}" "$peer" "pkill -u \$USER -f \"[s]im.tpu\"" || true' EXIT
+# Stage only the source and inputs needed by the worker in a private, run-specific directory.
+stage=$(ssh "${ssh_opts[@]}" "$TPU_HOST" 'mktemp -d /tmp/dynamic-disagg.XXXXXXXXXX')
+[[ $stage =~ ^/tmp/dynamic-disagg\.[[:alnum:]]{10}$ ]] || { echo 'Unexpected remote staging path.' >&2; exit 1; }
+remote_pid=
+gpu_pid=
+cleanup() {
+    for pid in "$remote_pid" "$gpu_pid"; do
+        if [[ -n $pid ]]; then
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+        fi
+    done
+    ssh "${ssh_opts[@]}" "$TPU_HOST" "rm -rf -- $stage" </dev/null
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+git ls-files -z -- constants.py transfer.py backends scripts sim system traces \
+    experiments/04-workload-split-flash2/{traces,tpot26/serving.csv} |
+    COPYFILE_DISABLE=1 tar --no-xattrs -czf - --null -T - |
+    ssh "${ssh_opts[@]}" "$TPU_HOST" "tar -xzf - -C $stage"
 
-# This host's profile selects an NCCL network plugin that is not installed.
+# A user-supplied trace can be outside the checkout. Send exactly that file as well.
+peer_args=("$@")
+for ((i=0; i<${#peer_args[@]}; i++)); do
+    case "${peer_args[i]}" in
+        --trace) ((i+=1)); trace=${peer_args[i]:?trace required};;
+        --trace=*) trace=${peer_args[i]#--trace=};;
+        *) continue;;
+    esac
+    if [[ -f $trace ]]; then
+        ssh "${ssh_opts[@]}" "$TPU_HOST" "cat > $stage/input.jsonl" < "$trace"
+        if [[ ${peer_args[i]} == --trace=* ]]; then peer_args[i]=--trace=input.jsonl
+        else peer_args[i]=input.jsonl; fi
+    fi
+done
+
+# The private PTY delivers SIGHUP to this worker when its SSH session closes.
+# The environment script runs in the TPU user's home before changing to the staging directory.
+printf -v setup '%q' "${TPU_ENV:-andrew/tpu_env.sh}"
+printf -v args ' %q' --workers "${workers[@]}" "${peer_args[@]}"
+printf -v command '%q' "set -e; source $setup; cd $stage; exec python -m sim.tpu --weights \"\${TPU_WEIGHTS:?set TPU_WEIGHTS in TPU_ENV}\"$args"
+ssh -ntt "${ssh_opts[@]}" -R "$port:127.0.0.1:$port" "$TPU_HOST" "bash -c $command" &
+remote_pid=$!
 NCCL_NET=Socket torchrun --standalone --nproc_per_node="$gpus" \
-    -m scripts.run_experiment "$@" --sim-remote "$remote_ranks"
-wait $remote || { echo "TPU workers exited with status $?" >&2; exit 1; }
+    -m scripts.run_experiment "$@" --sim-remote "$remote_ranks" &
+gpu_pid=$!
+
+# Either side can fail before its peer completes rendezvous.
+while kill -0 "$remote_pid" 2>/dev/null && kill -0 "$gpu_pid" 2>/dev/null; do sleep 1; done
+if ! kill -0 "$remote_pid" 2>/dev/null; then
+    wait "$remote_pid"
+    remote_pid=
+fi
+wait "$gpu_pid"
+gpu_pid=
+if [[ -n $remote_pid ]]; then wait "$remote_pid"; remote_pid=; fi

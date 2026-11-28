@@ -1,0 +1,145 @@
+workload,optimize,target_prefill,draft_decode,verify,draft_prefill,architecture,slots,mode,link,ttft_ms,tpot_ms,offered,joint_passes,fixed_slo_passes,source_prompts,qualification
+A,ttft,G,G,G,Together,direct,GGGG,SSD,intra,16437802.936161883,44.9452480812469,900,810,1,10,exact-source
+A,ttft,G,G,G,Split to GPU,split-draft,GGGG,SSD,intra,16432752.646144398,31.822063300313516,900,810,1,10,exact-source
+A,ttft,G,G,G,Split to TPU,split-draft,GTGG,SSD,fabric100,16435493.723782135,31.827215778046902,900,810,1,10,conditional-draft-kv
+A,ttft,T,T,T,Together,direct,TTTT,SSD,intra,20416414.43622842,54.45626112016742,900,810,1,10,exact-source
+A,ttft,T,T,T,Split to GPU,split-draft,TGTT,SSD,fabric100,20444965.57520592,38.33900743805728,900,810,1,10,conditional-draft-kv
+A,ttft,T,T,T,Split to TPU,split-draft,TTTT,SSD,intra,20442211.04356292,38.33385496032453,900,810,1,10,exact-source
+A,ttft,G,G,T,Together,direct,GGGT,SSD,fabric100,20086940.161096327,53.638770831831785,900,810,1,10,conditional-target-kv+drafter+draft-kv
+A,ttft,G,G,T,Split to GPU,split-draft,GGGT,SSD,fabric100,20093669.590358287,37.554707027260115,900,810,1,10,conditional-target-kv+drafter+draft-kv
+A,ttft,G,G,T,Split to TPU,split-draft,GTGT,SSD,fabric100,20093669.590358287,37.554707027260115,900,810,1,10,conditional-target-kv+drafter
+A,ttft,G,T,G,Together,direct,GGTG,SSD,fabric100,16451124.458676685,45.15252478687912,900,810,1,10,exact-source
+A,ttft,G,T,G,Split to GPU,split-draft,GGTG,SSD,fabric100,16246840.178354895,28.38055384129205,900,810,1,3,exact-source
+A,ttft,G,T,G,Split to TPU,split-draft,GTTG,SSD,fabric100,16468172.889348198,32.12567574469938,900,810,1,10,exact-source
+A,ttft,G,T,T,Together,direct,GGTT,SSD,fabric100,20418440.73024331,54.441537936778396,900,810,1,10,conditional-target-kv
+A,ttft,G,T,T,Split to GPU,split-draft,GGTT,SSD,fabric100,20450498.881953605,38.32486103508523,900,810,1,10,conditional-target-kv+draft-kv
+A,ttft,G,T,T,Split to TPU,split-draft,GTTT,SSD,fabric100,20446228.744937293,38.32126836136571,900,810,1,10,conditional-target-kv
+A,ttft,T,G,G,Together,direct,TTGG,SSD,fabric100,16437768.717765685,44.95795658701065,900,810,1,10,conditional-target-kv
+A,ttft,T,G,G,Split to GPU,split-draft,TGGG,SSD,fabric100,16436678.963682484,31.841977240221436,900,810,1,10,conditional-target-kv
+A,ttft,T,G,G,Split to TPU,split-draft,TTGG,SSD,fabric100,16440944.200017516,31.845569913939684,900,810,1,10,conditional-target-kv+draft-kv
+A,ttft,T,G,T,Together,direct,TTGT,SSD,fabric100,20086890.185739808,53.65862414291993,900,810,1,10,conditional-drafter+draft-kv
+A,ttft,T,G,T,Split to GPU,split-draft,TGGT,SSD,fabric100,20089027.385778427,37.56676058857407,900,810,1,10,conditional-drafter+draft-kv
+A,ttft,T,G,T,Split to TPU,split-draft,TTGT,SSD,fabric100,20092392.966621425,37.572446103951684,900,810,1,10,conditional-drafter
+A,ttft,T,T,G,Together,direct,TTTG,SSD,fabric100,16453116.3208557,45.16999925588296,900,810,1,10,conditional-target-kv
+A,ttft,T,T,G,Split to GPU,split-draft,TGTG,SSD,fabric100,16248039.693302095,28.395532869062126,900,810,1,3,conditional-target-kv
+A,ttft,T,T,G,Split to TPU,split-draft,TTTG,SSD,fabric100,16472729.999637023,32.145746872495074,900,810,1,10,conditional-target-kv
+B,ttft,G,G,G,Together,direct,GGGG,SSD,intra,2151437.769867777,48.01635693235696,510,459,1,10,exact-source
+B,ttft,G,G,G,Split to GPU,split-draft,GGGG,SSD,intra,2144648.6252053785,33.3113815685556,510,459,1,10,exact-source
+B,ttft,G,G,G,Split to TPU,split-draft,GTGG,SSD,fabric100,2149380.827227897,33.38385142508871,510,459,1,10,conditional-draft-kv
+B,ttft,T,T,T,Together,direct,TTTT,SSD,intra,2419574.765666848,54.896992678333625,510,459,1,10,exact-source
+B,ttft,T,T,T,Split to GPU,split-draft,TGTT,SSD,fabric100,2423778.56370485,35.316041235148916,510,459,1,10,conditional-draft-kv
+B,ttft,T,T,T,Split to TPU,split-draft,TTTT,SSD,intra,2419046.361682333,35.24357137861545,510,459,1,10,exact-source
+B,ttft,G,G,T,Together,direct,GGGT,SSD,fabric100,2404519.27226459,54.063952968197476,510,459,1,10,conditional-target-kv+drafter+draft-kv
+B,ttft,G,G,T,Split to GPU,split-draft,GGGT,SSD,fabric100,2404077.481890516,34.69125284032523,510,459,1,10,conditional-target-kv+drafter+draft-kv
+B,ttft,G,G,T,Split to TPU,split-draft,GTGT,SSD,fabric100,2404077.481890516,34.69125284032523,510,459,1,10,conditional-target-kv+drafter
+B,ttft,G,T,G,Together,direct,GGTG,SSD,fabric100,2153557.3137553353,48.176326716832925,510,459,1,10,exact-source
+B,ttft,G,T,G,Split to GPU,split-draft,GGTG,SSD,fabric100,2091552.6884995915,30.522415033404037,510,459,1,3,exact-source
+B,ttft,G,T,G,Split to TPU,split-draft,GTTG,SSD,fabric100,2152540.6427131337,33.59996186666115,510,459,1,10,exact-source
+B,ttft,G,T,T,Together,direct,GGTT,SSD,fabric100,2421068.1094541405,54.68595879309669,510,459,1,10,conditional-target-kv
+B,ttft,G,T,T,Split to GPU,split-draft,GGTT,SSD,fabric100,2433241.8578126063,35.155402463084954,510,459,1,10,conditional-target-kv+draft-kv
+B,ttft,G,T,T,Split to TPU,split-draft,GTTT,SSD,fabric100,2425996.3654247546,35.10570193292846,510,459,1,10,conditional-target-kv
+B,ttft,T,G,G,Together,direct,TTGG,SSD,fabric100,2151351.355216096,48.1507807424435,510,459,1,10,conditional-target-kv
+B,ttft,T,G,G,Split to GPU,split-draft,TGGG,SSD,fabric100,2151360.0234101173,33.546675538121605,510,459,1,10,conditional-target-kv
+B,ttft,T,G,G,Split to TPU,split-draft,TTGG,SSD,fabric100,2158605.515797969,33.59637606827846,510,459,1,10,conditional-target-kv+draft-kv
+B,ttft,T,G,T,Together,direct,TTGT,SSD,fabric100,2404367.081378586,54.302531848692254,510,459,1,10,conditional-drafter+draft-kv
+B,ttft,T,G,T,Split to GPU,split-draft,TGGT,SSD,fabric100,2396052.4792775027,34.821748320114004,510,459,1,10,conditional-drafter+draft-kv
+B,ttft,T,G,T,Split to TPU,split-draft,TTGT,SSD,fabric100,2401859.680170612,34.90159214254604,510,459,1,10,conditional-drafter
+B,ttft,T,T,G,Together,direct,TTTG,SSD,fabric100,2154822.800363862,48.338548143425676,510,459,1,10,conditional-target-kv
+B,ttft,T,T,G,Split to GPU,split-draft,TGTG,SSD,fabric100,2093532.2060740145,30.685779268277493,510,459,1,3,conditional-target-kv
+B,ttft,T,T,G,Split to TPU,split-draft,TTTG,SSD,fabric100,2160329.507545322,33.842535996192126,510,459,1,10,conditional-target-kv
+C,ttft,G,G,G,Together,direct,GGGG,SSD,intra,611395.6407165291,53.83013222947724,690,621,1,10,exact-source
+C,ttft,G,G,G,Split to GPU,split-draft,GGGG,SSD,intra,596394.2077684822,34.624761710491306,690,621,1,10,exact-source
+C,ttft,G,G,G,Split to TPU,split-draft,GTGG,SSD,fabric100,603767.374322516,35.04652209335842,690,621,1,10,conditional-draft-kv
+C,ttft,T,T,T,Together,direct,TTTT,SSD,intra,688995.5012776707,61.26109842350106,690,621,1,10,exact-source
+C,ttft,T,T,T,Split to GPU,split-draft,TGTT,SSD,fabric100,688168.4334730409,40.9298395368387,690,621,1,10,conditional-draft-kv
+C,ttft,T,T,T,Split to TPU,split-draft,TTTT,SSD,intra,680795.2669190092,40.508079153971586,690,621,1,10,exact-source
+C,ttft,G,G,T,Together,direct,GGGT,SSD,fabric100,684578.6831236765,59.25372507634974,690,621,1,10,conditional-target-kv+drafter+draft-kv
+C,ttft,G,G,T,Split to GPU,split-draft,GGGT,SSD,fabric100,680319.1948295137,38.95718465051392,690,621,1,10,conditional-target-kv+drafter+draft-kv
+C,ttft,G,G,T,Split to TPU,split-draft,GTGT,SSD,fabric100,680319.1948295137,38.95718465051392,690,621,1,10,conditional-target-kv+drafter
+C,ttft,G,T,G,Together,direct,GGTG,SSD,fabric100,611385.5049194251,54.20461342886408,690,621,1,10,exact-source
+C,ttft,G,T,G,Split to GPU,split-draft,GGTG,SSD,fabric100,582226.5273783043,31.970083677366983,690,621,1,3,exact-source
+C,ttft,G,T,G,Split to TPU,split-draft,GTTG,SSD,fabric100,601391.7487566316,35.26049708398724,690,621,1,10,exact-source
+C,ttft,G,T,T,Together,direct,GGTT,SSD,fabric100,690256.7462612956,60.01731483165604,690,621,1,10,conditional-target-kv
+C,ttft,G,T,T,Split to GPU,split-draft,GGTT,SSD,fabric100,702817.9532543961,40.055137553838975,690,621,1,10,conditional-target-kv+draft-kv
+C,ttft,G,T,T,Split to TPU,split-draft,GTTT,SSD,fabric100,691550.1233305583,39.766196611616394,690,621,1,10,conditional-target-kv
+C,ttft,T,G,G,Together,direct,TTGG,SSD,fabric100,611304.1909499747,54.55138463194996,690,621,1,10,conditional-target-kv
+C,ttft,T,G,G,Split to GPU,split-draft,TGGG,SSD,fabric100,606890.1035972489,35.93288360567235,690,621,1,10,conditional-target-kv
+C,ttft,T,G,G,Split to TPU,split-draft,TTGG,SSD,fabric100,618157.9335210889,36.22182454789493,690,621,1,10,conditional-target-kv+draft-kv
+C,ttft,T,G,T,Together,direct,TTGT,SSD,fabric100,684411.1723074494,60.58247711141372,690,621,1,10,conditional-drafter+draft-kv
+C,ttft,T,G,T,Split to GPU,split-draft,TGGT,SSD,fabric100,667892.5535627918,39.65619761687112,690,621,1,10,conditional-drafter+draft-kv
+C,ttft,T,G,T,Split to TPU,split-draft,TTGT,SSD,fabric100,676937.5049719965,40.120827575735305,690,621,1,10,conditional-drafter
+C,ttft,T,T,G,Together,direct,TTTG,SSD,fabric100,612401.7870150919,55.00813762080257,690,621,1,10,conditional-target-kv
+C,ttft,T,T,G,Split to GPU,split-draft,TGTG,SSD,fabric100,585350.3970361083,32.85182423685448,690,621,1,3,conditional-target-kv
+C,ttft,T,T,G,Split to TPU,split-draft,TTTG,SSD,fabric100,613559.9133241138,36.608304762421916,690,621,1,10,conditional-target-kv
+A,tpot,G,G,G,Together,direct,GGGG,SSD,intra,18268243.61095291,44.94034013870843,900,810,1,10,exact-source
+A,tpot,G,G,G,Split to GPU,split-draft,GGGG,SSD,intra,18260439.86074176,29.361803695268264,900,810,1,10,exact-source
+A,tpot,G,G,G,Split to TPU,split-draft,GTGG,SSD,fabric100,18263486.722216133,29.366956173001018,900,810,1,10,conditional-draft-kv
+A,tpot,T,T,T,Together,direct,TTTT,SSD,intra,22690609.9921919,53.62484502381969,900,810,1,10,exact-source
+A,tpot,T,T,T,Split to GPU,split-draft,TGTT,SSD,fabric100,22719244.971038423,36.09834740519078,900,810,1,10,conditional-draft-kv
+A,tpot,T,T,T,Split to TPU,split-draft,TTTT,SSD,intra,22716184.655558806,36.09319492745803,900,810,1,10,exact-source
+A,tpot,G,G,T,Together,direct,GGGT,SSD,fabric100,22324453.711934723,52.853715741096465,900,810,1,10,conditional-target-kv+drafter+draft-kv
+A,tpot,G,G,T,Split to GPU,split-draft,GGGT,SSD,fabric100,22328890.52921129,35.297908945494754,900,810,1,10,conditional-target-kv+drafter+draft-kv
+A,tpot,G,G,T,Split to TPU,split-draft,GTGT,SSD,fabric100,22328890.52921129,35.297908945494754,900,810,1,10,conditional-target-kv+drafter
+A,tpot,G,T,G,Together,direct,GGTG,SSD,fabric100,18283030.44092682,45.14381656029029,900,810,1,10,exact-source
+A,tpot,G,T,G,Split to GPU,split-draft,GGTG,SSD,fabric100,16246840.178354895,28.38055384129205,900,810,1,3,exact-source
+A,tpot,G,T,G,Split to TPU,split-draft,GTTG,SSD,fabric100,18299793.06504554,29.48708383861567,900,810,1,10,exact-source
+A,tpot,G,T,T,Together,direct,GGTT,SSD,fabric100,22692856.021525264,53.610201350751986,900,810,1,10,conditional-target-kv
+A,tpot,G,T,T,Split to GPU,split-draft,GGTT,SSD,fabric100,22725389.807309285,36.08425916002001,900,810,1,10,conditional-target-kv+draft-kv
+A,tpot,G,T,T,Split to TPU,split-draft,GTTT,SSD,fabric100,22720644.036219247,36.080666486300494,900,810,1,10,conditional-target-kv
+A,tpot,T,G,G,Together,direct,TTGG,SSD,fabric100,18268209.39255671,44.95289047316659,900,810,1,10,conditional-target-kv
+A,tpot,T,G,G,Split to GPU,split-draft,TGGG,SSD,fabric100,18264807.85756594,29.38178830885187,900,810,1,10,conditional-target-kv
+A,tpot,T,G,G,Split to TPU,split-draft,TTGG,SSD,fabric100,18269548.727974687,29.385380982570123,900,810,1,10,conditional-target-kv+draft-kv
+A,tpot,T,G,T,Together,direct,TTGT,SSD,fabric100,22324403.736578204,52.87350777419883,900,810,1,10,conditional-drafter+draft-kv
+A,tpot,T,G,T,Split to GPU,split-draft,TGGT,SSD,fabric100,22323736.076491565,35.309904349009294,900,810,1,10,conditional-drafter+draft-kv
+A,tpot,T,G,T,Split to TPU,split-draft,TTGT,SSD,fabric100,22327478.010024983,35.31558986438437,900,810,1,10,conditional-drafter
+A,tpot,T,T,G,Together,direct,TTTG,SSD,fabric100,18285248.74469292,45.16128045552234,900,810,1,10,conditional-target-kv
+A,tpot,T,T,G,Split to GPU,split-draft,TGTG,SSD,fabric100,17837474.845200717,28.395532869061178,900,810,1,3,conditional-target-kv
+A,tpot,T,T,G,Split to TPU,split-draft,TTTG,SSD,fabric100,18304862.423474245,29.507134404979308,900,810,1,10,conditional-target-kv
+B,tpot,G,G,G,Together,direct,GGGG,SSD,intra,2393763.926911414,47.72315798858713,510,459,1,10,exact-source
+B,tpot,G,G,G,Split to GPU,split-draft,GGGG,SSD,intra,2385462.9918946424,31.1178897631159,510,459,1,10,exact-source
+B,tpot,G,G,G,Split to TPU,split-draft,GTGG,SSD,fabric100,2390724.7164395275,31.190359619649005,510,459,1,10,conditional-draft-kv
+B,tpot,T,T,T,Together,direct,TTTT,SSD,intra,2685927.7283083927,54.51765205552789,510,459,1,10,exact-source
+B,tpot,T,T,T,Split to GPU,split-draft,TGTT,SSD,fabric100,2690052.3786218436,35.254874481506455,510,459,1,10,conditional-draft-kv
+B,tpot,T,T,T,Split to TPU,split-draft,TTTT,SSD,intra,2684801.036871516,35.18240462497299,510,459,1,10,exact-source
+B,tpot,G,G,T,Together,direct,GGGT,SSD,fabric100,2673975.5802221005,53.70257346669787,510,459,1,10,conditional-target-kv+drafter+draft-kv
+B,tpot,G,G,T,Split to GPU,split-draft,GGGT,SSD,fabric100,2668170.5209594457,34.6316075967851,510,459,1,10,conditional-target-kv+drafter+draft-kv
+B,tpot,G,G,T,Split to TPU,split-draft,GTGT,SSD,fabric100,2668170.5209594457,34.6316075967851,510,459,1,10,conditional-target-kv+drafter
+B,tpot,G,T,G,Together,direct,GGTG,SSD,fabric100,2396152.0083919642,47.94402596417546,510,459,1,10,exact-source
+B,tpot,G,T,G,Split to GPU,split-draft,GGTG,SSD,fabric100,2325935.7958687856,30.52241503340316,510,459,1,3,exact-source
+B,tpot,G,T,G,Split to TPU,split-draft,GTTG,SSD,fabric100,2394269.4536217307,31.263057498726265,510,459,1,10,exact-source
+B,tpot,G,T,T,Together,direct,GGTT,SSD,fabric100,2692346.514254544,54.30657622501105,510,459,1,10,conditional-target-kv
+B,tpot,G,T,T,Split to GPU,split-draft,GGTT,SSD,fabric100,2700534.888601599,35.09453822067774,510,459,1,10,conditional-target-kv+draft-kv
+B,tpot,G,T,T,Split to TPU,split-draft,GTTT,SSD,fabric100,2692496.6727577453,35.04483769052125,510,459,1,10,conditional-target-kv
+B,tpot,T,G,G,Together,direct,TTGG,SSD,fabric100,2393678.069158735,47.85677561052706,510,459,1,10,conditional-target-kv
+B,tpot,T,G,G,Split to GPU,split-draft,TGGG,SSD,fabric100,2392935.4917850667,31.35493249445132,510,459,1,10,conditional-target-kv
+B,tpot,T,G,G,Split to TPU,split-draft,TTGG,SSD,fabric100,2400989.5620980402,31.404633024608174,510,459,1,10,conditional-target-kv+draft-kv
+B,tpot,T,G,T,Together,direct,TTGT,SSD,fabric100,2669048.5807010676,53.941313071865046,510,459,1,10,conditional-drafter+draft-kv
+B,tpot,T,G,T,Split to GPU,split-draft,TGGT,SSD,fabric100,2659282.271446543,34.76180056533937,510,459,1,10,conditional-drafter+draft-kv
+B,tpot,T,G,T,Split to TPU,split-draft,TTGT,SSD,fabric100,2665726.2268235446,34.84164438777031,510,459,1,10,conditional-drafter
+B,tpot,T,T,G,Together,direct,TTTG,SSD,fabric100,2397568.249715602,48.10489774524303,510,459,1,10,conditional-target-kv
+B,tpot,T,T,G,Split to GPU,split-draft,TGTG,SSD,fabric100,2273396.6531046564,30.68577926827713,510,459,1,3,conditional-target-kv
+B,tpot,T,T,G,Split to TPU,split-draft,TTTG,SSD,fabric100,2402938.3298230367,31.504441223566737,510,459,1,10,conditional-target-kv
+C,tpot,G,G,G,Together,direct,GGGG,SSD,intra,678593.2803930748,52.625026951661326,690,621,1,10,exact-source
+C,tpot,G,G,G,Split to GPU,split-draft,GGGG,SSD,intra,661806.3839894199,33.58181469241667,690,621,1,10,exact-source
+C,tpot,G,G,G,Split to TPU,split-draft,GTGG,SSD,fabric100,669991.1346517655,34.003575075283784,690,621,1,10,conditional-draft-kv
+C,tpot,T,T,T,Together,direct,TTTT,SD,intra,791211.9319474543,59.448116678061886,690,621,1,10,exact-source
+C,tpot,T,T,T,Split to GPU,split-draft,TGTT,SSD,fabric100,763672.6944155836,39.49143935599649,690,621,1,10,conditional-draft-kv
+C,tpot,T,T,T,Split to TPU,split-draft,TTTT,SSD,intra,755487.9437532402,39.069678973129406,690,621,1,10,exact-source
+C,tpot,G,G,T,Together,direct,GGGT,SSD,fabric100,759862.0610633494,57.50490176223915,690,621,1,10,conditional-target-kv+drafter+draft-kv
+C,tpot,G,G,T,Split to GPU,split-draft,GGGT,SSD,fabric100,754954.9548588797,37.55268997856275,690,621,1,10,conditional-target-kv+drafter+draft-kv
+C,tpot,G,G,T,Split to TPU,split-draft,GTGT,SSD,fabric100,754954.9548588797,37.55268997856275,690,621,1,10,conditional-target-kv+drafter
+C,tpot,G,T,G,Together,direct,GGTG,SSD,fabric100,678580.6361695451,52.73015939108235,690,621,1,10,exact-source
+C,tpot,G,T,G,Split to GPU,split-draft,GGTG,SSD,fabric100,636395.9380665213,31.97008367736629,690,621,1,3,exact-source
+C,tpot,G,T,G,Split to TPU,split-draft,GTTG,SSD,fabric100,667346.6643478238,34.01474631938433,690,621,1,10,exact-source
+C,tpot,G,T,T,Together,direct,GGTT,SSD,fabric100,766155.5958680041,58.207289898649805,690,621,1,10,conditional-target-kv
+C,tpot,G,T,T,Split to GPU,split-draft,GGTT,SSD,fabric100,779913.5817167356,38.6179303898234,690,621,1,10,conditional-target-kv+draft-kv
+C,tpot,G,T,T,Split to TPU,split-draft,GTTT,SSD,fabric100,767407.9287964202,38.32898944760081,690,621,1,10,conditional-target-kv
+C,tpot,T,G,G,Together,direct,TTGG,SSD,fabric100,678501.8611343197,53.350334498931524,690,621,1,10,conditional-target-kv
+C,tpot,T,G,G,Split to GPU,split-draft,TGGG,SSD,fabric100,673467.5581475814,34.89399173239519,690,621,1,10,conditional-target-kv
+C,tpot,T,G,G,Split to TPU,split-draft,TTGG,SSD,fabric100,685973.211067899,35.18293267461778,690,621,1,10,conditional-target-kv+draft-kv
+C,tpot,T,G,T,Together,direct,TTGT,SSD,fabric100,759694.6694370869,58.8324607804765,690,621,1,10,conditional-drafter+draft-kv
+C,tpot,T,G,T,Split to GPU,split-draft,TGGT,SSD,fabric100,741179.5316969515,38.25050992809332,690,621,1,10,conditional-drafter+draft-kv
+C,tpot,T,G,T,Split to TPU,split-draft,TTGT,SSD,fabric100,751219.7204780433,38.7151398869575,690,621,1,10,conditional-drafter
+C,tpot,T,T,G,Together,direct,TTTG,SSD,fabric100,679719.5765778269,53.52760227943867,690,621,1,10,conditional-target-kv
+C,tpot,T,T,G,Split to GPU,split-draft,TGTG,SSD,fabric100,641699.6211975379,32.85182423685286,690,621,1,3,conditional-target-kv
+C,tpot,T,T,G,Split to TPU,split-draft,TTTG,SSD,fabric100,680864.3577416945,35.356472694237404,690,621,1,10,conditional-target-kv

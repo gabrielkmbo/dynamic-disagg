@@ -2,4 +2,10 @@
 __pycache__/
 *.pyc
 results/
+!/experiments/05-spec-disaggregation/results/
 *.log
+.venv-plots/
+.DS_Store
+.env
+.env.local
+/experiments/05-spec-disaggregation/reproduced/
