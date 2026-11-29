@@ -5,8 +5,8 @@
 
 Copied and trimmed from experiments/04-workload-split-flash2/run.py: same engine setup (flash2, 64 slots,
 S 2048, prefill batch 1, four NCCL P2P channels), result matching and resume, early stop and ladder stop.
-Added: a second process group for BF returns, a store budget per rank (free memory after warmup minus
-2 GiB), and the multi-turn controller and worker loops. Results go to raw/<stage>/<layout>_<policy>_r<rate>.jsonl:
+Added: a second process group for BF returns, a store budget per rank (free memory after warmup minus the
+warmup's activation peak minus 2 GiB), and the multi-turn controller and worker loops. Results go to raw/<stage>/<layout>_<policy>_r<rate>.jsonl:
 a header (config, summary, per-rank stats with store budget, counters and memory samples) and one record
 per turn.
 
@@ -196,16 +196,18 @@ def main():
     mode = {"prefill": Mode.PREFILL_ONLY, "decode": Mode.DECODE_ONLY, "mixed": Mode.MIXED}[role]
     engine = Engine(mode, device, plan.get("max_slots", SLOTS))
     assert engine.model.config._commit_hash == constants.MODEL_REVISION, engine.model.config._commit_hash
+    torch.cuda.reset_peak_memory_stats(device)
     _warmup(engine, mode)
     if role != "decode":
-        # Full shape and the masked (delta) prefill path, before the clock starts.
-        engine.prefill(cv.tokens(0, 0, cv.prompt_len(cv.TURNS - 1)))
-        _, cache = engine.prefill(cv.tokens(0, 0, cv.cached_len("BF", 1)))
-        engine.prefill(cv.tokens(0, cv.cached_len("BF", 1), cv.prompt_len(1)), cache=cache)
-        del cache
+        # Worst-case shapes before the clock starts: the longest full prefill and both delta prefills (masked SDPA
+        # path) on the longest cached histories. Their activation peak is measured below and kept out of the budget.
+        last = cv.TURNS - 1
+        engine.prefill(cv.tokens(0, 0, cv.prompt_len(last)))
+        for policy in ("BF", "PK"):
+            _, cache = engine.prefill(cv.tokens(0, 0, cv.cached_len(policy, last)))
+            engine.prefill(cv.tokens(0, cv.cached_len(policy, last), cv.prompt_len(last)), cache=cache)
+            del cache
     torch.cuda.synchronize()
-    torch.cuda.empty_cache()
-    budget = torch.cuda.mem_get_info(device)[0] - HEADROOM
     p_ranks, d_ranks = LAYOUTS[layout]
     if layout != "coloc":
         # First use of each pair builds its communicator; do it now, on both groups.
@@ -219,6 +221,13 @@ def main():
                         dist.recv(probe, a, group=group)
                     dist.barrier()
         del probe
+    # Budget (deviation, user decision 2026-11-29): free memory after setup, warmup and the NCCL communicators, minus
+    # the warmup's activation peak above steady state, minus 2 GiB. "Free − 2 GiB" alone OOM'd in the stress gate:
+    # prefill activations and allocator fragmentation don't fit in 2 GiB.
+    torch.cuda.synchronize()
+    torch.cuda.empty_cache()
+    activation_peak = torch.cuda.max_memory_allocated(device) - torch.cuda.memory_allocated(device)
+    budget = torch.cuda.mem_get_info(device)[0] - activation_peak - HEADROOM
     link = Link(ret, constants.NUM_LAYERS, constants.NUM_KV_HEADS, constants.HEAD_DIM, torch.bfloat16, device)
     sources = sorted([*ROOT.glob("system/*.py"), *ROOT.glob("system/*.cu"), ROOT / "transfer.py",
                       ROOT / "constants.py", *HERE.glob("*.py")])
@@ -226,7 +235,7 @@ def main():
         str(p.relative_to(ROOT)).encode() + b"\0" + p.read_bytes() for p in sources)).hexdigest()
     extra = dict(engine="flash2", source_sha256=source_hash, model_revision=engine.model.config._commit_hash,
                  world_size=world, nccl_max_p2p_nchannels=os.environ["NCCL_MAX_P2P_NCHANNELS"],
-                 headroom_bytes=HEADROOM)
+                 headroom_bytes=HEADROOM, budget_rule="free after warmup and NCCL setup - warmup activation peak - 2 GiB")
     run_ladder(plan, rank, world, engine, link, budget, HERE / "raw", extra)
     dist.barrier()
     dist.destroy_process_group()

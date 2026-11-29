@@ -51,3 +51,15 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers; /home/team/jan/overlays/plot f
   108,453,888 elements = 1151 / 1471 tokens. No OOM this time. Smoke not run; exp. 7 seg2 started next (chain).
 - 08:10 fix (main agent): the four `list.remove(item)` calls in worker_mt.py (sends, returns, receiving, returning) now
   remove by identity. test_cpu.py PASS (gloo 200.6 s). Stress + smoke re-run after exp. 7.
+- 08:38 exp. 7 chain ended; gates stress + smoke (stage.launch waits if GPUs are busy)
+- 08:38 stress/2p2d/BF launch: ['2p2d_BF_r11'], timeout 15 min
+- 08:40 stress/2p2d/BF exit 1
+- 08:40 test_gpu.py stress smoke exit 0
+- 08:40 **gate stress FAILED a third time (CUDA OOM on P ranks 0 and 1, 39.3–39.45 GiB in use, 90–226 MiB requests)**
+  after 136 completions, with stored + in-flight KV under one budget (bea20bd + 0ab5ffd). The 2 GiB headroom doesn't
+  cover prefill activations (up to 1600 tokens, masked-SDPA delta path) and allocator fragmentation. Asked the user.
+- 08:55 **Deviation (user decision): store budget = free memory after setup, warmup and NCCL communicator setup − the
+  warmup's activation peak (max_memory_allocated − memory_allocated) − 2 GiB.** Warmup now runs the worst-case shapes:
+  full 1600-token prefill, BF delta 129 on a 1471-token cache, PK delta 320 on a 1280-token cache. The budget is
+  measured after the NCCL probes (communicator buffers). Header: `budget_rule`; per-rank budgets in ranks[].store.budget.
+  test_cpu.py PASS. Stress + smoke re-run after exp. 7's segment-2 runs.
