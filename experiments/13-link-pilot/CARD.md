@@ -286,4 +286,35 @@ Against the pass marks (10% since 2026-11-29; 6% and 5% as first written):
 | Bandwidth needed at p90 against `B_N` | -5.7% | -7.3% | -10.6% |
 | Gap between the two lone passes (the yardstick) | 3.9% | 9.5% | 4.0% |
 
+## Rerun of the queued stage, observed values (2026-11-29, 20:59 to 21:03 UTC; interpretation pending)
+
+Run by `run.sh --rerun` once no job was on the A100s or the TPUs; 16 streams,
+rows in `results/rerun/cross-16.jsonl`, scored by `score.py results/rerun`.
+The GPU host's load was 0.4 at the start and 1.7 at the end. Figure:
+`../link-story/figures/queue.png`.
+
+| Quantity | Predicted | Observed |
+|---|---|---|
+| Sustained rate (12 transfers back to back) | 9.0 to 9.6 Gb/s | 7.00 Gb/s |
+| Lone rate, both passes (pass 1 / pass 2) | not predicted (9.96 in the morning) | 6.73 Gb/s (7.00 / 6.48), fixed cost 44 ms |
+| Each size against the line through all three, A / B / C | | +3.2% / +0.4% / -1.5% |
+| Realised `rho`, first arrival to last | 0.8 and 0.9 | 0.798 and 0.898 |
+| Bandwidth the pipe needs at p90, over the sustained rate | within 5% | 0.980 at `rho` 0.8, 0.985 at 0.9 |
+| The same from the mean delay | | 0.983 and 0.993 |
+| Rate between back-to-back deliveries in the replay, against the burst | within 5% | 6.66 and 6.96 Gb/s: -4.8% and -0.6% |
+| Delay p50, measured / model | | 0.77 / 0.69 s at 0.8; 1.26 / 1.44 s at 0.9 |
+| Delay p90, measured / model | | 1.61 / 1.46 s at 0.8; 2.98 / 2.61 s at 0.9 |
+| Transfers that waited, measured / model | | 80 / 78% and 89 / 89% |
+| Single transfers within 20% of the model's delay | not predicted | 168 of 300 at 0.8; 152 of 300 at 0.9 |
+| Delay along the run (every 30th transfer, s) | steady | 0.8: 0.35, 1.06, 0.67, 1.02, 0.59, 0.51, 2.67, 1.11, 0.74, 0.89; 0.9: 0.39, 2.07, 1.94, 0.94, 2.24, 0.47, 4.26, 0.88, 0.84, 1.10 |
+
+- Checks: `ack_t - done_t` 16.6 ms; network card bytes over payload 1.047;
+  chunks received equal chunks sent, none bad, none unfinished.
+- Retransmitted segments: 4,429 in the first lone pass, 164 in the burst,
+  31,327 in the two replays, 830 in the second lone pass.
+- Gaps between the burst's deliveries (ms): 364, 332, 335, 363, 332, 364,
+  333, 358, 333, 361, 307, that is 10 or 11 round trips of 33.1 ms.
+- The link delivered about 7 Gb/s over 16 streams in this run and about
+  10 Gb/s in the morning's. The cause was not looked for.
+
 <!-- The result section is appended here by results-interpretation. -->
