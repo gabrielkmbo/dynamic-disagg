@@ -20,3 +20,10 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers (transformers 4.51.3, tokenizer
   is prefill-heavy, 3P1D peak score ≈ 1.5× lower than 2P2D). Segment 1 therefore falls to the tie-break (variance of
   code share): 2024-05-14 17:10 UTC, p 0.591; segment 2 (random): 2024-05-16 21:10 UTC, p 0.777. segments.json and
   predicted timelines are written but **not committed** until the user decides.
+- 03:05 **User decision:** run only the random segment (segment 2, 2024-05-16 21:10–21:40 UTC, p 0.777); drop the
+  picked segment. prepare.py still computes segment 1 (segment 2 is drawn from candidates not overlapping it) but
+  marks it `dropped` and writes no trace or timeline for it. Re-run: traces/seg2.jsonl unchanged (sha256 57709212…,
+  136,787 requests, 131,710 scored). Plan is now 4 runs (one per layout), ~2.3 h instead of ~4.4 h.
+  traces/ is gitignored (deterministic from prepare.py; sha256 in segments.json). Model's best fixed layout for
+  segment 2: coloc (first run, gate 4).
+- 03:08 committed segments.json and predicted_timeline_seg2.png; segment choice fixed from here.

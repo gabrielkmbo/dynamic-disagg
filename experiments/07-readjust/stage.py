@@ -1,9 +1,9 @@
 """Stage driver for experiment 7: calib | smoke | seg1 | seg2 | analyze.
 
     python experiments/07-readjust/stage.py calib     # gate: prefill p50 at 64/128/256/512 on one GPU
-    python experiments/07-readjust/stage.py smoke     # gate: 2P2D, first 3 min of segment 1
-    python experiments/07-readjust/stage.py seg1      # detaches; logs raw/seg1.log
-    python experiments/07-readjust/stage.py seg1 --dry
+    python experiments/07-readjust/stage.py smoke     # gate: 2P2D, first 3 min of segment 2
+    python experiments/07-readjust/stage.py seg2      # detaches; logs raw/seg2.log (seg1 is dropped)
+    python experiments/07-readjust/stage.py seg2 --dry
 
 One torchrun launch per (segment, layout). The predicted best fixed layout (segments.json) runs first and is the
 thinning check (gate 4): it must reach 80-95% scored attainment. If it misses, the stage stops and logs it, so p can
@@ -102,6 +102,8 @@ def launch(stage, layout, k, trace, **extra):
 
 def run_segment(k, layouts):
     seg = segment(k)
+    if seg.get("dropped"):
+        raise SystemExit(f"seg{k} is dropped: {seg['dropped']}")
     trace = HERE / "traces" / f"seg{k}.jsonl"
     first = seg["best_fixed"]
     order = [first] + [lay for lay in LAYOUTS if lay != first]
@@ -150,7 +152,7 @@ def main():
                            env=dict(env(), CUDA_VISIBLE_DEVICES="0"))
         log("calib end")
     elif args.stage == "smoke":
-        launch("smoke", "2p2d", 1, HERE / "traces" / "seg1.jsonl", cut_s=180, suffix="_smoke")
+        launch("smoke", "2p2d", 2, HERE / "traces" / "seg2.jsonl", cut_s=180, suffix="_smoke")
     elif args.stage in ("seg1", "seg2"):
         run_segment(int(args.stage[-1]), args.layouts)
     elif args.stage == "analyze":

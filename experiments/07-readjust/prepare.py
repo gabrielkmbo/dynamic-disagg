@@ -29,6 +29,10 @@ LAYOUTS = {"1p3d": (1, 3), "2p2d": (2, 2), "3p1d": (3, 1), "coloc": (4, 4)}
 WIN, SEG, LEAD, STEP = 60, 1800, 60, 300  # model window, segment, lead-in, candidate start grid (s)
 TARGET_RHO = 0.85
 SLOTS = 64
+# User decision (2026-11-29 03:05 UTC): the model predicts coloc best in every window (0 changes in every
+# candidate), so "picked" is only a tie-break. Run only the random segment. Segment 1 is still computed because
+# segment 2 is drawn from the candidates that don't overlap it; it gets no trace and no timeline.
+DROPPED = {1: "user decision: model predicts one layout everywhere, so the picked segment is only a tie-break"}
 
 
 def sha256(path):
@@ -185,25 +189,25 @@ def plot(k, seg):
     import matplotlib.pyplot as plt
     colors = {"coloc": "#264653", "1p3d": "#2a9d8f", "2p2d": "#e9a33b", "3p1d": "#c75c48"}
     x = np.arange(len(seg["rate"]))
-    fig, (a, b) = plt.subplots(2, 1, figsize=(9, 6), sharex=True)
-    a.plot(x, np.array(seg["rate"]) * seg["p"], color="k", label="rate after thinning (req/s)")
-    a.set_ylabel("req/s")
-    a2 = a.twinx()
-    a2.plot(x, seg["code_share"], color="#7b2cbf", label="code share")
-    a2.set_ylabel("code share")
-    a2.set_ylim(0, 1)
-    a.legend(loc="upper left", fontsize=8)
-    a2.legend(loc="upper right", fontsize=8)
+    fig, (a, a2, b) = plt.subplots(3, 1, figsize=(9, 7.5), sharex=True, gridspec_kw=dict(height_ratios=[1, 1, 2]))
+    a.plot(x, np.array(seg["rate"]) * seg["p"], color="#111", lw=2)
+    a.set_ylabel("req/s after thinning")
+    a2.plot(x, 100 * np.array(seg["code_share"]), color="#111", lw=2)
+    a2.set_ylabel("code share (%)")
     for lay, s in seg["scores"].items():
-        b.plot(x, s, color=colors[lay], label=lay)
-    for i, lay in enumerate(seg["predicted_best"]):
-        b.scatter(i, 0.02, color=colors[lay], marker="s", s=25)
+        b.plot(x, s, color=colors[lay], lw=2, label=lay)
+    b.scatter(x, np.full(len(x), 0.05), c=[colors[lay] for lay in seg["predicted_best"]], marker="s", s=25,
+              label="predicted best")
     b.axhline(TARGET_RHO, ls="--", color="grey", lw=0.8)
     b.set_ylabel("model score (lower is better)")
     b.set_xlabel("minute in segment")
-    b.legend(fontsize=8, ncol=4)
-    fig.suptitle(f"Segment {k} ({seg['kind']}): {seg['start_utc']}, p = {seg['p']:.3f}, "
-                 f"best fixed {seg['best_fixed']}; squares = predicted best per minute")
+    b.legend(fontsize=8, ncol=5, frameon=False)
+    for ax in (a, a2, b):
+        ax.grid(alpha=0.25, lw=0.6)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+    fig.suptitle(f"Segment {k} ({seg['kind']}), {seg['start_utc'][:16]} UTC: p = {seg['p']:.3f}, "
+                 f"best fixed (model) {seg['best_fixed']}", fontsize=10)
     fig.tight_layout()
     fig.savefig(HERE / f"predicted_timeline_seg{k}.png", dpi=120)
     plt.close(fig)
@@ -233,7 +237,13 @@ def main():
                    code_share_var=c["code_share_var"], predicted_best=c["best"],
                    rate=c["rate"].tolist(), code_share=c["share"].tolist(),
                    scores={k2: v.tolist() for k2, v in c["scores"].items()})
+        if k in DROPPED:
+            seg["dropped"] = DROPPED[k]
+            segments.append(seg)
+            print(f"seg{k} {kind}: {seg['start_utc']} dropped ({DROPPED[k]})")
+            continue
         seg["n_requests"], seg["n_scored"] = write_trace(k, seg, t, isl, osl, svc)
+        seg["trace_file_sha256"] = sha256(HERE / "traces" / f"seg{k}.jsonl")
         plot(k, seg)
         segments.append(seg)
         print(f"seg{k} {kind}: {seg['start_utc']} p={seg['p']:.3f} best fixed {seg['best_fixed']} "

@@ -2,3 +2,4 @@ raw/
 data/
 *.log
 __pycache__/
+traces/
