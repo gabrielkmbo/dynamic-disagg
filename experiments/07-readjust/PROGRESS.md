@@ -64,3 +64,10 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers (transformers 4.51.3, tokenizer
 - 09:52 **GPU poll every 30 s (user decision)** instead of 10 min, to catch the gaps between team1's vLLM profiles (stage.py EXP_GPU_POLL_S; log line still ≤ once per 10 min). Restarted the waiting chain (no GPU held): seg2, then exp. 6 stress + smoke.
 - 09:52 seg2 start (random, 2024-05-16 21:10:00+00:00, p=0.551): order ['coloc', '1p3d', '2p2d', '3p1d']
 - 09:53 seg2/coloc launch: coloc_seg2_v2, timeout 66 min
+- 10:25 seg2/coloc exit 0
+- 10:25 seg2 gate 4 (thinning check): coloc scored attainment 51.7% **outside 80-95%: stopping; re-set p once and rerun**
+- 10:27 **gate 4 missed twice** (coloc_seg2_v2, p 0.551): scored attainment **51.7%** (target 80–95%); 96,637/96,637
+  completed, drain 2.2 s, p90 TTFT 211 ms, p90 TPOT 49.3 ms. TTFT pass 77.9%, TPOT pass 62.0% (58.1% of requests that decode;
+  median OSL' = 4, so one prefill interruption breaks 26 ms). code: joint 61.5% (TPOT 73.5%); conv: joint 38.8% (TPOT 46.7%).
+  Offered load 0.971 per GPU (prefill 0.553, decode 0.418: decode time doesn't fall with p). Result kept; asking the user
+  whether to continue. Exp. 6 stress gate started after the stage stopped (chain).
