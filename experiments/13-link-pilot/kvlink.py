@@ -20,9 +20,13 @@ Stages, in order (a count of zero skips one), one JSON row per transfer:
     warm    transfers of the largest size, to fault in buffers and open windows
     lone    each size in turn, the next posted `--gap` s after the last is delivered
     idle    the largest size after `--idle-gap` s of silence
-    replay  the largest size at seeded Poisson arrivals, at `--rho` of the capacity
-            fitted from `lone`; a transfer is posted at its arrival or when the
-            one before has left the sender, whichever is later
+    burst   the largest size back to back; the gap between deliveries is the rate
+            the link sustains under load, which is below the rate of a lone transfer
+    replay  once per `--rho`: the largest size at seeded Poisson arrivals, at that
+            share of the sustained rate (of the rate fitted from `lone` if there
+            was no burst). The gaps are scaled so that the arrival rate over the
+            stage is exactly the nominal one. A transfer is posted at its arrival
+            or when the one before has left the sender, whichever is later
     lone    again, to show whether the link changed during the run
 """
 
@@ -243,18 +247,34 @@ def send(args):
     first = lone("lone1", args.sizes * args.lone, args.gap)
     lone("idle", [big] * args.idle, args.idle_gap)
 
-    if args.replay:
-        per_byte, latency = fit(first)
-        rate = args.rho / (SIZES[big] * per_byte)   # rho = rate x bytes / bandwidth
-        print(json.dumps(dict(stage="fit", gbps=8e-9 / per_byte, latency_ms=latency * 1e3, rate=rate)), flush=True)
-        rng, t, posted = random.Random(args.seed), time.time() + 0.5, []
-        for _ in range(args.replay):
-            t += rng.expovariate(rate)
+    per_byte, latency = fit(first)
+    sustained = None
+    if args.burst:
+        posted = [link.post(SIZES[big]) + (link.tcp(),) for _ in range(args.burst)]
+        rows = [row("burst", big, SIZES[big], start_t, sent_t, link.delivered(tid), **tcp)
+                for tid, start_t, sent_t, tcp in posted]
+        emit(rows)
+        # The first transfer starts on an empty pipe, so its gap is left out.
+        gaps = sorted(b["done_t"] - a["done_t"] for a, b in zip(rows[1:], rows[2:]))
+        sustained = gaps[len(gaps) // 2] / SIZES[big]
+
+    for rho in args.rho if args.replay else []:
+        rate = rho / (SIZES[big] * (sustained or per_byte))   # rho = rate x bytes / bandwidth
+        print(json.dumps(dict(stage="fit", gbps=8e-9 / per_byte, latency_ms=latency * 1e3, rho=rho, rate=rate,
+                              gbps_sustained=sustained and 8e-9 / sustained)), flush=True)
+        rng = random.Random(args.seed)
+        gaps = [rng.expovariate(1.0) for _ in range(args.replay)]
+        # A hundred gaps can run 16% fast by chance; from first arrival to last, hold the rate.
+        scale = (args.replay - 1) / (rate * sum(gaps[1:]))
+        t, posted = time.time() + 0.5, []
+        for gap in gaps:
+            t += gap * scale
             time.sleep(max(0.0, t - time.time()))
             tid, start_t, sent_t = link.post(SIZES[big])
             posted.append((tid, t, start_t, sent_t, link.tcp()))
-        emit(row("replay", big, SIZES[big], start_t, sent_t, link.delivered(tid), arrival_t=arrival, **tcp)
+        emit(row("replay", big, SIZES[big], start_t, sent_t, link.delivered(tid), arrival_t=arrival, rho=rho, **tcp)
              for tid, arrival, start_t, sent_t, tcp in posted)
+        time.sleep(args.idle_gap)
 
     lone("lone2", args.sizes * args.lone, args.gap)
     link.close()
@@ -274,7 +294,8 @@ if __name__ == "__main__":
     ap.add_argument("--replay", type=int, default=100)
     ap.add_argument("--gap", type=float, default=0.1)
     ap.add_argument("--idle-gap", type=float, default=3.0)
-    ap.add_argument("--rho", type=float, default=0.9)
+    ap.add_argument("--burst", type=int, default=0, help="back-to-back transfers that measure the sustained rate")
+    ap.add_argument("--rho", type=float, nargs="+", default=[0.9], help="one replay per value")
     ap.add_argument("--seed", type=int, default=1234)
     args = ap.parse_args()
     recv(args) if args.role == "recv" else send(args)

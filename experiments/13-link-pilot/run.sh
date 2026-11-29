@@ -5,8 +5,9 @@
 #
 #   experiments/13-link-pilot/run.sh            # about 115 GB across regions, 6 minutes
 #   experiments/13-link-pilot/run.sh --smoke    # 8 streams, short counts, about 5 GB
+#   experiments/13-link-pilot/run.sh --rerun    # the queue stage again, 16 streams, about 185 GB
 #
-# Results: results/{cross-N,loop-gpu-32,loop-tpu-32}.jsonl, then score.py.
+# Results: results/{cross-N,loop-gpu-32,loop-tpu-32}.jsonl (results/rerun/ for --rerun), then score.py.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 gpu=10.90.0.94 tpu=10.91.0.2 port=34801 nic=ens8
@@ -14,6 +15,15 @@ peer=(ssh -i "$HOME/andrew/pd_link_key" -o BatchMode=yes -o ConnectTimeout=8 "te
 out=$here/results streams="1 8 16 32" plan="--warm 3 --lone 5 --idle 5 --replay 100"
 if [[ ${1:-} == --smoke ]]; then
     out=$out/smoke streams="8" plan="--warm 2 --lone 2 --idle 1 --replay 10"
+fi
+if [[ ${1:-} == --rerun ]]; then
+    # The queue stage again (CARD.md, 2026-11-29): 16 streams, load set from the sustained
+    # rate, about 185 GB. Another job's CPU load lowers the rate, so it waits for idle chips.
+    out=$out/rerun streams="16" plan="--warm 3 --lone 5 --idle 0 --burst 12 --replay 300 --rho 0.8 0.9"
+    busy=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader)
+    [[ -z $busy ]] || { echo "GPUs are in use (pids $(echo $busy)), not starting" >&2; exit 1; }
+    busy=$("${peer[@]}" "ps -eo user:20,args | grep -E '[j]ax|[s]im.tpu|[m]ixed_serving|[n]ative_tpu|[p]hysical_' || true")
+    [[ -z $busy ]] || { echo "TPU VM is in use, not starting: $busy" >&2; exit 1; }
 fi
 mkdir -p "$out"
 
@@ -59,7 +69,7 @@ run() {   # name, receiving host, its address, sending host, the sender's addres
     mv "$file.partial" "$file"; rm "$sink"
 }
 
-if [[ ${1:-} != --smoke ]]; then
+if [[ -z ${1:-} ]]; then
     # What the probe moves with no link in the way: the bound on each host.
     run loop-gpu-32 gpu 127.0.0.1 gpu 127.0.0.1 32 --warm 1 --lone 3 --idle 0 --replay 0
     run loop-tpu-32 tpu 127.0.0.1 tpu 127.0.0.1 32 --warm 1 --lone 3 --idle 0 --replay 0

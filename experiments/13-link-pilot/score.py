@@ -2,8 +2,10 @@
 
     python3 experiments/13-link-pilot/score.py [results directory]
 
-Writes summary.csv (one row per run) and replay.csv (one row per replayed transfer:
-measured and modelled handoff delay) beside the rows.
+Writes summary.csv (one row per run and replayed load) and replay.csv (one row per
+replayed transfer: measured and modelled handoff delay) beside the rows. Where a run
+has a burst stage, the pipe model is given the rate that stage sustained back to back;
+otherwise the rate fitted from the lone transfers.
 """
 
 import csv
@@ -87,6 +89,8 @@ def score(path):
         slope = (c[1] - b[1]) / (c[0] - b[0])
         out["A_off_BC_line_pct"] = 100 * (a[1] / (b[1] + slope * (a[0] - b[0])) - 1)
         out["gbps_pass1"], out["gbps_pass2"] = (gbps(fit(by[k])[0]) for k in ("lone1", "lone2"))
+        for size, (nbytes, t) in zip("ABC", (a, b, c)):   # against the line through all three sizes
+            out[f"{size}_off_fit_pct"] = 100 * (t / (latency + per_byte * nbytes) - 1)
     else:   # one size: the rate of a whole transfer, latency included
         s = sizes[0]
         out["gbps"], out["latency_ms"] = lone[0]["bytes"] * 8e-9 / med[s], float("nan")
@@ -97,9 +101,10 @@ def score(path):
     if by.get("idle"):
         out["idle_over_warm"] = statistics.median(seconds(r) for r in by["idle"]) / med[by["idle"][0]["size"]]
 
-    ordered = [r for k in ("warm", "lone1", "idle", "replay", "lone2") for r in by.get(k, [])]
+    stages = ("warm", "lone1", "idle", "burst", "replay", "lone2")
+    ordered = [r for k in stages for r in by.get(k, [])]
     last = 0
-    for k in ("warm", "lone1", "idle", "replay", "lone2"):
+    for k in stages:
         if by.get(k):
             out[f"retrans_{k}"] = by[k][-1]["retrans"] - last
             last = by[k][-1]["retrans"]
@@ -109,45 +114,58 @@ def score(path):
     out["nic_over_payload"] = nic["rx_bytes"] / recv["payload_bytes"]
     out["receiver_load"] = recv["load"]
 
-    replay = []
-    if by.get("replay"):
-        rows = by["replay"]
+    load_per_byte = per_byte
+    if by.get("burst"):   # deliveries back to back are one transfer apart: the rate under load
+        burst = by["burst"]
+        load_per_byte = statistics.median(y["done_t"] - x["done_t"] for x, y in zip(burst[1:], burst[2:])) / burst[0]["bytes"]
+        out["gbps_sustained"] = gbps(load_per_byte)
+
+    loads = {}
+    for r in by.get("replay", []):
+        loads.setdefault(r.get("rho"), []).append(r)
+    scored, replay = [], []
+    for rho, rows in loads.items():
         t0, nbytes = rows[0]["arrival_t"], rows[0]["bytes"]
         arrivals = [r["arrival_t"] - t0 for r in rows]
         measured = [r["done_t"] - r["arrival_t"] for r in rows]
-        model = pipe(arrivals, nbytes, per_byte, latency)
+        model = pipe(arrivals, nbytes, load_per_byte, latency)
         p90 = lambda v: pct(v, 0.9)
-        out.update(
-            rho=by["fit"][0]["rate"] * nbytes * per_byte,
+        rate = next(f["rate"] for f in by["fit"] if f.get("rho") == rho)
+        one = dict(
+            out, gbps_model=gbps(load_per_byte),
+            rho=rate * nbytes * load_per_byte,
+            rho_realised=(len(rows) - 1) / arrivals[-1] * nbytes * load_per_byte,
             delay_p50_ms=pct(measured, 0.5) * 1e3, model_p50_ms=pct(model, 0.5) * 1e3,
             delay_p90_ms=p90(measured) * 1e3, model_p90_ms=p90(model) * 1e3,
             delay_mean_ms=statistics.mean(measured) * 1e3, model_mean_ms=statistics.mean(model) * 1e3,
-            gbps_needed_p90=needed(arrivals, nbytes, per_byte, latency, p90(measured), p90),
-            gbps_needed_mean=needed(arrivals, nbytes, per_byte, latency, statistics.mean(measured),
+            gbps_needed_p90=needed(arrivals, nbytes, load_per_byte, latency, p90(measured), p90),
+            gbps_needed_mean=needed(arrivals, nbytes, load_per_byte, latency, statistics.mean(measured),
                                     statistics.mean),
             queued_share=statistics.mean(r["start_t"] - r["arrival_t"] > 0.002 for r in rows),
-            model_queued_share=statistics.mean(d > latency + nbytes * per_byte + 0.002 for d in model),
+            model_queued_share=statistics.mean(d > latency + nbytes * load_per_byte + 0.002 for d in model),
         )
-        # Back to back, deliveries are one transfer apart: the rate under load.
         gaps = [b["done_t"] - a["done_t"] for a, b in zip(rows, rows[1:]) if b["start_t"] - b["arrival_t"] > 0.002]
         if gaps:
-            out["gbps_back_to_back"] = nbytes * 8e-9 / statistics.median(gaps)
-        out["needed_over_lone_p90"] = out["gbps_needed_p90"] / out["gbps"]
-        replay = [dict(run=path.stem, streams=out["streams"], i=i, arrival_s=a, measured_s=m, model_s=p)
-                  for i, (a, m, p) in enumerate(zip(arrivals, measured, model))]
-    return out, replay
+            one["gbps_back_to_back"] = nbytes * 8e-9 / statistics.median(gaps)
+        one["needed_over_lone_p90"] = one["gbps_needed_p90"] / one["gbps"]
+        one["needed_over_model_p90"] = one["gbps_needed_p90"] / one["gbps_model"]
+        scored.append(one)
+        replay += [dict(run=path.stem, streams=out["streams"], rho=round(one["rho"], 3), i=i, arrival_s=a,
+                        measured_s=m, model_s=q) for i, (a, m, q) in enumerate(zip(arrivals, measured, model))]
+    return scored or [out], replay
 
 
 def main():
     folder = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).parent / "results")
     runs = sorted(folder.glob("*.jsonl"), key=lambda p: (p.stem.startswith("cross"), int(p.stem.rsplit("-", 1)[1])))
-    scored = [score(p) for p in runs]
+    results = [score(p) for p in runs]
+    scored = [(s, rs) for ss, rs in results for s in ss]
     keys = list(dict.fromkeys(k for s, _ in scored for k in s))
     with open(folder / "summary.csv", "w", newline="") as f:
         w = csv.DictWriter(f, keys)
         w.writeheader()
         w.writerows({k: (f"{v:.4g}" if isinstance(v, float) else v) for k, v in s.items()} for s, _ in scored)
-    replay = [r for _, rs in scored for r in rs]
+    replay = [r for _, rs in results for r in rs]
     if replay:
         with open(folder / "replay.csv", "w", newline="") as f:
             w = csv.DictWriter(f, list(replay[0]))
