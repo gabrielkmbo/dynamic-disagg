@@ -1,7 +1,7 @@
 # Walk the line: real chips along the whole bandwidth curve (workloads A, B, C)
 
-Status: designed 2026-11-29 and agreed by Andrew the same day; not run. The
-launcher waits for free A100s, after experiment 13's rerun. Owner: Andrew. Base: branch
+Status: run on 2026-11-29; observed values recorded, interpretation pending
+(Andrew reads first). Designed and agreed by Andrew the same day. Owner: Andrew. Base: branch
 `andrew/link-map`. Follows `07-link-goodput` (the line) and `08-link-map`
 (the real-chip points at the crossing).
 
@@ -158,5 +158,28 @@ split / colocated
   slow prefill mode at low rates.
 
 ## Design changes after the pilot or after seeing data
+
+## Observed values (2026-11-29, 21:13 to 22:02 UTC; interpretation pending)
+
+The 26 runs ran on four A100s once experiment 13's rerun had finished and no
+job was on the GPUs. Raw rows: `~/andrew/link-map-gpu/walk/` (170 MB) and
+`results/walk-*.jsonl` at the repository root. Scored by `score.py`, which
+wrote `results/measured.csv`. Figure: `../link-story/figures/bandwidth.png`.
+
+| Quantity | Predicted | Observed |
+|---|---|---|
+| Runs at 0.9 times the line that pass | 12 of 12 | 12 of 12 (95.2% to 100%) |
+| Runs at 1.1 times the line that fail | 12 of 12 | 12 of 12 (10.0% to 70.0%) |
+| Attainment against the predicted value, all 26 runs | | median difference 0.0 points, largest 7.5 |
+| The two largest differences | | B, 40 Gb/s, 1.1 times: 24.8% against 32.3%; C, 36 Gb/s, 1.1 times: 45.5% against 49.0% |
+| Repeats (C at 14 and at 60 Gb/s, 0.9 times) | within a point | the same pass counts (236 of 248, 1,067 of 1,077); TPOT p90 24.62 and 24.54 ms, 21.90 and 21.85 ms |
+
+- Checks. Hand case: B at 10 Gb/s and 1.1 times failed on TPOT (243 TPOT
+  failures, 1 TTFT). Requests in equal requests out in all 26. The busiest
+  50 deliveries are at least 0.993 transfer times apart in every run. Late
+  control messages: 2 handoffs in 26 runs, no dispatch message.
+- Failures at 1.1 times split between TTFT and TPOT as predicted, except A
+  at 20 Gb/s: 679 TTFT and 169 TPOT failures where 666 and 0 were predicted,
+  and B at 40 Gb/s: 600 TPOT failures against 537.
 
 <!-- The result section is appended here by results-interpretation. -->
