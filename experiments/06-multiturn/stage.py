@@ -143,8 +143,13 @@ def wait_for_gpus():
                               capture_output=True, text=True).stdout.strip()
         if not busy:
             return
-        log(f"GPUs busy (pids {busy.split()}); waiting 10 min")
-        time.sleep(600)
+        # Poll interval: EXP_GPU_POLL_S (user, 2026-11-29: 30 s to catch the gaps between another team's jobs);
+        # the log line stays at most once per 10 min.
+        poll = float(os.environ.get("EXP_GPU_POLL_S", "600"))
+        if time.time() - getattr(wait_for_gpus, "logged", 0) >= 600:
+            log(f"GPUs busy (pids {busy.split()}); polling every {poll:g} s")
+            wait_for_gpus.logged = time.time()
+        time.sleep(poll)
 
 
 def results(layout, policy):
