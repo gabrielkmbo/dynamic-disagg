@@ -154,15 +154,22 @@ def run_prefill_worker(rank, engine, client, link, policy, store, sampler, stats
     A return is announced by KV_RETURN on the control plane before D posts its send, as with HANDOFF. The
     receive is posted between prefills, and the KV enters the store when it completes. If the next turn was
     already prefilled (a miss, because the KV was not back yet), the late KV is dropped.
+
+    Memory: every buffer is reserved against the store budget first (see kvstore.py). A prefill reserves twice
+    the history (the grown cache, then the send payload; a delta prefill's old cache is freed before the
+    payload exists). A prefill or a return receive that does not fit waits, in order, until sends complete.
+    D never waits on P's receives, so this cannot deadlock.
     """
-    sends, returns, queue = [], [], []
+    sends, returns, ret_wait, queue = [], [], [], []
     served = {}   # conv -> turn last prefilled here
     while True:
         for p in [p for p in sends if link.done(p["handles"])]:
             client.send({"type": "XFER_DONE", "rid": p["rid"], "transfer_start_t": p["t"]})
             sends.remove(p)
+            store.release(p["nbytes"])
         for r in [r for r in returns if link.done(r["handles"])]:
             returns.remove(r)
+            store.release(link.nbytes(r["seq_len"]))
             if served.get(r["conv"]) == r["turn"]:
                 kv = DynamicCache.from_legacy_cache(link.unpack(r["buf"], r["seq_len"]))
                 store.put(r["conv"], kv, link.nbytes(r["seq_len"]))
@@ -175,22 +182,29 @@ def run_prefill_worker(rank, engine, client, link, policy, store, sampler, stats
             if msg["type"] == "REQ_META":
                 queue.append(msg)
             elif msg["type"] == "KV_RETURN":
-                handles, buf = link.recv(msg["seq_len"], msg["src_rank"], back=True)
-                returns.append(dict(msg, handles=handles, buf=buf))
+                ret_wait.append(msg)
+        # Receives are posted in announcement order (NCCL matches a pair's operations in order).
+        while ret_wait and store.reserve(link.nbytes(ret_wait[0]["seq_len"])):
+            msg = ret_wait.pop(0)
+            handles, buf = link.recv(msg["seq_len"], msg["src_rank"], back=True)
+            returns.append(dict(msg, handles=handles, buf=buf))
         now = time.time()
         if sampler.due(now):
             sampler.add(now, 0, store.used, _bytes([p["buf"] for p in sends + returns]))
         # Back-pressure as system/worker.py: at the cap, wait before the next prefill.
-        if not queue or len(sends) >= MAX_PENDING_SENDS:
+        if (not queue or len(sends) >= MAX_PENDING_SENDS
+                or not store.reserve(2 * link.nbytes(queue[0]["prompt_len"]))):
             time.sleep(0.001)
             continue
 
         req = queue.pop(0)
         conv, length = req["conv"], req["prompt_len"]
+        nbytes = link.nbytes(length)
         cache, hit = _lookup(store, policy, req)
         first, cache, times = _prefill(engine, req, cache, stats)
         served[conv] = req["turn"]
         payload = link.pack(cache.to_legacy_cache(), length)
+        store.release(nbytes)   # the cache's share; the payload's stays reserved until its send completes
         if req["last"]:
             store.drop(conv)
             served.pop(conv)
@@ -202,7 +216,8 @@ def run_prefill_worker(rank, engine, client, link, policy, store, sampler, stats
                      "last": req["last"], "home": req["home"], "seq_len": length, "first_token": first,
                      "src_rank": rank, "max_new": req["max_new"], "hit": hit, **times})
         t = time.time()
-        sends.append(dict(rid=req["rid"], buf=payload, t=t, handles=link.send(payload, req["decode_rank"])))
+        sends.append(dict(rid=req["rid"], buf=payload, t=t, nbytes=nbytes,
+                          handles=link.send(payload, req["decode_rank"])))
         stats["bytes_fwd"] += _bytes([payload])
 
 
@@ -210,9 +225,15 @@ def run_prefill_worker(rank, engine, client, link, policy, store, sampler, stats
 # Decode-only
 # ---------------------------------------------------------------------------
 
-def run_decode_worker(rank, engine, client, link, policy, sampler, stats):
+def run_decode_worker(rank, engine, client, link, policy, store, sampler, stats):
     """Receive caches, admit them, decode until done, as system/worker.py. Under BF, a finished turn that is
-    not the conversation's last is extracted from the batch and sent back to its home P before eviction."""
+    not the conversation's last is extracted from the batch and sent back to its home P before eviction.
+
+    Memory: `store` holds nothing here; its budget (this rank's free memory after warmup minus 2 GiB) bounds
+    receive buffers plus outstanding returns. Receives are posted as before (one per free slot) and always
+    reserved. A return that does not fit is skipped rather than waited for: the slot is freed without
+    extracting and the conversation's next turn misses (counted as returns_skipped). D never waits on P,
+    so holding slots can't block P's sends."""
     pending, receiving, returning, log = [], [], [], {}
     while True:
         for msg in client.drain():
@@ -226,15 +247,19 @@ def run_decode_worker(rank, engine, client, link, policy, sampler, stats):
             transfer_end_t = time.time()
             engine.admit(r["rid"], link.unpack(r["buf"], r["seq_len"]), r["first_token"], r["max_new"])
             del r["buf"], r["handles"]
+            store.release(link.nbytes(r["seq_len"]))
             log[r["rid"]] = dict(r, token_times=[r["prefill_end_t"]], tokens=[r["first_token"]])
             client.send({"type": "ADMITTED", "rid": r["rid"], "admit_t": time.time(), "decode_rank": rank,
                          "transfer_end_t": transfer_end_t})
-        returning = [r for r in returning if not link.done(r["handles"])]
+        for r in [r for r in returning if link.done(r["handles"])]:
+            returning.remove(r)
+            store.release(r["nbytes"])
 
         # A receive is posted only when a slot is free, and claims it.
         free = engine.batch.max_slots - len(engine.batch) - len(receiving)
         while pending and free > 0:
             h = pending.pop(0)
+            store.reserve(link.nbytes(h["seq_len"]), force=True)
             handles, buf = link.recv(h["seq_len"], h["src_rank"])
             receiving.append(dict(h, handles=handles, buf=buf))
             free -= 1
@@ -250,12 +275,15 @@ def run_decode_worker(rank, engine, client, link, policy, sampler, stats):
 
         for rid in engine.batch.finished():
             h = log.pop(rid)
-            if policy == "BF" and not h["last"]:
+            if policy == "BF" and not h["last"] and not store.reserve(link.nbytes(engine.batch.requests[rid][1])):
+                stats["returns_skipped"] += 1
+            elif policy == "BF" and not h["last"]:
                 buf, length = link.extract(engine.batch, rid)
                 client.send({"type": "KV_RETURN", "rid": rid, "conv": h["conv"], "turn": h["turn"],
                              "seq_len": length, "src_rank": rank, "dst_rank": h["home"],
                              "ret_start_t": time.time()})
-                returning.append(dict(buf=buf, handles=link.send(buf, h["home"], back=True)))
+                returning.append(dict(buf=buf, nbytes=link.nbytes(length),
+                                      handles=link.send(buf, h["home"], back=True)))
                 stats["bytes_ret"] += _bytes([buf])
             engine.batch.evict(rid)
             _done(client, rank, rid, h)
@@ -281,11 +309,14 @@ def run_mixed_worker(rank, engine, client, link, policy, store, sampler, stats):
             sampler.add(now, _active_bytes(engine, link), store.used, 0)
 
         if queue and engine.batch.has_room:
+            # The prefill transient (old and grown cache) is reserved against the budget: evicts LRU first.
             req = queue.pop(0)
+            store.reserve(2 * link.nbytes(req["prompt_len"]), force=True)
             cache, hit = _lookup(store, policy, req)
             first, cache, times = _prefill(engine, req, cache, stats)
             engine.admit(req["rid"], cache.to_legacy_cache(), first, req["max_new"])
             del cache
+            store.release(2 * link.nbytes(req["prompt_len"]))
             log[req["rid"]] = dict(req, token_times=[times["prefill_end_t"]], tokens=[first])
             client.send({"type": "ADMITTED", "rid": req["rid"], "admit_t": times["prefill_end_t"],
                          "decode_rank": rank, "hit": hit, **times})
@@ -298,9 +329,11 @@ def run_mixed_worker(rank, engine, client, link, policy, store, sampler, stats):
         for rid in engine.batch.finished():
             h = log.pop(rid)
             if policy == "BF" and not h["last"]:
+                nbytes = link.nbytes(engine.batch.requests[rid][1])
+                store.reserve(nbytes, force=True)   # evict LRU before the copy exists
                 buf, length = link.extract(engine.batch, rid)
-                store.put(h["conv"], DynamicCache.from_legacy_cache(link.unpack(buf, length)),
-                          link.nbytes(length))
+                store.release(nbytes)
+                store.put(h["conv"], DynamicCache.from_legacy_cache(link.unpack(buf, length)), nbytes)
             engine.batch.evict(rid)
             _done(client, rank, rid, h)
 
@@ -314,13 +347,14 @@ def run_worker(rank, role, engine, link, policy, budget, port):
     The store and sampler are fresh per run."""
     client = ControlClient(CONTROLLER_HOST, port, rank)
     store, sampler = KVStore(budget), Sampler()
-    stats = dict(prefill_busy_s=0.0, decode_busy_s=0.0, prefills=0, bytes_fwd=0, bytes_ret=0, late_returns=0)
+    stats = dict(prefill_busy_s=0.0, decode_busy_s=0.0, prefills=0, bytes_fwd=0, bytes_ret=0, late_returns=0,
+                 returns_skipped=0)
     client.send({"type": "READY", "rank": rank, "role": role})
     try:
         if role == "prefill":
             run_prefill_worker(rank, engine, client, link, policy, store, sampler, stats)
         elif role == "decode":
-            run_decode_worker(rank, engine, client, link, policy, sampler, stats)
+            run_decode_worker(rank, engine, client, link, policy, store, sampler, stats)
         else:
             run_mixed_worker(rank, engine, client, link, policy, store, sampler, stats)
     finally:

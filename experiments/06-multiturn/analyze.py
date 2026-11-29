@@ -178,7 +178,7 @@ def fig_traffic(S, out):
 def write_csv(runs, out):
     fields = ["stage", "layout", "policy", "label", "rate", "n_conv", "attainment_pct", "conv_all_pass_pct",
               "turns_per_s", "out_tok_per_s", "ttft_p90", "tpot_p90", "hits", "misses", "miss_rate",
-              "store_evictions", "late_returns", "gb_fwd_per_turn", "gb_ret_per_turn", "peak_p_gb", "peak_d_gb",
+              "store_evictions", "late_returns", "returns_skipped", "gb_fwd_per_turn", "gb_ret_per_turn", "peak_p_gb", "peak_d_gb",
               "store_budget_gb", "prefill_busy_s", "early_stopped"]
     with (out / "mt.csv").open("w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=fields)
@@ -187,12 +187,12 @@ def write_csv(runs, out):
             c, s = h["config"], h["summary"]
             peak = {role: max((r["memory"]["total_peak"] for r in h["ranks"] if r["role"] in role), default=0) / GB
                     for role in (("prefill", "mixed"), ("decode",))}
-            budgets = [r["store"]["budget"] for r in h["ranks"] if r["store"]["budget"] > 0]
+            budgets = [r["store"]["budget"] for r in h["ranks"] if r["role"] != "decode"]
             w.writerow(dict(
                 stage=c["stage"], layout=c["layout"], policy=c["policy"], label=label(c["layout"], c["policy"]),
-                rate=c["rate"], n_conv=c["n_conv"], **{k: s[k] for k in (
+                rate=c["rate"], n_conv=c["n_conv"], **{k: s.get(k) for k in (
                     "attainment_pct", "conv_all_pass_pct", "turns_per_s", "out_tok_per_s", "ttft_p90", "tpot_p90",
-                    "hits", "misses", "store_evictions", "late_returns", "gb_fwd_per_turn", "gb_ret_per_turn",
+                    "hits", "misses", "store_evictions", "late_returns", "returns_skipped", "gb_fwd_per_turn", "gb_ret_per_turn",
                     "early_stopped")},
                 miss_rate=s["misses"] / max(s["hits"] + s["misses"], 1),
                 peak_p_gb=peak[("prefill", "mixed")], peak_d_gb=peak[("decode",)],

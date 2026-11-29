@@ -50,6 +50,7 @@ import run  # noqa: E402
 from worker_mt import Link  # noqa: E402
 
 LAYERS, HEADS, DIM, SLOTS = 2, 2, 8, 64
+TIGHT = 1_000_000   # bytes; one 1600-token history is 204,800 here (128 B per token)
 DT = torch.bfloat16
 PORT = int(os.environ["MT_CONTROL_PORT"])
 SCRATCH = Path(os.environ.get("MT_SCRATCH", HERE / ".scratch"))
@@ -93,6 +94,20 @@ def test_kvstore():
     for budget in (0, 1):
         z = KVStore(budget)
         assert not z.put("x", 0, 10) and z.get("x") is None
+    # The budget covers stored + reserved (in-flight) bytes: reserving evicts LRU stored entries first.
+    r = KVStore(budget=100)
+    r.put("a", 1, 30), r.put("b", 2, 30), r.put("c", 3, 30)
+    assert r.reserve(20) and list(r.items) == ["b", "c"] and r.evictions == 1 and r.inflight == 20
+    assert r.reserve(50) and list(r.items) == ["c"] and r.inflight == 70 and r.evictions == 2
+    assert not r.reserve(40) and r.inflight == 70          # cannot fit even when empty: caller waits
+    assert not r.put("d", 4, 40) and r.rejected == 1      # nor can a stored entry
+    assert r.reserve(40, force=True) and r.inflight == 110  # a committed receive is always reserved
+    r.release(110)
+    assert r.reserve(500) and r.inflight == 500             # nothing else reserved: waiting could not help
+    r.release(500)
+    assert r.put("e", 5, 60) and r.reserve(30) and r.used == 60
+    assert r.reserve(20) and r.used == 0 and r.evictions == 4      # e goes so the buffer fits
+    assert r.peak_reserved == 500 and r.stats()["inflight_left"] == 50
     sm = Sampler(period=0.1)
     assert sm.due(5.0)
     sm.add(5.0, 10, 20, 30)
@@ -332,6 +347,9 @@ def plans():
     out = [dict(base, layout=lay, policy=p, rates=[10 / 3, 20 / 3]) for lay in run.LAYOUTS for p in cv.POLICIES]
     out += [dict(base, stage="cpu_miss", layout=lay, policy=p, rates=[20 / 3], budget=0)
             for lay, p in (("2p2d", "BF"), ("3p1d", "PK"), ("coloc", "BF"))]
+    # A budget of about five histories: in-flight buffers evict stored KV, prefills wait for sends, D skips returns.
+    out += [dict(base, stage="cpu_tight", layout=lay, policy=p, rates=[20 / 3], budget=TIGHT)
+            for lay, p in (("2p2d", "BF"), ("1p3d", "PK"), ("coloc", "BF"))]
     return out
 
 
@@ -363,6 +381,7 @@ def test_gloo_protocol():
     print(f"  gloo runs took {time.time() - t:.0f} s")
     checks = [json.loads((raw / f"checks_{r}.json").read_text()) for r in range(4)]
     assert not any(c["cuda"] for c in checks)
+    tight_evictions = skipped = 0
     for plan in plans():
         for rate in plan["rates"]:
             tag, _ = run.run_config(plan, rate, {})
@@ -372,12 +391,13 @@ def test_gloo_protocol():
             n = h["config"]["n_conv"]
             assert s["n_completed"] == len(recs) == 4 * n and not s["drain_timed_out"], (tag, s)
             assert all(len(r["tokens"]) == cv.OUT for r in recs), tag
-            miss = plan["stage"] == "cpu_miss"
+            miss, tight = plan["stage"] == "cpu_miss", plan["stage"] == "cpu_tight"
             for r in recs:
                 hit = None if local == "R" or r["turn"] == 0 else not miss
                 if r["hit"] is not None and r["hit"] != hit:
                     # BF may miss when the return is still on the wire; only allowed for BF.
-                    assert local == "BF" and lay != "coloc" and not miss and r["hit"] is False, (tag, r)
+                    # Under a tight budget any lookup may miss (evicted for in-flight buffers).
+                    assert (tight or (local == "BF" and lay != "coloc" and not miss)) and r["hit"] is False, (tag, r)
                     hit = False
                 assert r["hit"] == hit, (tag, r["rid"], r["hit"], hit)
                 assert r["prefilled"] == cv.prefill_len(local, r["turn"], bool(hit)), (tag, r["rid"])
@@ -386,12 +406,19 @@ def test_gloo_protocol():
             if lay == "coloc":
                 assert s["bytes_fwd"] == s["bytes_ret"] == 0
             else:
-                assert s["bytes_fwd"] > 0 and (s["bytes_ret"] > 0) == (local == "BF")
+                assert s["bytes_fwd"] > 0 and (s["bytes_ret"] == 0 if local != "BF" else miss or tight or s["bytes_ret"] > 0)
                 assert all(x["bytes_ret"] == 0 for x in ranks.values() if x["role"] == "prefill")
             if miss:
                 assert s["hits"] == 0 and s["misses"] == 3 * n and s["store_hits"] == 0
+            if tight:
+                tight_evictions += s["store_evictions"]
+                skipped += s["returns_skipped"]
+                # P ranks reserve before allocating, so stored + in flight never passed the budget.
+                assert all(x["store"]["peak_reserved"] <= TIGHT for x in ranks.values() if x["role"] != "decode")
             print(f"  {tag:22s} turns {len(recs):3d} hits {s['hits']:3d} misses {s['misses']:3d} "
-                  f"fwd {s['bytes_fwd'] / 1e6:6.2f} MB ret {s['bytes_ret'] / 1e6:6.2f} MB")
+                  f"evict {s['store_evictions']:3d} skip {s['returns_skipped']:2d} fwd {s['bytes_fwd'] / 1e6:6.2f} MB ret {s['bytes_ret'] / 1e6:6.2f} MB")
+    print(f"  tight budget: {tight_evictions} evictions, {skipped} returns skipped on D")
+    assert tight_evictions > 0
     print(f"  KV content checks: prefill {sum(c['prefill'] for c in checks)}, admit {sum(c['admit'] for c in checks)}")
     assert sum(c["admit"] for c in checks) == sum(4 * run.run_config(p, r, {})[1]["n_conv"]
                                                  for p in plans() for r in p["rates"])

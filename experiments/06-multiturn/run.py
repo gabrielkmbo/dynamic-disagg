@@ -61,9 +61,9 @@ def serve(plan, rate, rank, world, engine, link, budget, config):
     layout, policy = plan["layout"], plan["policy"]
     prefill_ranks, decode_ranks = LAYOUTS[layout]
     role = role_of(layout, rank)
-    stores = policy != "R" and role != "decode"
     convs = cv.conversations(rate, config["duration_s"], config["think_mean_s"])
-    args = (rank, role, engine, link, policy, budget if stores else 0, control_port())
+    # Every rank gets its budget: it bounds in-flight KV buffers too, not only the store (kvstore.py).
+    args = (rank, role, engine, link, policy, budget, control_port())
     ctl = summary = gathered = None
     if rank == 0:
         ctl = MultiTurnController(convs, policy, prefill_ranks, decode_ranks, layout == "coloc", config,
@@ -85,7 +85,8 @@ def traffic(summary, ranks):
     """Totals over ranks: store counters and bytes moved each way, also per completed turn."""
     n = max(summary["n_completed"], 1)
     out = dict(bytes_fwd=sum(r.get("bytes_fwd", 0) for r in ranks), bytes_ret=sum(r.get("bytes_ret", 0) for r in ranks),
-               late_returns=sum(r.get("late_returns", 0) for r in ranks))
+               late_returns=sum(r.get("late_returns", 0) for r in ranks),
+               returns_skipped=sum(r.get("returns_skipped", 0) for r in ranks))
     for k in ("hits", "misses", "evictions", "rejected"):
         out[f"store_{k}"] = sum(r.get("store", {}).get(k, 0) for r in ranks)
     out.update(gb_fwd_per_turn=out["bytes_fwd"] / n / 1e9, gb_ret_per_turn=out["bytes_ret"] / n / 1e9)
