@@ -43,3 +43,7 @@ with overlays copied from /home/team/.claude-jan/jobs/e0cd4fee/:
 - 04:18 **Stopped the 2p2d launch** (own processes: stage.py parent 1355132, then torchrun 1401135) after 2p2d A CV 1 came out unstable under the new rule (q4/q2 2.95, drain 167.5 s = 0.42×); the old in-memory code had already run A CV 0.5 (kept, 10.8%) and was ~3 min into CV 2 (no file written). Relaunching cv for 2p2d, coloc, 3p1d with the new run.py.
 - 04:18 cv start: ['2p2d', 'coloc', '3p1d']
 - 04:18 cv/2p2d launch: 15 runs (10 not yet done), timeout 135 min
+- 04:22 stability 2p2d B CV 1: stable (q4/q2 median TTFT 1.00, drain 5.2 s = 0.02x duration); predicted stable: agrees
+- 04:42 stability 2p2d C CV 1: stable (q4/q2 median TTFT 0.82, drain 1.1 s = 0.01x duration); predicted stable: agrees
+- 04:54 cv/2p2d exit 0
+- 04:54 cv/coloc launch: 15 runs (15 not yet done), timeout 135 min
