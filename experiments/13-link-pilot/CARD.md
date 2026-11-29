@@ -192,6 +192,34 @@ Status: run on 2026-11-29; observed values recorded, interpretation pending (And
   a probe of the route was added (`paths.py`: round trip on 48 fresh
   connections, twice, a few bytes each). Its numbers are under the observed
   values.
+- 2026-11-29, after the run, agreed by Andrew: the queued stage is run again,
+  because it did not run at the load the card states. Two things stacked.
+  The rate was set from the lone transfers, and back to back the link
+  delivered 5 to 13% less (5.02, 9.25, 9.17 against 5.29, 9.96, 10.51 Gb/s).
+  And the first 100 gaps of seed 1234 sum to 86.3 where 100 is expected, so
+  arrivals came 16 to 19% faster than the nominal rate. The `rho` of 0.92 to
+  0.95 in the table below is the nominal one; from the recorded arrivals it
+  was 1.10, 1.13 and 1.10 against the lone rate, above capacity, which is why
+  the delay rose for the whole stage. Given the back-to-back rate, the pipe
+  model's median delay is within 2%, 9% and 5% of the measured one at 8, 16
+  and 32 streams.
+  The rerun (`run.sh --rerun`, rows in `results/rerun/`): 16 streams; a new
+  `burst` stage of 12 transfers back to back measures the sustained rate; the
+  load is set from it, at `rho` 0.8 and then 0.9, 300 C-sized transfers each;
+  the gaps are scaled so that the rate from first arrival to last is the
+  nominal one; `score.py` gives the pipe model the sustained rate and reports
+  the realised `rho`. About 185 GB across regions. It starts only while no
+  job is on the GPUs or the TPUs, since another job's CPU load lowers the
+  rate. Checked over loopback only (realised `rho` 0.799 and 0.899).
+  Prediction, before running (Claude's; Andrew stated none and asked for the
+  rerun): sustained rate 9.0 to 9.6 Gb/s; at both loads the bandwidth the
+  pipe needs to reproduce the measured p90 delay is within 5% of the
+  sustained rate, inside Andrew's 10% mark. False if it is more than 10%
+  below, or if the rate between back-to-back deliveries during the replay
+  differs from the burst's by more than 5%.
+  `score.py` also reports each size against the line through all three; A
+  against the line through B and C stretches two points 38 MB apart over
+  170 MB, and stays in the table as first written.
 
 ## Observed values (2026-11-29, 07:30 to 07:34 UTC; interpretation pending)
 
