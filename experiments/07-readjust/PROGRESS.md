@@ -53,3 +53,5 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers (transformers 4.51.3, tokenizer
   peak/mean minute rate) = **0.5506**. prepare.py `P_GATE4`; segments.json keeps `p_model` 0.7774. New traces/seg2.jsonl:
   96,637 requests (93,102 scored), nested in the p 0.777 trace (same seed-1234 uniforms). The p 0.777 coloc result stays in
   raw/seg2/coloc_seg2.jsonl (analysis uses only runs at the final p). Rerun: coloc first (gate 4 again), then 1P3D, 2P2D, 3P1D.
+- 08:44 seg2 start (random, 2024-05-16 21:10:00+00:00, p=0.551): order ['coloc', '1p3d', '2p2d', '3p1d']
+- 08:44 GPUs busy (pids ['1523959', '1524337']); waiting 10 min
