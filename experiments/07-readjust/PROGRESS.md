@@ -27,3 +27,17 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers (transformers 4.51.3, tokenizer
   traces/ is gitignored (deterministic from prepare.py; sha256 in segments.json). Model's best fixed layout for
   segment 2: coloc (first run, gate 4).
 - 03:08 committed segments.json and predicted_timeline_seg2.png; segment choice fixed from here.
+- 07:29 calib start: prefill p50 at 64/128/256/512 tokens, 1 GPU (experiments/04's calibrate.py, read-only)
+- 07:30 calib end
+- 07:30 gate short-prompt prefill calibration (1 GPU, experiments/04's calibrate.py --prefill-only, read-only use) →
+  calibration_short.json, p50: 64 → 20.28 ms, 128 → 20.55 ms, 256 → 20.45 ms, 512 → 35.93 ms (exp. 4: 256 → 20.39,
+  512 → 35.82). **Prefill has a ~20 ms floor below 256 tokens**; prepare.py's model extrapolated the 256–512 line
+  down (≈ 8.5 ms at 64), so it underestimates short-request prefill load and p may be high. Not changed now (segment
+  and p committed); gate 4 checks it, and a p adjustment, if needed, will use these points.
+- 07:31 smoke/2p2d launch: 2p2d_seg2_smoke, timeout 24 min
+- 07:37 smoke/2p2d exit 0
+- 07:37 gate smoke (2P2D, first 180 s of seg2 incl. the 60 s lead-in; 14,145 requests, 9,068 scored): PASS on its criteria —
+  every record carries ttft_slo_s (per request), tpot_slo_s 0.026, scored and service; no length assertion; 14,145/14,145
+  completed; header engine=flash2, nccl_max_p2p_nchannels=4, model_revision b968826d…, source_sha256 b46913cc….
+  Scored attainment 0.0% (p90 TTFT 137 s, drain 154 s): 2P2D is prefill-saturated (P busy 318 of ~334 s; the model also
+  scores 2P2D ≈ 1.4–1.5 here). Dispatch lag p99 0.2 ms, max 162 ms. (The smoke plan doesn't record p; cut_s=180 marks it.)
