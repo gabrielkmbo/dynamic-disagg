@@ -6,11 +6,13 @@ python3 on both hosts; run.sh feeds this file to the sending host over stdin.
     kvlink.py recv HOST PORT STREAMS --peer SENDER_IP
     kvlink.py send HOST PORT STREAMS [--warm N --lone N --idle N --replay N ...]
 
-One transfer is one buffer cut into STREAMS slices, one per connection, so the
-link carries one cache at a time as the model's pipe does (DESIGN.md, D3). The
-sender stamps `start_t` when it posts a transfer. The receiver stamps the last
-byte of every slice and returns the stamps, so `done_t - start_t` is what the
-model calls `latency + bytes / bandwidth`. That needs the two clocks to agree:
+One transfer is one buffer cut into 1 MB chunks that the STREAMS connections
+take from a shared queue, so the link carries one cache at a time as the
+model's pipe does (DESIGN.md, D3) and a slow connection carries less instead of
+holding the transfer up. The sender stamps `start_t` when it posts a transfer.
+The receiver stamps the last byte of every chunk and returns, per connection,
+the last stamp and the bytes carried, so `done_t - start_t` is what the model
+calls `latency + bytes / bandwidth`. That needs the two clocks to agree:
 run.sh checks them, and `ack_t - done_t`, which should be the one-way latency,
 checks them again on every transfer.
 
@@ -36,7 +38,11 @@ import time
 
 BYTES_PER_TOKEN = 147456  # sim/link.py KV_BYTES_PER_TOKEN
 SIZES = {"A": 576 * BYTES_PER_TOKEN, "B": 1728 * BYTES_PER_TOKEN, "C": 1984 * BYTES_PER_TOKEN}
-SLICE = struct.Struct("!QQ")  # transfer id, slice bytes; zero bytes ends the stream
+CHUNK = 1 << 20
+# Transfer id, its total bytes, this chunk's offset and bytes, then the id again as
+# the chunk's first eight bytes. A chunk of zero bytes ends the stream.
+HEAD = struct.Struct("!QQQQQ")
+UNSENT = 1 << 17  # most bytes a stream may hold unsent, so that a slow one cannot hoard chunks
 TCP_INFO_CWND, TCP_INFO_RETRANS = 80, 100  # offsets of tcpi_snd_cwnd, tcpi_total_retrans
 
 
@@ -83,38 +89,38 @@ def recv(args):
         socks[i] = s
     listener.close()
 
-    room = max(SIZES.values()) // n + n
+    dest = memoryview(bytearray(max(SIZES.values())))
     stamps = queue.Queue()
 
     def stream(i):
-        buf, head = memoryview(bytearray(room)), memoryview(bytearray(SLICE.size))
+        head = memoryview(bytearray(HEAD.size))
         while True:
             read_exact(socks[i], head)
-            tid, nbytes = SLICE.unpack(head)
+            tid, total, off, nbytes, mark = HEAD.unpack(head)
             if nbytes == 0:
                 return stamps.put(None)
-            read_exact(socks[i], buf[:nbytes])
-            t = time.time()
-            stamps.put((tid, i, t, nbytes, bytes(buf[:8]) == struct.pack("!Q", tid)))
+            read_exact(socks[i], dest[off + 8:off + nbytes])
+            stamps.put((tid, total, i, time.time(), nbytes, mark == tid))
 
     for i in range(n):
         threading.Thread(target=stream, args=(i,), daemon=True).start()
 
     facts, seen, open_streams = host_facts(), {}, n
-    slices = bad = payload = 0
+    chunks = bad = payload = 0
     while open_streams:
         item = stamps.get()
         if item is None:
             open_streams -= 1
             continue
-        tid, i, t, nbytes, ok = item
-        slices, bad, payload = slices + 1, bad + (not ok), payload + nbytes
-        times = seen.setdefault(tid, [None] * n)
-        times[i] = t
-        if None not in times:
+        tid, total, i, t, nbytes, ok = item
+        chunks, bad, payload = chunks + 1, bad + (not ok), payload + nbytes
+        last, carried = seen.setdefault(tid, ([0.0] * n, [0] * n))
+        last[i], carried[i] = t, carried[i] + nbytes
+        if sum(carried) == total:
             # Stream 0 carries the stamps back; only this thread writes to it.
-            socks[0].sendall(struct.pack(f"!Q{n}d", tid, *seen.pop(tid)))
-    print(json.dumps(dict(stage="receiver", streams=n, slices=slices, bad_slices=bad, payload_bytes=payload,
+            socks[0].sendall(struct.pack(f"!Q{n}d{n}Q", tid, *last, *carried))
+            del seen[tid]
+    print(json.dumps(dict(stage="receiver", streams=n, chunks=chunks, bad_chunks=bad, payload_bytes=payload,
                           unfinished=len(seen), load_end=os.getloadavg()[0], **facts)), flush=True)
 
 
@@ -127,12 +133,13 @@ class Sender:
         self.socks = [socket.create_connection((args.host, args.port), 30) for _ in range(n)]
         for i, s in enumerate(self.socks):
             s.settimeout(None)
+            s.setsockopt(socket.IPPROTO_TCP, getattr(socket, "TCP_NOTSENT_LOWAT", 25), UNSENT)
             s.sendall(struct.pack("!I", i))
         self.data = bytearray(os.urandom(max(SIZES[k] for k in args.sizes)))
         self.view = memoryview(self.data)
-        self.jobs = [queue.Queue() for _ in range(n)]
-        self.left = queue.Queue()   # one token per slice that has left the sender
-        self.acks = {}              # transfer id -> (ack_t, per-stream stamps)
+        self.jobs = queue.Queue()   # chunks of the transfer on the pipe; every stream takes from it
+        self.left = queue.Queue()   # one token per chunk that has left the sender
+        self.acks = {}              # transfer id -> (ack_t, last stamp per stream, bytes per stream)
         self.acked = threading.Condition()
         self.next_id = 1
         self.threads = [threading.Thread(target=self._stream, args=(i,), daemon=True) for i in range(n)]
@@ -141,36 +148,34 @@ class Sender:
 
     def _stream(self, i):
         while True:
-            tid, off, nbytes = self.jobs[i].get()
-            self.socks[i].sendall(SLICE.pack(tid, nbytes))
+            tid, total, off, nbytes = self.jobs.get()
+            self.socks[i].sendall(HEAD.pack(tid, total, off, nbytes, tid))
             if nbytes == 0:
                 return
-            self.socks[i].sendall(self.view[off:off + nbytes])
+            self.socks[i].sendall(self.view[off + 8:off + nbytes])
             self.left.put(tid)
 
     def _acks(self):
-        ack = struct.Struct(f"!Q{self.n}d")
+        n = self.n
+        ack = struct.Struct(f"!Q{n}d{n}Q")
         buf = memoryview(bytearray(ack.size))
         while True:
             read_exact(self.socks[0], buf)
             ack_t = time.time()
-            tid, *stamps = ack.unpack(buf)
+            tid, *rest = ack.unpack(buf)
             with self.acked:
-                self.acks[tid] = (ack_t, stamps)
+                self.acks[tid] = (ack_t, rest[:n], rest[n:])
                 self.acked.notify_all()
 
     def post(self, nbytes):
         """Send one buffer; return (id, start_t, sent_t). Delivery is reported separately."""
-        tid, n = self.next_id, self.n
+        tid = self.next_id
         self.next_id += 1
-        part = nbytes // n
-        cuts = [(i * part, part if i < n - 1 else nbytes - part * (n - 1)) for i in range(n)]
-        for off, _ in cuts:
-            struct.pack_into("!Q", self.data, off, tid)
+        cuts = [(off, min(CHUNK, nbytes - off)) for off in range(0, nbytes, CHUNK)]
         start_t = time.time()
-        for i, (off, size) in enumerate(cuts):
-            self.jobs[i].put((tid, off, size))
-        for _ in range(n):
+        for off, size in cuts:
+            self.jobs.put((tid, nbytes, off, size))
+        for _ in cuts:
             self.left.get()
         return tid, start_t, time.time()
 
@@ -189,16 +194,17 @@ class Sender:
         return dict(retrans=retrans, cwnd_segments=cwnd)
 
     def close(self):
-        for q in self.jobs:
-            q.put((0, 0, 0))
+        for _ in self.threads:
+            self.jobs.put((0, 0, 0, 0))
         for t in self.threads:
             t.join()
 
 
 def row(stage, size, nbytes, start_t, sent_t, ack, **extra):
-    ack_t, stamps = ack
-    return dict(stage=stage, size=size, bytes=nbytes, start_t=start_t, sent_t=sent_t, done_t=max(stamps),
-                ack_t=ack_t, stream_done=[round(t - start_t, 5) for t in stamps], **extra)
+    ack_t, last, carried = ack
+    return dict(stage=stage, size=size, bytes=nbytes, start_t=start_t, sent_t=sent_t, done_t=max(last),
+                ack_t=ack_t, stream_done=[round(t - start_t, 5) if t else None for t in last],
+                stream_bytes=carried, **extra)
 
 
 def emit(rows):
@@ -220,7 +226,8 @@ def fit(rows):
 def send(args):
     link = Sender(args)
     big = max(args.sizes, key=SIZES.get)
-    print(json.dumps(dict(stage="config", streams=args.streams, sizes=args.sizes, rho=args.rho, seed=args.seed,
+    print(json.dumps(dict(stage="config", streams=args.streams, sizes=args.sizes, chunk=CHUNK, unsent=UNSENT,
+                          rho=args.rho, seed=args.seed,
                           gap=args.gap, idle_gap=args.idle_gap, **host_facts())), flush=True)
 
     def lone(stage, names, gap):

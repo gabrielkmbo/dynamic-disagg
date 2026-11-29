@@ -91,8 +91,9 @@ def score(path):
         s = sizes[0]
         out["gbps"], out["latency_ms"] = lone[0]["bytes"] * 8e-9 / med[s], float("nan")
     out["ack_minus_done_ms"] = statistics.median(1e3 * (r["ack_t"] - r["done_t"]) for r in lone)
-    out["stream_skew_pct"] = statistics.median(
-        100 * (max(r["stream_done"]) / statistics.median(r["stream_done"]) - 1) for r in lone)
+    # A stream that keeps up carries 1 / streams of a transfer; the slowest one's share of that.
+    out["slowest_stream_share"] = statistics.median(
+        min(r["stream_bytes"]) * out["streams"] / r["bytes"] for r in lone)
     if by.get("idle"):
         out["idle_over_warm"] = statistics.median(seconds(r) for r in by["idle"]) / med[by["idle"][0]["size"]]
 
@@ -103,8 +104,8 @@ def score(path):
             out[f"retrans_{k}"] = by[k][-1]["retrans"] - last
             last = by[k][-1]["retrans"]
     recv, nic = by["receiver"][0], by["nic"][0]
-    out["bad_slices"], out["unfinished"] = recv["bad_slices"], recv["unfinished"]
-    out["slices_ok"] = recv["slices"] == len(ordered) * out["streams"]
+    out["bad_chunks"], out["unfinished"] = recv["bad_chunks"], recv["unfinished"]
+    out["chunks_ok"] = recv["chunks"] == sum(-(-r["bytes"] // by["config"][0]["chunk"]) for r in ordered)
     out["nic_over_payload"] = nic["rx_bytes"] / recv["payload_bytes"]
     out["receiver_load"] = recv["load"]
 
