@@ -74,3 +74,10 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers (transformers 4.51.3, tokenizer
 - 16:58 user: continue at p 0.551 with 1P3D, 2P2D, 3P1D (coloc result kept). (Answer arrived 16:58; GPUs idle 10:48–16:58.)
 - 16:58 seg2 start (random, 2024-05-16 21:10:00+00:00, p=0.551): order ['1p3d', '2p2d', '3p1d']
 - 16:58 seg2/1p3d launch: 1p3d_seg2, timeout 66 min
+- 18:05 seg2/1p3d exit timeout
+- 18:05 seg2/2p2d launch: 2p2d_seg2, timeout 66 min
+- 18:05 **1p3d_seg2 killed by the launcher's timeout (66 min), no result file.** 1P3D is ~2.2× overloaded on its single
+  P GPU (coloc's measured prefill load 0.553 × 4); a full drain needs ≈ 4,100 s of prefill alone, past the 3,990 s budget.
+  Not rerun (a ~75 min rerun would push exp. 6 round 1 past the 22 h cutoff, and the outcome is fixed: the 60 s lead-in at
+  2.2× builds > 70 s of backlog, so every scored request misses TTFT). Analysis treats 1P3D as 0 passes, flagged; it
+  can't change U, U½ or L (never the per-window max). 2P2D (prefill ≈ 1.1 per P GPU) launched.
