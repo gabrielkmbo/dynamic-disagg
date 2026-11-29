@@ -1,6 +1,6 @@
 # Is the real link the model's pipe? A host-memory pilot (TPU VM to GPU host)
 
-Status: designed; two smoke passes at 8 streams; not yet run. Owner: Andrew. 2026-11-29. Base: branch
+Status: run on 2026-11-29; observed values recorded, interpretation pending (Andrew reads first). Owner: Andrew. 2026-11-29. Base: branch
 `andrew/link-map` at `7b0092c`. Follows `06-link-threshold` to
 `12-coding-prompt`, whose cache half rests on the link model this card tests.
 
@@ -188,5 +188,74 @@ Status: designed; two smoke passes at 8 streams; not yet run. Owner: Andrew. 202
   second pass read 1.3% on the second mark at 8 streams. The result will also
   be read against 6% and 5%. The gap between the two lone passes remains the
   yardstick for whether either band is wider than the noise.
+- 2026-11-29, after the run: check 2 read 20.2 ms in two of the four runs, so
+  a probe of the route was added (`paths.py`: round trip on 48 fresh
+  connections, twice, a few bytes each). Its numbers are under the observed
+  values.
+
+## Observed values (2026-11-29, 07:30 to 07:34 UTC; interpretation pending)
+
+Run from commit `e1108b9`, system python3 on both hosts. 115.8 GB of payload
+crossed the link in the four runs, about 13 GB more in two smoke passes.
+The GPU host's load average rose from 1.8 to 9.1 during the run (another
+team's job on the A100s; ours adds about 2). Regenerate: `score.py`, then
+`plot.py`; figure `figures/pilot.png`. Tracked although `results/` is
+ignored: `results/summary.csv`, `results/replay.csv`, `results/runs.tar.gz`
+(the six row files).
+
+Lone transfers (two passes of five per size; iperf3 from the same morning):
+
+| Streams | iperf3 (Gb/s) | `B_N`, both passes (Gb/s) | Pass 1 / pass 2 | `L` (ms) | Median A / B / C (ms) | A off the B-C line | A / B / C off the three-size line | Spread within a size, A / B / C | After 3 s idle / warm |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 0.78 | 0.745 (C alone, latency included) | | | - / - / 3,140 | | | - / - / 0.5% | |
+| 8 | 5.0 | 5.29 | 5.40 / 5.19 | 59.5 | 184 / 449 / 498 | -19.5% | -2.0 / +1.0 / -0.7% | 5.6 / 3.4 / 2.6% | 1.00 |
+| 16 | 10.4 | 9.96 | 10.48 / 9.49 | 50.1 | 118 / 252 / 285 | +12.8% | -0.1 / -1.1 / -0.2% | 0.8 / 6.7 / 5.0% | 1.01 |
+| 32 | 21.4, 21.2 | 10.51 | 10.73 / 10.30 | 57.4 | 118 / 250 / 284 | +19.8% | -3.4 / -0.4 / +1.4% | 13.6 / 7.2 / 3.5% | 1.00 |
+
+- B and C are 38 MB apart and A is 170 MB below B.
+- Lone transfer times minus 16.6 ms, counted in 33.1 ms round trips: at 16
+  streams all 30 are a whole number plus 0.04 to 0.17; at 32 streams 26 of
+  30; at 8 streams 11 of 30, with the rest near one third and one half.
+- Loopback, 32 streams, no link: 110 Gb/s plus 1.3 ms on the GPU host,
+  252 Gb/s plus 0.9 ms on the TPU VM.
+
+Queued transfers (100 of size C, Poisson arrivals, seed 1234, rate set to 0.9
+of the first lone pass's `B_N`):
+
+| Streams | `rho` against `B_N` of both passes | Delay p50, measured / model (s) | Delay p90, measured / model (s) | Bandwidth needed at p90 (Gb/s) | Needed / `B_N` | Rate between back-to-back deliveries (Gb/s) | Waited, measured / model |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 8 | 0.92 | 5.79 / 4.12 | 6.79 / 5.21 | 4.99 | 0.943 | 5.02 | 96 / 96% |
+| 16 | 0.95 | 3.98 / 2.62 | 4.45 / 3.12 | 9.24 | 0.927 | 9.25 | 98 / 96% |
+| 32 | 0.92 | 3.79 / 2.11 | 4.49 / 2.65 | 9.40 | 0.894 | 9.17 | 98 / 96% |
+
+- Measured delay along the run (every tenth transfer, s): 8 streams 0.50,
+  1.54, 2.26, 4.08, 5.73, 5.39, 6.20, 5.96, 6.86, 6.66, last 7.82; 16
+  streams 0.29, 0.93, 1.49, 2.56, 3.65, 3.71, 4.21, 4.01, 4.46, 4.43, last
+  5.00; 32 streams 0.29, 0.88, 1.42, 2.65, 3.65, 3.60, 3.94, 3.81, 4.48,
+  4.59, last 5.41. The stage lasted 40, 21 and 20 s.
+- Arrival rate over the back-to-back rate: 0.97, 1.02 and 1.05.
+
+Checks, as observed:
+
+| Check | Expected | Observed |
+|---|---|---|
+| 1. One stream | 0.5 to 0.8 Gb/s | 0.745 |
+| 2. `ack_t - done_t` on every lone transfer | 16.3 ms within 1 ms | 16.64 to 16.70 (1 stream), 20.17 to 20.33 (8), 16.56 to 16.61 (16), 20.17 to 20.25 (32) |
+| 2, follow-up: round trip on 48 fresh connections, twice | one value | 33.0 to 33.2 ms on 39 and 40 of 48; 36.6 to 36.7 ms on 9 and 8; the two groups differ in one direction only (16.6 against 20.1 ms) |
+| 3. Loopback | `L` under 2 ms, far above 21 Gb/s | 1.3 and 0.9 ms; 110 and 252 Gb/s |
+| 4. Second lone pass against the first | equal | -3.9%, -9.5%, -4.0% at 8, 16, 32 streams |
+| Network card bytes over payload | about 1.05 | 1.047 in all four runs |
+| Chunks received equal chunks sent, headers intact | equal, none bad | equal, none bad, in all six runs |
+| Retransmitted segments: warm / lone 1 / idle / queued / lone 2 | not predicted | 8 streams: 1 / 796 / 152 / 508 / 446. 16: 2,793 / 446 / 3,573 / 848 / 1,257. 32: 22,084 / 7,563 / 144 / 2,294 / 23 |
+| Congestion windows summed over streams (MB): warm / lone 1 / queued / lone 2 | not predicted | 8 streams: 52 / 43 / 37 / 36. 16: 73 / 63 / 54 / 50. 32: 91 / 45 / 42 / 41 |
+| Slowest stream's share of an even split, lone | not predicted | 0.81, 0.59, 0.46 at 8, 16, 32 streams |
+
+Against the pass marks (10% since 2026-11-29; 6% and 5% as first written):
+
+| Metric (confirmatory) | 8 streams | 16 streams | 32 streams |
+|---|---:|---:|---:|
+| A off the B-C line | -19.5% | +12.8% | +19.8% |
+| Bandwidth needed at p90 against `B_N` | -5.7% | -7.3% | -10.6% |
+| Gap between the two lone passes (the yardstick) | 3.9% | 9.5% | 4.0% |
 
 <!-- The result section is appended here by results-interpretation. -->
