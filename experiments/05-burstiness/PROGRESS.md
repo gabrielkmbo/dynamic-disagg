@@ -58,3 +58,4 @@ with overlays copied from /home/team/.claude-jan/jobs/e0cd4fee/:
 - 06:53 stability 3p1d C CV 1: stable (q4/q2 median TTFT 1.00, drain 1.1 s = 0.01x duration); predicted stable: agrees
 - 07:05 cv/3p1d exit 0
 - 07:05 cv end: exit codes {'2p2d': 0, 'coloc': 0, '3p1d': 0}
+- 07:20 analysis: analyze.py (scored at TPOT 26 ms, stability re-applied at threshold 2) → cv.csv (53 runs), p90_{A,B,C}, p90_all, attainment_cv; results.md written. GPU time ≈ 4.6 h (gates 02:28–02:32, runs 02:32–07:05).

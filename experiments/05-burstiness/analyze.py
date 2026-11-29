@@ -86,12 +86,13 @@ def panel(ax, rows, w, bad):
     xs = [r["tpot_p90_ms"] for r in stable] + [TPOT_SLO_MS]
     ys = [r["ttft_p90_ms"] for r in stable] + [ttft_slo or 100]
     xmax, ymax, ymin = max(xs) * 1.12, max(ys) * 2.0, min(ys) / 1.6
+    k = 0
     for lay in LAYOUTS:
         if (w, lay) in bad:
-            ax.scatter([xmax / 1.04], [ymax / 1.4], facecolors="none", edgecolors=COLORS[lay], marker=MARKERS[lay],
-                       s=70, lw=1.8, zorder=4, clip_on=False)
-            ax.annotate(f"{LABELS[lay]} unstable", (xmax / 1.04, ymax / 1.4), fontsize=7.5, ha="right",
-                        xytext=(-8, -12 * LAYOUTS.index(lay)), textcoords="offset points", color="#333")
+            # hollow marker at the right edge, stacked from the top; identity via the legend entry
+            k += 1
+            ax.scatter([xmax], [ymax / 1.35 ** k], facecolors="none", edgecolors=COLORS[lay], marker=MARKERS[lay],
+                       s=80, lw=2, zorder=4, clip_on=False, label=f"{LABELS[lay]}: unstable (CV 1 only)")
             continue
         pts = sorted((r for r in stable if r["layout"] == lay), key=lambda r: r["cv"])
         if not pts:
@@ -114,7 +115,7 @@ def panel(ax, rows, w, bad):
     ax.grid(alpha=0.25, lw=0.6)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
-    ax.legend(fontsize=8, loc="upper left", frameon=False)
+    ax.legend(fontsize=7.5, loc="best", frameon=True, framealpha=0.9, edgecolor="none")
 
 
 def figures(rows):
@@ -139,7 +140,7 @@ def figures(rows):
     for ext in ("png", "pdf"):
         fig.savefig(HERE / f"p90_all.{ext}", dpi=150)
     plt.close(fig)
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4), sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.8), sharey=True)
     for ax, w in zip(axes, WORKLOADS):
         for lay in LAYOUTS:
             pts = sorted((r for r in rows if r["workload"] == w and r["layout"] == lay), key=lambda r: r["cv"])
@@ -158,7 +159,7 @@ def figures(rows):
         ax.grid(alpha=0.25, lw=0.6)
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)
-        ax.legend(fontsize=7.5, frameon=False, loc="lower left")
+        ax.legend(fontsize=7.5, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2)
     axes[0].set_ylabel("joint attainment (%), TTFT SLO and TPOT 26 ms")
     fig.tight_layout()
     for ext in ("png", "pdf"):
