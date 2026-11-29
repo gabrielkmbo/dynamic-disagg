@@ -40,3 +40,6 @@ with overlays copied from /home/team/.claude-jan/jobs/e0cd4fee/:
   This changes run.py, so **source_sha256 changes** for runs launched from now on (1p3d's 15 runs and the 2p2d launch
   already running keep aa53025a…). Under the new rule 1p3d C (2.34, 0.58×) would be unstable; its CVs 0.5–8 were
   already run and are kept. 1p3d B (2.33, 0.08×) stays stable.
+- 04:18 **Stopped the 2p2d launch** (own processes: stage.py parent 1355132, then torchrun 1401135) after 2p2d A CV 1 came out unstable under the new rule (q4/q2 2.95, drain 167.5 s = 0.42×); the old in-memory code had already run A CV 0.5 (kept, 10.8%) and was ~3 min into CV 2 (no file written). Relaunching cv for 2p2d, coloc, 3p1d with the new run.py.
+- 04:18 cv start: ['2p2d', 'coloc', '3p1d']
+- 04:18 cv/2p2d launch: 15 runs (10 not yet done), timeout 135 min
