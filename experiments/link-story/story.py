@@ -188,13 +188,36 @@ def link_map():
     needs_gbps = {"B": 19.7, "C": 29.3}                    # prefill/decode crossing (07; bracketed on A100s in 08)
     needs_ms = {"A": 41.1, "B": 21.6, "C": 6.3}            # drafter break-even measured on A100s (08)
     names = {"A": "short prompt, long answer", "B": "long prompt, medium answer", "C": "long prompt, short answer"}
-    x0, x1, y0, y1 = 0.1, 1000, 0.1, 200
+    x0, x1, y0, y1 = 0.1, 1000, 0.05, 200
+    # Every run that tested a boundary: (bandwidth, round trip, the split won, colour, on a real link).
+    marks = {w: [] for w in "ABC"}
+    for r in rows("08-link-map/results/gpu_cache.csv"):            # prefill/decode at the colocated rate
+        if r["bandwidth_gbps"]:
+            marks[r["workload"]].append((float(r["bandwidth_gbps"]), max(0.1, 2 * float(r["latency_ms"])),
+                                         float(r["attainment_pct"]) >= 90, CACHE, False))
+    drafted = [(r["workload"], r["round_trip_ms"], r["measured_ms_per_token"], r["greedy_ms_per_token"])
+               for r in rows("08-link-map/results/gpu_drafter.csv") if r["round_trip_ms"] != "break-even"]
+    drafted += [(r["workload"], r["round_trip_ms"], r["measured_ms_per_token"], r["greedy_ms_per_token"])
+                for r in rows("09-ssd-link/results/measured.csv") if r["mode"] == "sd"]
+    for w, trip, ms, greedy in drafted:                             # drafter with the delay injected, on one host
+        if float(trip) > 0:
+            marks[w].append((674, float(trip), float(ms) < float(greedy), SD, False))
+    for r in rows("11-v6e-drafter/results/measured.csv"):           # v6e drafter across the real link (SSH)
+        if r["run_pass"] == "2":
+            marks[r["workload"]].append((0.36, 33.2, float(r["drafting_ms_per_token"]) < float(r["greedy_ms_per_token"]),
+                                         SD, True))
+    for r in rows("link-story/results/real_kv.csv"):                # real KV across the real link
+        if r["arm"].startswith("real link"):
+            marks[r["workload"]].append((float(r["gbps"]), 33.2, float(r["measured_att"]) >= 90, CACHE, True))
+    jan = {(r["layout"], r["isl"]): float(r["goodput_rps"]) for r in rows("04-workload-split-flash2/tpot26/goodput.csv")}
+    for w, key in (("A", ("1p3d", "576")), ("B", ("2p2d", "1728")), ("C", ("3p1d", "1984"))):
+        marks[w].append((674, 0.3, jan[key] > jan["coloc", key[1]], CACHE, True))   # measured on-node
     fig, axes = plt.subplots(1, 3, figsize=(11.4, 4.3), sharex=True, sharey=True)
     for ax, w in zip(axes, "ABC"):
         ax.grid(False)
         ax.fill_between([x0, x1], y0, needs_ms[w], color=SD, alpha=0.16, lw=0)
         ax.plot([x0, x1], [needs_ms[w]] * 2, color=SD, lw=2.4)
-        ax.text(0.14, needs_ms[w] * 0.78, f"drafter pays\nbelow {needs_ms[w]:.0f} ms", color=TEXT, fontsize=10,
+        ax.text(0.14, needs_ms[w] * 0.5, f"drafter pays\nbelow {needs_ms[w]:.0f} ms", color=TEXT, fontsize=10,
                 va="top", linespacing=1.3)
         if w in needs_gbps:
             ax.fill_betweenx([y0, y1], needs_gbps[w], x1, color=CACHE, alpha=0.16, lw=0)
@@ -204,9 +227,9 @@ def link_map():
         else:
             ax.text(900, 150, "prefill/decode\nnever pays", color=MUTED, fontsize=10, va="top", ha="right",
                     linespacing=1.3)
-        for x, y, label, dx, ha in ((10, 33.2, "our link", 0.62, "right"), (674, 0.3, "on-node", 0.62, "right")):
-            ax.plot(x, y, "D", ms=8, mfc="white", mec=TEXT, mew=1.8, zorder=5)
-            ax.text(x * dx, y, label, color=TEXT, fontsize=9, va="center", ha=ha)
+        for x, y, won, colour, real in marks[w]:
+            ax.plot(x, y, "D" if real else "o", ms=7.5 if real else 5.5, mfc=colour if won else "white", mec=colour,
+                    mew=1.6 if real else 1.3, zorder=6 if real else 5)
         ax.set_xscale("log")
         ax.set_yscale("log")
         ax.set_xlim(x0, x1)
@@ -216,7 +239,12 @@ def link_map():
         ax.set_title(f"{w}   {names[w]}", loc="left", fontsize=10.5, color=TEXT, pad=8)
         ax.set_xlabel("Link bandwidth (Gb/s)")
     axes[0].set_ylabel("Round trip (ms)")
-    title(fig, "Prefill/decode needs bandwidth; a drafter needs a short round trip", y=1.04)
+    axes[0].text(0.5, 50, "real link", color=TEXT, fontsize=9, ha="center", va="bottom")
+    axes[0].text(600, 0.19, "on-node", color=TEXT, fontsize=9, ha="right", va="center")
+    title(fig, "Prefill/decode needs bandwidth; a drafter needs a short round trip", y=1.1)
+    fig.text(0.012, 0.985, "Each mark is a run, filled where the split beat not splitting: blue prefill/decode, "
+             "orange drafter. Circles: real chips, link emulated. Diamonds: real links.", color=MUTED, fontsize=9,
+             va="top")
     fig.subplots_adjust(top=0.86, wspace=0.08)
     fig.savefig(HERE / "figures" / "map-simple.png")
     plt.close(fig)
