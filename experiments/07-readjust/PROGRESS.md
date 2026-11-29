@@ -41,3 +41,15 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers (transformers 4.51.3, tokenizer
   completed; header engine=flash2, nccl_max_p2p_nchannels=4, model_revision b968826d…, source_sha256 b46913cc….
   Scored attainment 0.0% (p90 TTFT 137 s, drain 154 s): 2P2D is prefill-saturated (P busy 318 of ~334 s; the model also
   scores 2P2D ≈ 1.4–1.5 here). Dispatch lag p99 0.2 ms, max 162 ms. (The smoke plan doesn't record p; cut_s=180 marks it.)
+- 08:03 seg2 start (random, 2024-05-16 21:10:00+00:00, p=0.777): order ['coloc', '1p3d', '2p2d', '3p1d']
+- 08:03 seg2/coloc launch: coloc_seg2, timeout 66 min
+- 08:38 seg2/coloc exit 0
+- 08:38 seg2 gate 4 (thinning check): coloc scored attainment 0.0% **outside 80-95%: stopping; re-set p once and rerun**
+- 08:38 coloc_seg2 (p 0.777): 136,787/136,787 completed, **scored attainment 0.0%** (p90 TTFT 186 s, p90 TPOT 63 ms, drain
+  192 s). Per GPU: prefill 1,455–1,468 s over 34,197 calls (42.7 ms each; the model's per-request prefill is 37.7 ms, 40.9 ms
+  with gate 2's floor), decode 511–513 s (34.3k steps, mean batch 13, 14.9 ms/step). Measured offered load 1.061 per GPU
+  vs the model's coloc peak 0.85: the model counts coloc decode as slot share (b/64 ≈ 0.2), not GPU time (0.275).
+- 08:45 **gate 4 missed → one p adjustment (user chose "scale by measured load"):** p = 0.7774 × 0.85 / (1.061 × 1.1312
+  peak/mean minute rate) = **0.5506**. prepare.py `P_GATE4`; segments.json keeps `p_model` 0.7774. New traces/seg2.jsonl:
+  96,637 requests (93,102 scored), nested in the p 0.777 trace (same seed-1234 uniforms). The p 0.777 coloc result stays in
+  raw/seg2/coloc_seg2.jsonl (analysis uses only runs at the final p). Rerun: coloc first (gate 4 again), then 1P3D, 2P2D, 3P1D.

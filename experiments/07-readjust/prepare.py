@@ -33,6 +33,10 @@ SLOTS = 64
 # candidate), so "picked" is only a tie-break. Run only the random segment. Segment 1 is still computed because
 # segment 2 is drawn from the candidates that don't overlap it; it gets no trace and no timeline.
 DROPPED = {1: "user decision: model predicts one layout everywhere, so the picked segment is only a tie-break"}
+# Gate 4 (thinning check) missed: coloc at p 0.777 got 0.0% (measured offered load 1.061 per GPU vs the model's 0.85;
+# the model counts coloc decode as slot share, not GPU time). One adjustment, chosen by the user (2026-11-29 08:45 UTC):
+# scale by measured load so the busiest minute sits at 0.85: p = 0.7774 * 0.85 / (1.061 * 1.1312 peak/mean minute).
+P_GATE4 = {2: 0.5506}
 
 
 def sha256(path):
@@ -242,6 +246,9 @@ def main():
             segments.append(seg)
             print(f"seg{k} {kind}: {seg['start_utc']} dropped ({DROPPED[k]})")
             continue
+        if k in P_GATE4:
+            seg["p_model"], seg["p"] = seg["p"], P_GATE4[k]
+            seg["p_note"] = "gate 4 rerun: p scaled by the measured coloc load at p_model (see P_GATE4)"
         seg["n_requests"], seg["n_scored"] = write_trace(k, seg, t, isl, osl, svc)
         seg["trace_file_sha256"] = sha256(HERE / "traces" / f"seg{k}.jsonl")
         plot(k, seg)

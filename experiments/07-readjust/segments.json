@@ -284,7 +284,7 @@
    "lead_in_s": 60,
    "start_utc": "2024-05-16 21:10:00+00:00",
    "end_utc": "2024-05-16 21:40:00+00:00",
-   "p": 0.7774417079053819,
+   "p": 0.5506,
    "best_fixed": "coloc",
    "peak_score": {
     "1p3d": 3.164416623624424,
@@ -520,9 +520,11 @@
      0.6736782994305128
     ]
    },
-   "n_requests": 136787,
-   "n_scored": 131710,
-   "trace_file_sha256": "57709212cce252c28155aa5e2d31399c786fbd21b9c6463b66c7192f308fd8f1"
+   "p_model": 0.7774417079053819,
+   "p_note": "gate 4 rerun: p scaled by the measured coloc load at p_model (see P_GATE4)",
+   "n_requests": 96637,
+   "n_scored": 93102,
+   "trace_file_sha256": "4b33e8e99d7388031cfed933ed168083c4da9e273d9eb5ae78406552003bb59f"
   }
  ]
 }
