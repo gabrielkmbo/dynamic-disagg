@@ -12,3 +12,16 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers; /home/team/jan/overlays/plot f
   clamps 129 tokens to the 256-token calibration point; smoke "no misses" = 0 evictions and misses ≤ late returns.
 - Round 1 predictions (conv/s): coloc R 6.4, local 10.0; 1P3D R 2.9 BF 8.1 PK 6.8; 2P2D R 5.8 BF 7.3 PK 7.3;
   3P1D 3.6 / 3.6 / 3.6 (plans/predicted.json).
+- 07:06 phase B start: GPUs free after exp. 5. GPU gates via test_gpu.py with MT_CONTROL_PORT=29610 MT_MASTER_PORT=29620 (live-run ports; the code defaults to the CPU-test ports 29710/29720).
+- 07:07 gate engine (check_engine --engine flash2): PASS.
+- 07:08 gate roundtrip (2 GPUs; D with 64 slots, paged layout): PASS. Returned length 831 (expected 831), checksum of
+  D's extracted KV == P's received copy, prompt region (640 tokens) bitwise identical after P→D→extract→D→P;
+  Link.pack == transfer.pack_kv. Reported only: the 191 decode-written columns vs a reference prefill of the same
+  tokens are 19.6% bitwise equal, max |Δ| 1.75 (decode and prefill kernels differ in bf16); BF delta prefill vs full
+  960-token prefill: same first token, key max |Δ| 0.5. Reading of "bit for bit for the transferred part": what is
+  moved arrives unchanged (prompt region + checksum), not decode-vs-prefill equality.
+- 07:08 gate delta prefill (1 GPU, median of 20): 129 new on 831/1151/1471 cached: 26.6/26.1/26.2 ms vs full
+  960/1280/1600: 68.6/83.2/104.2 ms (ratio 0.388/0.314/0.251); 320 new on 640/960/1280: 29.0/29.4/30.1 ms
+  (0.423/0.354/0.289). **Pass** (129-token delta ≤ 0.5 × full). Delta time is ~flat in cache length: mostly fixed cost.
+- 07:16 **GPU wait:** team1 started vLLM (VLLM::EngineCore, 7 processes, ~29 GiB on GPUs 0–2, ~10 GiB per process
+  on GPU 3) at 07:10:48, after our gates ended at 07:08:23 (no overlap). Waiting, checking every 10 min.
