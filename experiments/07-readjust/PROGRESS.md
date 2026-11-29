@@ -71,3 +71,6 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers (transformers 4.51.3, tokenizer
   median OSL' = 4, so one prefill interruption breaks 26 ms). code: joint 61.5% (TPOT 73.5%); conv: joint 38.8% (TPOT 46.7%).
   Offered load 0.971 per GPU (prefill 0.553, decode 0.418: decode time doesn't fall with p). Result kept; asking the user
   whether to continue. Exp. 6 stress gate started after the stage stopped (chain).
+- 16:58 user: continue at p 0.551 with 1P3D, 2P2D, 3P1D (coloc result kept). (Answer arrived 16:58; GPUs idle 10:48–16:58.)
+- 16:58 seg2 start (random, 2024-05-16 21:10:00+00:00, p=0.551): order ['1p3d', '2p2d', '3p1d']
+- 16:58 seg2/1p3d launch: 1p3d_seg2, timeout 66 min

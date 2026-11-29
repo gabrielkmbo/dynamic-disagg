@@ -1,0 +1,11 @@
+{
+  "stage": "stress",
+  "layout": "2p2d",
+  "policy": "BF",
+  "rates": [
+    11.0
+  ],
+  "duration_s": 120,
+  "fail_frac": null,
+  "ladder_stop": false
+}

@@ -1,0 +1,11 @@
+{
+  "stage": "smoke",
+  "layout": "coloc",
+  "policy": "R",
+  "rates": [
+    1.0
+  ],
+  "duration_s": 60,
+  "ladder_stop": false,
+  "fail_frac": null
+}

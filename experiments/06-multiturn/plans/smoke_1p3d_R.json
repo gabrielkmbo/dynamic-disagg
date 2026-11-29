@@ -1,0 +1,11 @@
+{
+  "stage": "smoke",
+  "layout": "1p3d",
+  "policy": "R",
+  "rates": [
+    0.87
+  ],
+  "duration_s": 60,
+  "ladder_stop": false,
+  "fail_frac": null
+}

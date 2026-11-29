@@ -98,3 +98,4 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers; /home/team/jan/overlays/plot f
   0 evictions; 1P3D BF 1 miss = 1 late return, every other series 0 misses.
 - All GPU gates passed. **Note for the runs:** at 11 conv/s about 330 conversations are live (≈ 76 GB of KV) against
   21.5 GB per P store, so BF/PK store misses will appear well below that; reported with goodput, as the spec says.
+- 16:59 merged jan/06-multiturn into jan/workload-experiments (7361ddf); worktree removed (raw/ and plans moved into this tree). Phase D: round 1 (11 series, 55 runs) queued right after exp. 7's 1P3D/2P2D/3P1D, ports 29610/29620, GPU poll 30 s.
