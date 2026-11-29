@@ -47,3 +47,9 @@ with overlays copied from /home/team/.claude-jan/jobs/e0cd4fee/:
 - 04:42 stability 2p2d C CV 1: stable (q4/q2 median TTFT 0.82, drain 1.1 s = 0.01x duration); predicted stable: agrees
 - 04:54 cv/2p2d exit 0
 - 04:54 cv/coloc launch: 15 runs (15 not yet done), timeout 135 min
+- 05:02 stability coloc A CV 1: stable (q4/q2 median TTFT 0.99, drain 24.5 s = 0.06x duration); predicted stable: agrees
+- 05:35 stability coloc B CV 1: stable (q4/q2 median TTFT 1.00, drain 4.8 s = 0.02x duration); predicted stable: agrees
+- 05:54 stability coloc C CV 1: stable (q4/q2 median TTFT 1.00, drain 1.0 s = 0.01x duration); predicted stable: agrees
+- 06:06 cv/coloc exit 0
+- 06:06 cv/3p1d launch: 15 runs (15 not yet done), timeout 135 min
+- 06:08 **Note:** slo.py (copied unchanged) records tpot_slo_s = 97.2 ms, so the DONE lines and header attainment are at 97.2 ms. analyze.py scores attainment at TPOT 26 ms from the records (as exp. 4 re-scored). The instability rule doesn't use TPOT.

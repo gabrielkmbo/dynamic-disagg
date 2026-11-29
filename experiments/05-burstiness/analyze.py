@@ -55,16 +55,21 @@ def load(stage="cv"):
             tag=c["tag"], layout=c["layout"], workload=c["workload"], cv=c["cv"], isl=c["isl"], osl=c["osl"],
             rate=c["rate"], realized_rate=c["realized_rate"], realized_gap_cv=c["realized_gap_cv"],
             n=c["n_planned"], completed=len(done), drain_timed_out=c["drain_timed_out"],
-            attainment_pct=100 * s["n_ok"] / c["n_planned"],
+            # scored at TPOT 26 ms; the recorded tpot_slo_s is slo.py's 97.2 ms (copied unchanged from exp. 4)
+            attainment_pct=100 * sum(a <= c["ttft_slo_s"] and b <= TPOT_SLO_MS / 1e3
+                                     for a, b in zip(ttft, tpot)) / c["n_planned"],
             ttft_pass_pct=100 * sum(x <= c["ttft_slo_s"] for x in ttft) / c["n_planned"],
-            tpot_pass_pct=100 * sum(x <= c["tpot_slo_s"] for x in tpot) / c["n_planned"],
-            ttft_slo_ms=c["ttft_slo_s"] * 1e3, tpot_slo_ms=c["tpot_slo_s"] * 1e3,
+            tpot_pass_pct=100 * sum(x <= TPOT_SLO_MS / 1e3 for x in tpot) / c["n_planned"],
+            ttft_slo_ms=c["ttft_slo_s"] * 1e3, tpot_slo_ms=TPOT_SLO_MS,
             **{f"ttft_p{q}_ms": pct(ttft, q / 100) * 1e3 for q in (50, 90, 99)},
             **{f"tpot_p{q}_ms": pct(tpot, q / 100) * 1e3 for q in (50, 90, 99)},
             drain_s=s["drain_s"], mean_decode_batch=s["mean_decode_batch"],
             prefill_busy_frac=pb, decode_busy_frac=db,
             dispatch_lag_p99_ms=s["dispatch_lag_p99"] * 1e3, dispatch_lag_max_ms=s["dispatch_lag_max"] * 1e3,
-            unstable=st.get("unstable") if c["cv"] == 1 else "",
+            # threshold 2 (deviation, user decision) re-applied to the stored numbers; the design doc's 3 for comparison
+            unstable=(st["q4_q2_ttft_ratio"] > 2 and st["drain_frac"] > 0.25) if c["cv"] == 1 else "",
+            unstable_rule3=(st["q4_q2_ttft_ratio"] > 3 and st["drain_frac"] > 0.25) if c["cv"] == 1 else "",
+            drain_frac=st.get("drain_frac") if c["cv"] == 1 else "",
             q4_q2_ttft_ratio=st.get("q4_q2_ttft_ratio") if c["cv"] == 1 else "",
             arrival_sha256=c["arrival_sha256"], source_sha256=c["source_sha256"], engine=c["engine"],
             nccl_max_p2p_nchannels=c["nccl_max_p2p_nchannels"], model_revision=c["model_revision"]))
