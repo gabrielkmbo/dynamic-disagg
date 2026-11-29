@@ -1,0 +1,162 @@
+"""Experiment 13: read the pilot's rows against the pipe model. Prints the card's tables.
+
+    python3 experiments/13-link-pilot/score.py [results directory]
+
+Writes summary.csv (one row per run) and replay.csv (one row per replayed transfer:
+measured and modelled handoff delay) beside the rows.
+"""
+
+import csv
+import json
+import statistics
+import sys
+from pathlib import Path
+
+ONE_WAY_MS = 16.3   # half of the 32.5 ms ping round trip
+
+
+def load(path):
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line.startswith("{")]
+    by = {}
+    for r in rows:
+        by.setdefault(r["stage"], []).append(r)
+    return by
+
+
+def seconds(r):
+    return r["done_t"] - r["start_t"]
+
+
+def fit(rows):
+    """Least squares of transfer time on bytes: (seconds per byte, intercept)."""
+    xs, ys = [r["bytes"] for r in rows], [seconds(r) for r in rows]
+    mx, my = statistics.mean(xs), statistics.mean(ys)
+    sxx = sum((x - mx) ** 2 for x in xs)
+    if sxx == 0:
+        return my / mx, 0.0
+    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+    return slope, my - slope * mx
+
+
+def gbps(per_byte):
+    return 8e-9 / per_byte
+
+
+def pct(values, q):
+    v = sorted(values)
+    pos = q * (len(v) - 1)
+    lo = int(pos)
+    return v[lo] + (v[min(lo + 1, len(v) - 1)] - v[lo]) * (pos - lo)
+
+
+def pipe(arrivals, nbytes, per_byte, latency):
+    """Handoff delays under sim/link.py's Pipe: first come first served, latency outside the pipe."""
+    done, delays = 0.0, []
+    for a in arrivals:
+        done = max(a + latency, done) + nbytes * per_byte
+        delays.append(done - a)
+    return delays
+
+
+def needed(arrivals, nbytes, per_byte, latency, target, stat):
+    """The bandwidth at which the pipe model's `stat` of delay equals the measured one."""
+    lo, hi = 0.2, 5.0   # multiples of per_byte
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if stat(pipe(arrivals, nbytes, per_byte * mid, latency)) < target:
+            lo = mid
+        else:
+            hi = mid
+    return gbps(per_byte * (lo + hi) / 2)
+
+
+def score(path):
+    by = load(path)
+    lone = by.get("lone1", []) + by.get("lone2", [])
+    per_byte, latency = fit(lone)
+    out = dict(run=path.stem, streams=by["config"][0]["streams"], lone_transfers=len(lone),
+               gbps=gbps(per_byte), latency_ms=latency * 1e3)
+    sizes = sorted({r["size"] for r in lone})
+    med = {s: statistics.median(seconds(r) for r in lone if r["size"] == s) for s in sizes}
+    for s in sizes:
+        ts = [seconds(r) for r in lone if r["size"] == s]
+        out[f"{s}_ms"] = med[s] * 1e3
+        out[f"{s}_cv_pct"] = 100 * statistics.pstdev(ts) / statistics.mean(ts)
+    if len(sizes) == 3:
+        (a, b, c) = [(next(r["bytes"] for r in lone if r["size"] == s), med[s]) for s in "ABC"]
+        slope = (c[1] - b[1]) / (c[0] - b[0])
+        out["A_off_BC_line_pct"] = 100 * (a[1] / (b[1] + slope * (a[0] - b[0])) - 1)
+        out["gbps_pass1"], out["gbps_pass2"] = (gbps(fit(by[k])[0]) for k in ("lone1", "lone2"))
+    else:   # one size: the rate of a whole transfer, latency included
+        s = sizes[0]
+        out["gbps"], out["latency_ms"] = lone[0]["bytes"] * 8e-9 / med[s], float("nan")
+    out["ack_minus_done_ms"] = statistics.median(1e3 * (r["ack_t"] - r["done_t"]) for r in lone)
+    out["stream_skew_pct"] = statistics.median(
+        100 * (max(r["stream_done"]) / statistics.median(r["stream_done"]) - 1) for r in lone)
+    if by.get("idle"):
+        out["idle_over_warm"] = statistics.median(seconds(r) for r in by["idle"]) / med[by["idle"][0]["size"]]
+
+    ordered = [r for k in ("warm", "lone1", "idle", "replay", "lone2") for r in by.get(k, [])]
+    last = 0
+    for k in ("warm", "lone1", "idle", "replay", "lone2"):
+        if by.get(k):
+            out[f"retrans_{k}"] = by[k][-1]["retrans"] - last
+            last = by[k][-1]["retrans"]
+    recv, nic = by["receiver"][0], by["nic"][0]
+    out["bad_slices"], out["unfinished"] = recv["bad_slices"], recv["unfinished"]
+    out["slices_ok"] = recv["slices"] == len(ordered) * out["streams"]
+    out["nic_over_payload"] = nic["rx_bytes"] / recv["payload_bytes"]
+    out["receiver_load"] = recv["load"]
+
+    replay = []
+    if by.get("replay"):
+        rows = by["replay"]
+        t0, nbytes = rows[0]["arrival_t"], rows[0]["bytes"]
+        arrivals = [r["arrival_t"] - t0 for r in rows]
+        measured = [r["done_t"] - r["arrival_t"] for r in rows]
+        model = pipe(arrivals, nbytes, per_byte, latency)
+        p90 = lambda v: pct(v, 0.9)
+        out.update(
+            rho=by["fit"][0]["rate"] * nbytes * per_byte,
+            delay_p50_ms=pct(measured, 0.5) * 1e3, model_p50_ms=pct(model, 0.5) * 1e3,
+            delay_p90_ms=p90(measured) * 1e3, model_p90_ms=p90(model) * 1e3,
+            delay_mean_ms=statistics.mean(measured) * 1e3, model_mean_ms=statistics.mean(model) * 1e3,
+            gbps_needed_p90=needed(arrivals, nbytes, per_byte, latency, p90(measured), p90),
+            gbps_needed_mean=needed(arrivals, nbytes, per_byte, latency, statistics.mean(measured),
+                                    statistics.mean),
+            queued_share=statistics.mean(r["start_t"] - r["arrival_t"] > 0.002 for r in rows),
+            model_queued_share=statistics.mean(d > latency + nbytes * per_byte + 0.002 for d in model),
+        )
+        # Back to back, deliveries are one transfer apart: the rate under load.
+        gaps = [b["done_t"] - a["done_t"] for a, b in zip(rows, rows[1:]) if b["start_t"] - b["arrival_t"] > 0.002]
+        if gaps:
+            out["gbps_back_to_back"] = nbytes * 8e-9 / statistics.median(gaps)
+        out["needed_over_lone_p90"] = out["gbps_needed_p90"] / out["gbps"]
+        replay = [dict(run=path.stem, streams=out["streams"], i=i, arrival_s=a, measured_s=m, model_s=p)
+                  for i, (a, m, p) in enumerate(zip(arrivals, measured, model))]
+    return out, replay
+
+
+def main():
+    folder = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).parent / "results")
+    runs = sorted(folder.glob("*.jsonl"), key=lambda p: (p.stem.startswith("cross"), int(p.stem.rsplit("-", 1)[1])))
+    scored = [score(p) for p in runs]
+    keys = list(dict.fromkeys(k for s, _ in scored for k in s))
+    with open(folder / "summary.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, keys)
+        w.writeheader()
+        w.writerows({k: (f"{v:.4g}" if isinstance(v, float) else v) for k, v in s.items()} for s, _ in scored)
+    replay = [r for _, rs in scored for r in rs]
+    if replay:
+        with open(folder / "replay.csv", "w", newline="") as f:
+            w = csv.DictWriter(f, list(replay[0]))
+            w.writeheader()
+            w.writerows({k: (f"{v:.5f}" if isinstance(v, float) else v) for k, v in r.items()} for r in replay)
+    for k in keys:
+        cells = [s.get(k, "") for s, _ in scored]
+        print(f"{k:22s}" + "".join(f"{(f'{c:.4g}' if isinstance(c, float) else str(c)):>14s}" for c in cells))
+    print(f"\none-way latency from ping: {ONE_WAY_MS} ms (ack_minus_done_ms should equal it on the cross runs)")
+
+
+if __name__ == "__main__":
+    main()
