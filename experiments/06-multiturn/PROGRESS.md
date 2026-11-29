@@ -25,3 +25,12 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers; /home/team/jan/overlays/plot f
   (0.423/0.354/0.289). **Pass** (129-token delta ≤ 0.5 × full). Delta time is ~flat in cache length: mostly fixed cost.
 - 07:16 **GPU wait:** team1 started vLLM (VLLM::EngineCore, 7 processes, ~29 GiB on GPUs 0–2, ~10 GiB per process
   on GPU 3) at 07:10:48, after our gates ended at 07:08:23 (no overlap). Waiting, checking every 10 min.
+- 07:27 GPUs free (no compute apps)
+- 07:27 gates stress + smoke launched (test_gpu.py stress smoke, detached)
+- 07:27 stress/2p2d/BF launch: ['2p2d_BF_r11'], timeout 15 min
+- 07:28 stress/2p2d/BF exit 1
+- 07:28 **gate stress FAILED (CUDA OOM, not a hang):** BF 2P2D at 11 conv/s (1.5 × predicted 7.3). After ~1 min, P rank 0
+  OOM in Link.recv (118 MiB return buffer; 36.56 GiB allocated, 31 MiB free); D rank 2 OOM 1 s later; launch exit 1,
+  no result file. Cause: the store budget (free − 2 GiB) doesn't cover in-flight KV (pending sends, return receive
+  buffers, pack copies, delta-prefill growth). Smoke not run. Fix is CPU work by the subagent (stored + in-flight under
+  one budget); stress and smoke re-run in the next GPU gap. Exp. 7 gates go ahead now.
