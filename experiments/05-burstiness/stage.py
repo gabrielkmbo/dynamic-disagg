@@ -155,7 +155,9 @@ def main():
         wait_for_gpus()
         launch("smoke", "2p2d", [entry("B", [4])], cut_s=60, suffix="_smoke", instability_rule=False)
     elif args.stage == "analyze":
-        subprocess.run([PY, str(HERE / "analyze.py")], cwd=HERE, check=True, env=env())
+        plot = os.environ.get("EXP_PLOT_OVERLAY", "/home/team/jan/overlays/plot")  # matplotlib, analysis only
+        subprocess.run([PY, str(HERE / "analyze.py")], cwd=HERE, check=True,
+                       env=dict(env(), PYTHONPATH=f"{ROOT}:{plot}"))
 
 
 if __name__ == "__main__":
