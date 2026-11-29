@@ -165,10 +165,10 @@ def run_prefill_worker(rank, engine, client, link, policy, store, sampler, stats
     while True:
         for p in [p for p in sends if link.done(p["handles"])]:
             client.send({"type": "XFER_DONE", "rid": p["rid"], "transfer_start_t": p["t"]})
-            sends.remove(p)
+            sends[:] = [x for x in sends if x is not p]  # by identity: == on dicts compares tensors
             store.release(p["nbytes"])
         for r in [r for r in returns if link.done(r["handles"])]:
-            returns.remove(r)
+            returns[:] = [x for x in returns if x is not r]  # by identity: == on dicts compares tensors
             store.release(link.nbytes(r["seq_len"]))
             if served.get(r["conv"]) == r["turn"]:
                 kv = DynamicCache.from_legacy_cache(link.unpack(r["buf"], r["seq_len"]))
@@ -243,7 +243,7 @@ def run_decode_worker(rank, engine, client, link, policy, store, sampler, stats)
                 pending.append(msg)
 
         for r in [r for r in receiving if link.done(r["handles"])]:
-            receiving.remove(r)
+            receiving[:] = [x for x in receiving if x is not r]  # by identity: == on dicts compares tensors
             transfer_end_t = time.time()
             engine.admit(r["rid"], link.unpack(r["buf"], r["seq_len"]), r["first_token"], r["max_new"])
             del r["buf"], r["handles"]
@@ -252,7 +252,7 @@ def run_decode_worker(rank, engine, client, link, policy, store, sampler, stats)
             client.send({"type": "ADMITTED", "rid": r["rid"], "admit_t": time.time(), "decode_rank": rank,
                          "transfer_end_t": transfer_end_t})
         for r in [r for r in returning if link.done(r["handles"])]:
-            returning.remove(r)
+            returning[:] = [x for x in returning if x is not r]  # by identity: == on dicts compares tensors
             store.release(r["nbytes"])
 
         # A receive is posted only when a slot is free, and claims it.

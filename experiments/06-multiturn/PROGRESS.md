@@ -34,3 +34,20 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers; /home/team/jan/overlays/plot f
   no result file. Cause: the store budget (free − 2 GiB) doesn't cover in-flight KV (pending sends, return receive
   buffers, pack copies, delta-prefill growth). Smoke not run. Fix is CPU work by the subagent (stored + in-flight under
   one budget); stress and smoke re-run in the next GPU gap. Exp. 7 gates go ahead now.
+- 07:41 test_cpu.py on bea20bd (budget covers stored + in-flight): PASS (gloo 202 s; tight budget 56 evictions, 0 returns skipped). Re-running gates stress + smoke.
+- 07:41 GPUs busy (pids ['1488914', '1490314', '1491902']); waiting 10 min
+- 07:41 **Aborted re-run of stress + smoke**: team1 vLLM was back on the GPUs (3 processes); stage.launch saw it and waited, never started torchrun; stopped our waiting process. Chained script (/home/team/.claude-jan/jobs/736dad34/tmp/chain.sh) now waits for free GPUs, then stress + smoke, then exp. 7 seg2.
+- 07:41 GPU wait: 3 foreign compute processes (team1 vLLM)
+- 07:51 GPU wait: 7 foreign compute processes (team1 vLLM)
+- 08:01 GPUs free; gates stress + smoke
+- 08:01 stress/2p2d/BF launch: ['2p2d_BF_r11'], timeout 15 min
+- 08:03 stress/2p2d/BF exit 1
+- 08:03 test_gpu.py stress smoke exit 0
+- 08:01 GPUs free (team1 vLLM waited 07:39–08:00); stress re-run on bea20bd.
+- 08:03 **gate stress FAILED again, different cause (not OOM, not a hang):** after 175 of 5,280 turns, D rank 3 raised
+  `RuntimeError: size of tensor a (84860928) must match tensor b (108453888)` in `returning.remove(r)`
+  (worker_mt.py:255): list.remove compares dicts with ==, which compares their tensors when an earlier return finishes
+  after a later one (out-of-order completion; the gloo CPU test completes in order, so it never hit this). 84,860,928 /
+  108,453,888 elements = 1151 / 1471 tokens. No OOM this time. Smoke not run; exp. 7 seg2 started next (chain).
+- 08:10 fix (main agent): the four `list.remove(item)` calls in worker_mt.py (sends, returns, receiving, returning) now
+  remove by identity. test_cpu.py PASS (gloo 200.6 s). Stress + smoke re-run after exp. 7.
