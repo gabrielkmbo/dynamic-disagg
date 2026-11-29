@@ -77,13 +77,17 @@ def bounds(t, P, best_fixed, W):
 
 def segment_rows(k, seg, runs):
     rids = None
-    P, T = [], None
+    P, T = {}, None
     for lay in LAYOUTS:
+        if lay not in runs:
+            continue
         t, ok, r = passes(*runs[lay])
         assert rids is None or r == rids, "layouts must replay the same requests"
         rids, T = r, t
-        P.append(ok)
-    P = np.array(P)
+        P[lay] = ok
+    # A layout without a result (1P3D: killed by the launch timeout, overloaded) counts as 0 passes; it can never be
+    # a window's max, so U, U_half and L are unchanged by it.
+    P = np.array([P.get(lay, np.zeros(len(rids), bool)) for lay in LAYOUTS])
     static = {lay: P[i].mean() for i, lay in enumerate(LAYOUTS)}
     best = max(static, key=static.get)
     out = []
@@ -105,9 +109,13 @@ def figures(k, seg, rows, T, P, static, best):
                          ("L", "L(T = W): lagged controller", "^")):
         ax.plot(Ws, pc([r[key] for r in rows]), marker=mk, lw=2, ms=7, color={"U": "#555", "U_half": "#111",
                 "L": "#7b2cbf"}[key], label=lab)
-    for lay in LAYOUTS:
+    groups = {}
+    for lay in LAYOUTS:  # layouts with the same fixed attainment (e.g. 0%) share one label
         ax.axhline(pc(static[lay]), color=COLORS[lay], lw=1.4, ls=":")
-        ax.annotate(f"{LABELS[lay]} fixed", (Ws[-1], pc(static[lay])), fontsize=7, ha="right", va="bottom", color="#333")
+        groups.setdefault(round(float(pc(static[lay])), 2), []).append(LABELS[lay])
+    for y, labs in groups.items():
+        ax.annotate(" and ".join(labs) + f" fixed ({y:.1f}%)", (Ws[-1], y), fontsize=7, ha="right", va="bottom",
+                    color="#333")
     ax.set_xscale("log")
     ax.set_xticks(Ws, [str(w) for w in Ws])
     ax.axvline(180, color="#999", lw=0.8, ls="--")
@@ -117,7 +125,7 @@ def figures(k, seg, rows, T, P, static, best):
     ax.grid(alpha=0.25, lw=0.6)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
-    ax.legend(fontsize=8, frameon=False, loc="lower left")
+    ax.legend(fontsize=8, frameon=False, loc="center left")
     fig.tight_layout()
     for ext in ("png", "pdf"):
         fig.savefig(HERE / f"readjust_vs_window_seg{k}.{ext}", dpi=150)
@@ -155,6 +163,9 @@ def figures(k, seg, rows, T, P, static, best):
 def layout_table(k, runs):
     out = []
     for lay in LAYOUTS:
+        if lay not in runs:
+            out.append(dict(segment=k, layout=lay, N=0, attainment=0.0, note="no result (launch timeout); counted as 0"))
+            continue
         h, recs = runs[lay]
         sc = [r for r in recs if r["scored"] and r["done_t"] > 0]
         dec = [r["tpot"] for r in sc if r["output_len"] > 1]
@@ -172,7 +183,8 @@ def layout_table(k, runs):
 
 def write_csv(path, rows):
     with path.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        keys = list(dict.fromkeys(k for r in rows for k in r))
+        w = csv.DictWriter(f, fieldnames=keys, restval="")
         w.writeheader()
         for r in rows:
             w.writerow({k: f"{v:.5g}" if isinstance(v, (float, np.floating)) else v for k, v in r.items()})
@@ -185,9 +197,12 @@ def main():
         if seg.get("dropped"):
             continue
         runs = load_segment(k, seg["p"])
-        if set(runs) != set(LAYOUTS):
-            print(f"seg{k}: missing layouts {sorted(set(LAYOUTS) - set(runs))}; skipped")
+        missing = sorted(set(LAYOUTS) - set(runs))
+        if len(runs) < 2:
+            print(f"seg{k}: only {sorted(runs)}; skipped")
             continue
+        if missing:
+            print(f"seg{k}: no result for {missing}; counted as 0 passes")
         rows, T, P, static, best = segment_rows(k, seg, runs)
         figures(k, seg, rows, T, P, static, best)
         allrows += rows

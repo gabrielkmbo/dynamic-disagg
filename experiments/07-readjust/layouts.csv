@@ -1,0 +1,5 @@
+segment,layout,N,attainment,ttft_p50_ms,ttft_p90_ms,tpot_p50_ms,tpot_p90_ms,ttft_pass,tpot_pass,drain_s,completed,n,source_sha256,engine,nccl,note
+2,coloc,93102,0.5175,75.546,210.76,21.523,49.279,0.77944,0.61956,2.2422,96637,96637,b46913cc,flash2,4,
+2,1p3d,0,0,,,,,,,,,,,,,no result (launch timeout); counted as 0
+2,2p2d,93102,0,2.1392e+05,3.1027e+05,22.813,44.748,0,0.61435,338.66,96637,96637,b46913cc,flash2,4,
+2,3p1d,93102,0.38581,81.288,252.81,27.039,55.034,0.73625,0.52473,1.6668,96637,96637,b46913cc,flash2,4,

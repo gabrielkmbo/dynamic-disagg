@@ -81,3 +81,8 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers (transformers 4.51.3, tokenizer
   Not rerun (a ~75 min rerun would push exp. 6 round 1 past the 22 h cutoff, and the outcome is fixed: the 60 s lead-in at
   2.2× builds > 70 s of backlog, so every scored request misses TTFT). Analysis treats 1P3D as 0 passes, flagged; it
   can't change U, U½ or L (never the per-window max). 2P2D (prefill ≈ 1.1 per P GPU) launched.
+- 18:42 seg2/2p2d exit 0
+- 18:42 seg2/3p1d launch: 3p1d_seg2, timeout 66 min
+- 19:14 seg2/3p1d exit 0
+- 19:14 seg2 end
+- 19:16 analysis: analyze.py → readjust.csv, layouts.csv, readjust_vs_window_seg2, timeline_seg2; results.md written. All bounds = coloc fixed 51.75% (coloc best in all 120 15-s windows).
