@@ -1,0 +1,5 @@
+raw/
+data/
+*.log
+__pycache__/
+.scratch/

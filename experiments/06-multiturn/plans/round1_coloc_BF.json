@@ -1,0 +1,12 @@
+{
+  "stage": "round1",
+  "layout": "coloc",
+  "policy": "BF",
+  "rates": [
+    6.0,
+    8.0,
+    10.0,
+    12.0,
+    14.0
+  ]
+}
