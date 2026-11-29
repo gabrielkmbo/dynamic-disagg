@@ -63,3 +63,38 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers; /home/team/jan/overlays/plot f
   full 1600-token prefill, BF delta 129 on a 1471-token cache, PK delta 320 on a 1280-token cache. The budget is
   measured after the NCCL probes (communicator buffers). Header: `budget_rule`; per-rank budgets in ranks[].store.budget.
   test_cpu.py PASS. Stress + smoke re-run after exp. 7's segment-2 runs.
+- 10:25 exp. 7 seg2 stage ended; gates stress + smoke
+- 10:25 stress/2p2d/BF launch: ['2p2d_BF_r11'], timeout 15 min
+- 10:29 stress/2p2d/BF exit 0
+- 10:29 smoke/coloc/R launch: ['coloc_R_r1'], timeout 14 min
+- 10:31 smoke/coloc/R exit 0
+- 10:31 smoke/coloc/BF launch: ['coloc_BF_r1'], timeout 14 min
+- 10:33 smoke/coloc/BF exit 0
+- 10:33 smoke/1p3d/R launch: ['1p3d_R_r0.87'], timeout 14 min
+- 10:34 smoke/1p3d/R exit 0
+- 10:34 smoke/1p3d/BF launch: ['1p3d_BF_r1'], timeout 14 min
+- 10:36 smoke/1p3d/BF exit 0
+- 10:36 smoke/1p3d/PK launch: ['1p3d_PK_r1'], timeout 14 min
+- 10:38 smoke/1p3d/PK exit 0
+- 10:38 smoke/2p2d/R launch: ['2p2d_R_r1'], timeout 14 min
+- 10:39 smoke/2p2d/R exit 0
+- 10:39 smoke/2p2d/BF launch: ['2p2d_BF_r1'], timeout 14 min
+- 10:41 smoke/2p2d/BF exit 0
+- 10:41 smoke/2p2d/PK launch: ['2p2d_PK_r1'], timeout 14 min
+- 10:43 smoke/2p2d/PK exit 0
+- 10:43 smoke/3p1d/R launch: ['3p1d_R_r1'], timeout 14 min
+- 10:44 smoke/3p1d/R exit 0
+- 10:44 smoke/3p1d/BF launch: ['3p1d_BF_r1'], timeout 14 min
+- 10:46 smoke/3p1d/BF exit 0
+- 10:46 smoke/3p1d/PK launch: ['3p1d_PK_r1'], timeout 14 min
+- 10:48 smoke/3p1d/PK exit 0
+- 10:48 test_gpu.py stress smoke exit 0
+- 10:4x gate stress PASS (2fbd9a1 budget rule): BF 2P2D 11 conv/s, 120 s: 5,280/5,280 turns completed, no hang, no drain
+  timeout, exit 0; attainment 0.13% (1.5× predicted, overloaded by design); 1,495 hits / 2,465 misses (all from
+  evictions: P stores at their 21.5 GB budget, peak_reserved 21.5 GB); D budget 2.43 GB, peak_reserved 2.2 GB;
+  returns_skipped 0, late_returns 0. 24.4 turns/s.
+- 10:48 gate smoke PASS (all 11 series, 60 s, rate min(1, 0.3 × predicted)): exit 0 everywhere, every turn completed,
+  headers carry policy/layout, store budgets P ranks 21.1–21.9 GB, coloc 3.4 GB; 659–758 memory samples per rank;
+  0 evictions; 1P3D BF 1 miss = 1 late return, every other series 0 misses.
+- All GPU gates passed. **Note for the runs:** at 11 conv/s about 330 conversations are live (≈ 76 GB of KV) against
+  21.5 GB per P store, so BF/PK store misses will appear well below that; reported with goodput, as the spec says.
