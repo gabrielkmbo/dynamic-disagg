@@ -55,3 +55,12 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers (transformers 4.51.3, tokenizer
   raw/seg2/coloc_seg2.jsonl (analysis uses only runs at the final p). Rerun: coloc first (gate 4 again), then 1P3D, 2P2D, 3P1D.
 - 08:44 seg2 start (random, 2024-05-16 21:10:00+00:00, p=0.551): order ['coloc', '1p3d', '2p2d', '3p1d']
 - 08:44 GPUs busy (pids ['1523959', '1524337']); waiting 10 min
+- 08:54 GPUs busy (pids ['1523959', '1525229', '1524337', '1525598', '1524887', '1526125', '1527056']); waiting 10 min
+- 09:04 GPUs busy (pids ['1523959', '1525229', '1524337', '1525598', '1524887', '1526125', '1527056']); waiting 10 min
+- 09:14 GPUs busy (pids ['1537466', '1538562', '1537841', '1538944', '1538203', '1539300', '1539673']); waiting 10 min
+- 09:24 GPUs busy (pids ['1537466', '1538562', '1537841', '1538944', '1538203', '1539300', '1539673']); waiting 10 min
+- 09:34 GPUs busy (pids ['1546795', '1547925', '1547175', '1548322', '1547550']); waiting 10 min
+- 09:44 GPUs busy (pids ['1546795', '1547925', '1547175', '1548322', '1547550', '1548695', '1549079']); waiting 10 min
+- 09:52 **GPU poll every 30 s (user decision)** instead of 10 min, to catch the gaps between team1's vLLM profiles (stage.py EXP_GPU_POLL_S; log line still ≤ once per 10 min). Restarted the waiting chain (no GPU held): seg2, then exp. 6 stress + smoke.
+- 09:52 seg2 start (random, 2024-05-16 21:10:00+00:00, p=0.551): order ['coloc', '1p3d', '2p2d', '3p1d']
+- 09:53 seg2/coloc launch: coloc_seg2_v2, timeout 66 min

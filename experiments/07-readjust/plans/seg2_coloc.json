@@ -1,0 +1,7 @@
+{
+  "layout": "coloc",
+  "stage": "seg2",
+  "segment": 2,
+  "trace": "/home/team/jan/dynamic-disagg/experiments/07-readjust/traces/seg2.jsonl",
+  "p": 0.5506
+}

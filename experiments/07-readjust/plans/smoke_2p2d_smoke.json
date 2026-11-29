@@ -1,0 +1,8 @@
+{
+  "layout": "2p2d",
+  "stage": "smoke",
+  "segment": 2,
+  "trace": "/home/team/jan/dynamic-disagg/experiments/07-readjust/traces/seg2.jsonl",
+  "cut_s": 180,
+  "suffix": "_smoke"
+}
