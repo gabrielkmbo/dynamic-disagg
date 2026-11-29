@@ -1,6 +1,6 @@
 # Is the real link the model's pipe? A host-memory pilot (TPU VM to GPU host)
 
-Status: designed; not run. Owner: Andrew. 2026-11-29. Base: branch
+Status: designed; two smoke passes at 8 streams; not yet run. Owner: Andrew. 2026-11-29. Base: branch
 `andrew/link-map` at `7b0092c`. Follows `06-link-threshold` to
 `12-coding-prompt`, whose cache half rests on the link model this card tests.
 
@@ -17,12 +17,12 @@ Status: designed; not run. Owner: Andrew. 2026-11-29. Base: branch
   hours go into serving with real bytes on that link, we want to know whether
   the link half of the model holds there, from a run that needs no accelerator.
 - Claim (one sentence, could be false, has a quantity): KV-sized buffers
-  striped over 8, 16 and 32 direct TCP streams from the TPU VM's memory to the
+  sent over 8, 16 and 32 direct TCP streams from the TPU VM's memory to the
   GPU host's memory behave as the model's pipe: a lone transfer takes
   `L + bytes / B_N` with one `B_N` for all three cache sizes (A's median within
-  6% of the line through B and C), and with C-sized transfers arriving at 0.9
+  10% of the line through B and C), and with C-sized transfers arriving at 0.9
   of that capacity the bandwidth the pipe model needs to reproduce the
-  measured p90 handoff delay is within 5% of `B_N`.
+  measured p90 handoff delay is within 10% of `B_N`.
 - Take-away if it holds: up to these rates the real link is the model's pipe,
   and the bandwidth to give the model is what one lone transfer measures. The
   next step is real serving across it (v6e prefill to A100 decode with the
@@ -72,16 +72,18 @@ Status: designed; not run. Owner: Andrew. 2026-11-29. Base: branch
   | 16 | 7 to 10.4 | 16 to 40 | within 6% | under 5% | within 10% | within 5% |
   | 32 | 12 to 18 | 16 to 40 | within 6% | under 15% | within 10% | more than 5% below |
 
-  So the claim is predicted to hold at 8 and 16 streams and to fail on the
-  queue at 32. The reason in the first guess is weak and is replaced here:
+  The table was written against marks of 6% and 5%, before Andrew set both
+  at 10% (see the design changes); its numbers stand. Against 10% the claim
+  is predicted to hold at 8 and 16 streams; at 32 the prediction (more than
+  5% below) does not say which side of the mark the queue lands. The reason in the first guess is weak and is replaced here:
   independent variation of 10% in transfer time adds about 1% to the mean wait
   (the factor is `(1 + cv^2) / 2`). What can move the crossing is a rate under
   back-to-back load below the lone rate, or slow episodes that span several
   transfers; iperf3 showed bursts of retransmissions at 64 streams.
 - If the claim were false we would see: A's median off the B-C line by more
-  than 6% (a fixed cost or a ramp inside each transfer); `B_N` from the two
-  lone passes differing by more than 5% (the link is not steady); or measured
-  delays that need a bandwidth more than 5% below `B_N`.
+  than 10% (a fixed cost or a ramp inside each transfer); `B_N` from the two
+  lone passes differing by more than 10% (the link is not steady); or
+  measured delays that need a bandwidth more than 10% from `B_N`.
 
 ## 3. Design
 
@@ -91,7 +93,8 @@ Status: designed; not run. Owner: Andrew. 2026-11-29. Base: branch
 - Held fixed: hosts and direction; kernels as they are (cubic, 4 MB send
   buffer, no slow start after idle on the sender); one port, connections kept
   open for the whole run; the three sizes; seed 1234; `rho` 0.9; 0.1 s between
-  lone transfers; one buffer striped across all streams.
+  lone transfers; one buffer at a time, cut into 1 MB chunks that the
+  streams take from a shared queue, at most 128 KB unsent per stream.
 - Baselines (reference / model / bound): iperf3 at the same stream count; the
   model's line and pipe; the probe over loopback on each host at 32 streams,
   which bounds what the endpoints can move (68.7 Gb/s on the GPU host at 4
@@ -152,12 +155,12 @@ Status: designed; not run. Owner: Andrew. 2026-11-29. Base: branch
 - Accounting (parts to log, and the sum they should give): bytes counted by
   the GPU host's network card during a run, over payload bytes, is about 1.05
   (`ASSUMED:` TCP, IP and Ethernet headers at a 1,460-byte MTU, 1,474 / 1,408);
-  more means retransmissions or someone else's traffic. Slices received equal
-  transfers x streams, and each slice opens with its transfer's id.
+  more means retransmissions or someone else's traffic. Chunks received equal
+  chunks sent, and each chunk's header carries its transfer's id twice.
   Retransmitted segments per stage, from the sender's sockets.
 - Raw data kept: one row per transfer: post, left-the-sender, last-byte and
-  acknowledgement times, the last-byte time on every stream, retransmissions
-  and congestion window so far.
+  acknowledgement times, the last-byte time and the bytes carried on every
+  stream, retransmissions and congestion window so far.
 - Regime, and how the run confirms it: lone transfers have an empty pipe (the
   next is posted 0.1 s after the last was delivered). The queued stage runs at
   `rho` 0.9; the share of transfers that had to wait is compared with the
@@ -165,11 +168,25 @@ Status: designed; not run. Owner: Andrew. 2026-11-29. Base: branch
 - Confirmatory metrics: A's deviation from the B-C line, and the bandwidth
   needed at p90 over `B_N`, at 8, 16 and 32 streams.
   Exploratory: `B_N` against iperf3, `L`, spread, the idle ratio,
-  retransmissions, the slowest stream against the median one, the rate between
+  retransmissions, the slowest stream's share of an even split, the rate between
   back-to-back deliveries, the bandwidth needed by the mean delay.
 
 ## Design changes after the pilot or after seeing data
 
-- None yet.
+- 2026-11-29, first smoke pass (8 streams, 12 lone and 10 queued transfers):
+  the probe gave each stream one fixed slice of the buffer, so a transfer
+  finished with its slowest stream. It delivered 2.7 Gb/s against iperf3's
+  5.0, the slowest stream ending 80% after the median one, with 2,522
+  retransmissions in the first lone pass. That measures a poor way of
+  striping, not the link. The streams now take 1 MB chunks from a shared
+  queue, and a stream may hold at most 128 KB unsent, so a slow stream carries
+  less. Second smoke pass: 5.7 Gb/s, 6 retransmissions before the last pass.
+  The predictions above were written for the first probe and are kept.
+- 2026-11-29, after the smoke passes and before the full run, set by Andrew:
+  both pass marks are 10% (they were 6% for A against the B-C line and 5% for
+  the bandwidth needed under load). Andrew had not seen the smoke numbers; the
+  second pass read 1.3% on the second mark at 8 streams. The result will also
+  be read against 6% and 5%. The gap between the two lone passes remains the
+  yardstick for whether either band is wider than the noise.
 
 <!-- The result section is appended here by results-interpretation. -->
