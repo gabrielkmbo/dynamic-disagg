@@ -101,3 +101,25 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers; /home/team/jan/overlays/plot f
 - 16:59 merged jan/06-multiturn into jan/workload-experiments (7361ddf); worktree removed (raw/ and plans moved into this tree). Phase D: round 1 (11 series, 55 runs) queued right after exp. 7's 1P3D/2P2D/3P1D, ports 29610/29620, GPU poll 30 s.
 - 19:14 round1 start
 - 19:14 round1/coloc/R launch: ['coloc_R_r3.9', 'coloc_R_r5.2', 'coloc_R_r6.4', 'coloc_R_r7.7', 'coloc_R_r9'], timeout 51 min
+- 19:20 round1/coloc/R exit 0
+- 19:20 round1/coloc/BF launch: ['coloc_BF_r6', 'coloc_BF_r8', 'coloc_BF_r10', 'coloc_BF_r12', 'coloc_BF_r14'], timeout 51 min
+- 19:26 round1/coloc/BF exit 0
+- 19:26 round1/1p3d/R launch: ['1p3d_R_r1.7', '1p3d_R_r2.3', '1p3d_R_r2.9', '1p3d_R_r3.5', '1p3d_R_r4.1'], timeout 51 min
+- 19:35 round1/1p3d/R exit 0
+- 19:35 round1/1p3d/BF launch: ['1p3d_BF_r4.8', '1p3d_BF_r6.5', '1p3d_BF_r8.1', '1p3d_BF_r9.7', '1p3d_BF_r11'], timeout 51 min
+- 19:43 round1/1p3d/BF exit 0
+- 19:43 round1/1p3d/PK launch: ['1p3d_PK_r4.1', '1p3d_PK_r5.5', '1p3d_PK_r6.8', '1p3d_PK_r8.2', '1p3d_PK_r9.5'], timeout 51 min
+- 19:54 round1/1p3d/PK exit 0
+- 19:54 round1/2p2d/R launch: ['2p2d_R_r3.5', '2p2d_R_r4.6', '2p2d_R_r5.8', '2p2d_R_r7', '2p2d_R_r8.1'], timeout 51 min
+- 20:06 round1/2p2d/R exit 0
+- 20:06 round1/2p2d/BF launch: ['2p2d_BF_r4.4', '2p2d_BF_r5.8', '2p2d_BF_r7.3', '2p2d_BF_r8.7', '2p2d_BF_r10'], timeout 51 min
+- 20:17 round1/2p2d/BF exit 0
+- 20:17 round1/2p2d/PK launch: ['2p2d_PK_r4.4', '2p2d_PK_r5.8', '2p2d_PK_r7.3', '2p2d_PK_r8.7', '2p2d_PK_r10'], timeout 51 min
+- 20:29 round1/2p2d/PK exit 0
+- 20:29 round1/3p1d/R launch: ['3p1d_R_r2.2', '3p1d_R_r2.9', '3p1d_R_r3.6', '3p1d_R_r4.4', '3p1d_R_r5.1'], timeout 51 min
+- 20:40 round1/3p1d/R exit 0
+- 20:40 round1/3p1d/BF launch: ['3p1d_BF_r2.2', '3p1d_BF_r2.9', '3p1d_BF_r3.6', '3p1d_BF_r4.4', '3p1d_BF_r5.1'], timeout 51 min
+- 20:51 round1/3p1d/BF exit 0
+- 20:51 round1/3p1d/PK launch: ['3p1d_PK_r2.2', '3p1d_PK_r2.9', '3p1d_PK_r3.6', '3p1d_PK_r4.4', '3p1d_PK_r5.1'], timeout 51 min
+- 20:55 **graceful stop (user: done before 13:15 PST):** paused stage.py (1742783) and chain5 (1699003); waiting for the running launch (torchrun 1777153) to finish
+- 20:55 user: stop gracefully before 13:15 PST (21:15 UTC) so the rest can be picked up later. Stopper armed: at 20:40 UTC pause stage.py round1 + chain5 (SIGSTOP), let the running launch finish, then end the driver; no run is cut. Resume later with `stage.py round1` (finished runs are skipped).
