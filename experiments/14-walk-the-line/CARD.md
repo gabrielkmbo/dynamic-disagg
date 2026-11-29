@@ -1,7 +1,7 @@
 # Walk the line: real chips along the whole bandwidth curve (workloads A, B, C)
 
-Status: run on 2026-11-29; observed values recorded, interpretation pending
-(Andrew reads first). Designed and agreed by Andrew the same day. Owner: Andrew. Base: branch
+Status: run and interpreted on 2026-11-29. Designed and agreed by Andrew the
+same day. Owner: Andrew. Base: branch
 `andrew/link-map`. Follows `07-link-goodput` (the line) and `08-link-map`
 (the real-chip points at the crossing).
 
@@ -183,3 +183,67 @@ wrote `results/measured.csv`. Figure: `../link-story/figures/bandwidth.png`.
   and B at 40 Gb/s: 600 TPOT failures against 537.
 
 <!-- The result section is appended here by results-interpretation. -->
+
+## 6. Result
+
+Interpreted 2026-11-29. Andrew asked to be told the reading directly; the
+wording below is Claude's and Andrew agreed to it the same day. Figure:
+`../link-story/figures/bandwidth.png`.
+
+### Can the measurement be trusted?
+
+| Check | Expected | Observed | Holds? |
+|---|---|---|---|
+| Hand case: B at 10 Gb/s, 1.1 times | fails on TPOT | 243 TPOT failures, 1 TTFT | yes |
+| Requests in equal requests out | all runs | all 26 | yes |
+| Pipe carries one cache at a time | busiest 50 deliveries at least 1 transfer time apart | at least 0.993 in every run | yes |
+| Forward control messages on time | none late | 2 handoffs in 26 runs, no dispatch | yes |
+| Repeats agree | within a point | the same pass counts; TPOT p90 within 0.1 ms | yes |
+
+- Regime during the run: each pair straddled the line by construction; no
+  other job was on the A100s.
+
+### Did the claim hold?
+
+| Metric (confirmatory) | Predicted | Measured | Noise floor |
+|---|---|---|---|
+| Runs at 0.9 times the line | 12 of 12 pass | 12 of 12 (95.2 to 100%) | repeats identical |
+| Runs at 1.1 times the line | 12 of 12 fail | 12 of 12 (10.0 to 70.0%) | |
+
+- Verdict: held. The sustainable rate on real chips is within 10% of the
+  line at all 12 bandwidths.
+
+### Deviations
+
+| Deviation | Size (x noise) | Class | Mechanism | Confirming measurement |
+|---|---|---|---|---|
+| B at 40 Gb/s, 1.1 times: 24.8% against 32.3%; C at 36 Gb/s, 1.1 times: 45.5% against 49.0% | above the repeats' zero | model omission (the worker loop's overhead, on the card's list) | compute running together is slightly slower than compute measured alone, and near saturation that grows | not done |
+| A at 20 Gb/s, 1.1 times: 169 TPOT failures where none were predicted | | not classified | not known | not done |
+
+### Finding
+
+- Finding (one sentence): real compute running together behind the modelled
+  link reproduces the calculator's line within 10% from 2 to 60 Gb/s (24 of
+  24 runs on the predicted side).
+- Scope: A100s on both sides, one seed, the link the model's own shared pipe.
+  It is evidence about compute, mainly at the knee and the plateau; it adds
+  nothing about the link, which experiment 13 tests.
+- Take-away line and figure, for a later story: real compute follows the
+  line along its whole length (`../link-story/figures/bandwidth.png`).
+
+### Exploratory observations (hypotheses, not findings)
+
+- On the ramp, attainment matches the prediction to the request in most
+  runs, as expected when both use the same link rule.
+
+### Retro
+
+- Predicted wrongly, and what would have let me predict it. Claude first
+  named C's plateau as the likeliest miss and withdrew it on reading Jan's
+  ladder before the run; nothing missed. Andrew made no prediction.
+- First reading of the results that changed, and what changed it: none.
+
+### Next
+
+- The same walk with v6e prefill for C, if the heterogeneous curve is to
+  carry dots as well.

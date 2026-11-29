@@ -1,6 +1,6 @@
 # Is the real link the model's pipe? A host-memory pilot (TPU VM to GPU host)
 
-Status: run on 2026-11-29; observed values recorded, interpretation pending (Andrew reads first). Owner: Andrew. 2026-11-29. Base: branch
+Status: run and rerun on 2026-11-29; interpreted the same day. Owner: Andrew. 2026-11-29. Base: branch
 `andrew/link-map` at `7b0092c`. Follows `06-link-threshold` to
 `12-coding-prompt`, whose cache half rests on the link model this card tests.
 
@@ -318,3 +318,89 @@ The GPU host's load was 0.4 at the start and 1.7 at the end. Figure:
   10 Gb/s in the morning's. The cause was not looked for.
 
 <!-- The result section is appended here by results-interpretation. -->
+
+## 6. Result
+
+Interpreted 2026-11-29. Andrew asked to be told the reading directly; the
+wording below is Claude's and Andrew agreed to it the same day. It covers the
+first run (07:30 UTC) and the rerun of the queued stage (20:59 UTC). Figures:
+`figures/pilot.png` (first run) and `../link-story/figures/queue.png` (rerun).
+
+### Can the measurement be trusted?
+
+| Check | Expected | Observed | Holds? |
+|---|---|---|---|
+| Rerun: load actually offered | 0.8 and 0.9 of the sustained rate | 0.798 and 0.898 | yes |
+| Rerun: queue in steady state | delay not growing along the run | rises and falls; last transfers 0.79 and 0.73 s | yes |
+| First run: load actually offered | 0.9 | 1.10, 1.13, 1.10 of the lone rate; delay rose for the whole stage | no |
+| `ack_t - done_t` | 16.3 ms within 1 ms | 16.6 ms (rerun); 16.6 or 20.2 ms by route (first run) | yes, given two routes |
+| Network card bytes over payload | about 1.05 | 1.047 in every run | yes |
+| Chunks received, bad, unfinished | equal, none, none | equal, none, none | yes |
+| Loopback | `L` under 2 ms, far above 21 Gb/s | 1.3 and 0.9 ms; 110 and 252 Gb/s | yes |
+
+- Regime during the run: the rerun ran while no job was on the A100s or TPUs
+  (host load 0.4 to 1.7). The first run's queued stage was above capacity and
+  is not used as a test of the queue.
+
+### Did the claim hold?
+
+| Metric (confirmatory) | Predicted | Measured | Noise floor |
+|---|---|---|---|
+| A off the line through B and C | within 10% | -19.5, +12.8, +19.8% (first run); -16.7% (rerun) | gap between lone passes 4 to 10% |
+| Bandwidth the pipe needs at p90, over the rate given to the model | within 10% | 0.980 at load 0.8, 0.985 at 0.9 (rerun, 16 streams) | one run per load |
+
+- Verdict: the queueing half held, under these conditions. The lone-transfer
+  half did not hold as written. Against the line through all three sizes
+  every size is within 3.4% (first run) and 3.2% (rerun), but that metric was
+  chosen after seeing the data, so the original counts as not held; the
+  original stretches two points 38 MB apart over 170 MB.
+
+### Deviations
+
+| Deviation | Size (x noise) | Class | Mechanism | Confirming measurement |
+|---|---|---|---|---|
+| Single transfers scatter around the model: 168 and 152 of 300 within 20%; p90 delay 10 and 14% above the model's, p50 12% below at load 0.9 | not sized; one run | model omission (slow episodes, on the card's list) | the pipe gives every transfer the same time; the real rate wanders, and a slow transfer delays everything queued behind it | not done; the per-transfer times are in the rows |
+| The link gave 10 Gb/s over 16 streams in the morning and 7 Gb/s at night | far above the 4 to 10% between passes | new effect | not known | not done; probes spread over a day would show it |
+| Sustained rate against lone rate: 5 to 13% below in the first run, not below in the rerun (7.00 against 6.73 Gb/s) | within the passes' own gap in the rerun | not classified | not known; rests on one session | not done |
+| Fixed cost of a lone transfer 44 to 59 ms, where 16.6 ms was assumed | | wrong input | transfer times step in whole round trips of 33 ms | partly: the counts under the first run's observed values |
+
+### Finding
+
+- Finding (one sentence): on our real link at about 7 Gb/s over 16 streams,
+  cache-sized transfers queued at 80% and 90% load wait as a
+  first-come-first-served pipe predicts; in bandwidth terms the real link
+  costs about 2% more than the pipe.
+- Scope: one night, one run per load, 16 streams, TPU VM to GPU host, host
+  memory to host memory, no serving. Not tested: 20 to 29 Gb/s, where the
+  thresholds sit; other stream counts in steady state; the other direction.
+  The evidence is one run, so "is consistent with".
+- Take-away line and figure, for a later story: the queueing that sets the
+  threshold behaves on the real link as the shared pipe says
+  (`../link-story/figures/queue.png`).
+
+### Exploratory observations (hypotheses, not findings)
+
+- "Our link" is not one number: 10 Gb/s and 7 Gb/s on the same day.
+- 32 streams delivered no more than 16 (10.5 against 10.0 Gb/s) although
+  iperf3 reached 21.
+- The burst's deliveries are 10 or 11 round trips apart; new connections take
+  one of two routes, 33.1 or 36.7 ms.
+
+### Retro
+
+- Predicted wrongly, and what would have let me predict it. Claude: a
+  sustained rate of 9.0 to 9.6 Gb/s for the rerun (it was 7.0), by carrying
+  the morning's level to the evening; a link probed once has no known level.
+  And in the first run, that a seeded draw of 100 gaps gives the nominal
+  rate; computing the realised rate before reading the result would have
+  caught it. Andrew made no prediction for this experiment.
+- First reading of the results that changed, and what changed it: the first
+  run's points sat above "measured = model" and read as the pipe failing
+  under load; the realised arrival rate showed the stage was above capacity.
+
+### Next
+
+- Per-transfer times from the rerun's rows, to confirm or reject slow
+  episodes as the cause of the scatter.
+- The same rerun at another time of day, to learn how far the link's level
+  moves.
