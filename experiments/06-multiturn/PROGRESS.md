@@ -123,3 +123,5 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers; /home/team/jan/overlays/plot f
 - 20:51 round1/3p1d/PK launch: ['3p1d_PK_r2.2', '3p1d_PK_r2.9', '3p1d_PK_r3.6', '3p1d_PK_r4.4', '3p1d_PK_r5.1'], timeout 51 min
 - 20:55 **graceful stop (user: done before 13:15 PST):** paused stage.py (1742783) and chain5 (1699003); waiting for the running launch (torchrun 1777153) to finish
 - 20:55 user: stop gracefully before 13:15 PST (21:15 UTC) so the rest can be picked up later. Stopper armed: at 20:40 UTC pause stage.py round1 + chain5 (SIGSTOP), let the running launch finish, then end the driver; no run is cut. Resume later with `stage.py round1` (finished runs are skipped).
+- 20:57 **stopped:** ended the 3p1d/PK launch (torchrun 1777153) about 5 min in, during its 2nd run (r2.9, no file written); 3p1d_PK_r2.2 is kept. Then ended the paused driver, chain5 and the stopper. GPUs free. Round 1: 10 of 11 series done, 3p1d PK at 1 of up to 5 rates. Round 2 not started.
+- 20:59 analysis of round 1 (figures/, mt.csv); interim results.md with resume commands; final report workload-experiments-results.md.
