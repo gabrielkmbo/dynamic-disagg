@@ -46,6 +46,15 @@ MATCH_KEYS = ["layout", "workload", "isl", "osl", "rate", "cv", "arrival_sha256"
 # Prediction table from the design doc (exp. 4 goodput at 26 ms); B 3P1D is "borderline".
 PREDICTED = {("A", "2p2d"): "unstable", ("A", "3p1d"): "unstable", ("B", "1p3d"): "unstable",
              ("B", "3p1d"): "borderline", ("C", "1p3d"): "unstable"}
+# Deviation (user, 2026-11-29 04:00 UTC): the design doc's q4/q2 threshold is 3, but a backlog growing linearly
+# from t = 0 gives q4/q2 = (7/8)/(3/8) = 2.33, so 3 is never reached. Threshold 2; the drain condition is unchanged.
+RATIO_THRESHOLD = 2.0
+DRAIN_FRAC = 0.25
+
+
+def is_unstable(stab):
+    """Re-applied to stored ratios on resume, so results from before the threshold change classify the same way."""
+    return bool(stab.get("q4_q2_ttft_ratio", 0) > RATIO_THRESHOLD and stab.get("drain_frac", 0) > DRAIN_FRAC)
 
 
 def load_trace(path):
@@ -78,8 +87,8 @@ def stability(records, duration):
     last_done = max(r["done_t"] for r in recs)
     ratio = statistics.median(q4) / statistics.median(q2)
     drain = last_done - last_arrival
-    unstable = ratio > 3 and drain > 0.25 * duration
-    return dict(unstable=unstable, q4_q2_ttft_ratio=ratio, drain_s=drain, drain_frac=drain / duration)
+    unstable = ratio > RATIO_THRESHOLD and drain > DRAIN_FRAC * duration
+    return dict(unstable=unstable, ratio_threshold=RATIO_THRESHOLD, q4_q2_ttft_ratio=ratio, drain_s=drain, drain_frac=drain / duration)
 
 
 class ReplayController(Controller):
@@ -346,7 +355,7 @@ def main():
                     decision = ["resume", tag]
                     print(f"RESUME {tag}: {prior['summary']['attainment_planned_pct']:.1f}%", flush=True)
                     if cv == 1 and plan.get("instability_rule", True):
-                        unstable = prior["summary"]["stability"]["unstable"]
+                        unstable = is_unstable(prior["summary"]["stability"])
                 else:
                     decision = ["run", tag]
             dist.broadcast_object_list(decision, src=0)

@@ -1,0 +1,21 @@
+{
+  "layout": "2p2d",
+  "stage": "smoke",
+  "entries": [
+    {
+      "workload": "B",
+      "rate": 8.5,
+      "duration_s": 240,
+      "cvs": [
+        4
+      ],
+      "traces": {
+        "4": "/home/team/jan/dynamic-disagg/experiments/05-burstiness/traces/B_cv4.jsonl"
+      }
+    }
+  ],
+  "fail_frac": null,
+  "cut_s": 60,
+  "suffix": "_smoke",
+  "instability_rule": false
+}

@@ -1,0 +1,64 @@
+{
+  "layout": "2p2d",
+  "stage": "cv",
+  "entries": [
+    {
+      "workload": "A",
+      "rate": 5.0,
+      "duration_s": 400,
+      "cvs": [
+        0.5,
+        1,
+        2,
+        4,
+        8
+      ],
+      "traces": {
+        "0.5": "/home/team/jan/dynamic-disagg/experiments/05-burstiness/traces/A_cv0.5.jsonl",
+        "1": "/home/team/jan/dynamic-disagg/experiments/05-burstiness/traces/A_cv1.jsonl",
+        "2": "/home/team/jan/dynamic-disagg/experiments/05-burstiness/traces/A_cv2.jsonl",
+        "4": "/home/team/jan/dynamic-disagg/experiments/05-burstiness/traces/A_cv4.jsonl",
+        "8": "/home/team/jan/dynamic-disagg/experiments/05-burstiness/traces/A_cv8.jsonl"
+      }
+    },
+    {
+      "workload": "B",
+      "rate": 8.5,
+      "duration_s": 240,
+      "cvs": [
+        0.5,
+        1,
+        2,
+        4,
+        8
+      ],
+      "traces": {
+        "0.5": "/home/team/jan/dynamic-disagg/experiments/05-burstiness/traces/B_cv0.5.jsonl",
+        "1": "/home/team/jan/dynamic-disagg/experiments/05-burstiness/traces/B_cv1.jsonl",
+        "2": "/home/team/jan/dynamic-disagg/experiments/05-burstiness/traces/B_cv2.jsonl",
+        "4": "/home/team/jan/dynamic-disagg/experiments/05-burstiness/traces/B_cv4.jsonl",
+        "8": "/home/team/jan/dynamic-disagg/experiments/05-burstiness/traces/B_cv8.jsonl"
+      }
+    },
+    {
+      "workload": "C",
+      "rate": 11.5,
+      "duration_s": 180,
+      "cvs": [
+        0.5,
+        1,
+        2,
+        4,
+        8
+      ],
+      "traces": {
+        "0.5": "/home/team/jan/dynamic-disagg/experiments/05-burstiness/traces/C_cv0.5.jsonl",
+        "1": "/home/team/jan/dynamic-disagg/experiments/05-burstiness/traces/C_cv1.jsonl",
+        "2": "/home/team/jan/dynamic-disagg/experiments/05-burstiness/traces/C_cv2.jsonl",
+        "4": "/home/team/jan/dynamic-disagg/experiments/05-burstiness/traces/C_cv4.jsonl",
+        "8": "/home/team/jan/dynamic-disagg/experiments/05-burstiness/traces/C_cv8.jsonl"
+      }
+    }
+  ],
+  "fail_frac": null
+}

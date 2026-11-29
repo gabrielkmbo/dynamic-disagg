@@ -64,7 +64,7 @@ def plan_seconds(plan):
 
 def pending(plan):
     """Runs without a matching finished result (an unstable CV 1 result skips the rest of its entry)."""
-    from run import entry_traces, find_result, ordered, run_config
+    from run import entry_traces, find_result, is_unstable, ordered, run_config
     todo = []
     for e in plan["entries"]:
         traces = entry_traces(e, plan.get("cut_s"))
@@ -73,7 +73,7 @@ def pending(plan):
             _, _, prior = find_result(plan["stage"], tag, expect)
             if prior is None:
                 todo.append(tag)
-            elif cv == 1 and plan.get("instability_rule", True) and prior["summary"]["stability"]["unstable"]:
+            elif cv == 1 and plan.get("instability_rule", True) and is_unstable(prior["summary"]["stability"]):
                 break
     return todo
 
