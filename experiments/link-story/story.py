@@ -251,36 +251,56 @@ def link_map():
 
 
 def queue():
-    """Experiment 13's rerun: queued transfers on the real link against the pipe model."""
-    replay = rows("13-link-pilot/results/rerun/replay.csv")
-    loads = (("0.8", CACHE, "o"), ("0.9", SD, "s"))
-    data = {load: [(float(r["model_s"]), float(r["measured_s"])) for r in replay if f"{float(r['rho']):.1f}" == load]
-            for load, _, _ in loads}
-    fig, (left, right) = plt.subplots(1, 2, figsize=(10.4, 4.6), gridspec_kw={"wspace": 0.3})
-    top = 4.6
-    for load, colour, marker in loads:
-        model, measured = (sorted(v) for v in zip(*data[load]))
-        share = [100 * (i + 1) / len(measured) for i in range(len(measured))]
-        left.plot(measured, share, color=colour, lw=2.2, solid_capstyle="round", label=f"link {float(load):.0%} busy")
-        left.plot(model, share, color=colour, lw=1.4, ls=(0, (4, 2)))
-        right.plot(*zip(*data[load]), marker, ms=4.5, mfc=colour, mec="white", mew=0.5, ls="none", alpha=0.85)
-    left.set_xlim(0, top + 0.9)
-    left.set_ylim(0, 100)
-    left.legend(loc="lower right", frameon=False, fontsize=9.5, borderaxespad=0.6)
-    left.set_xlabel("Delay from arrival to last byte (s)")
-    left.set_ylabel("Transfers delivered within that delay (%)")
-    left.set_title("All transfers: solid measured, dashed the pipe model", loc="left", fontsize=10.5, color=TEXT, pad=8)
-    right.plot([0, top], [0, top], color=TEXT, lw=1.2)
-    right.set_xlim(0, top)
-    right.set_ylim(0, top)
-    right.set_aspect("equal")
-    right.set_xlabel("Delay the pipe model gives (s)")
-    right.set_ylabel("Measured delay (s)")
-    right.set_title("Transfer by transfer", loc="left", fontsize=10.5, color=TEXT, pad=8)
-    title(fig, "Link pilot rerun: queued caches on the real link against the shared pipe", y=1.03)
-    fig.text(0.012, 0.945, "300 cache-sized transfers per load, 16 TCP streams, about 7 Gb/s sustained.", color=MUTED,
-             fontsize=9, va="top")
-    fig.subplots_adjust(top=0.8)
+    """Experiment 13's rerun and its repeat: queued transfers on the real link against the pipe model.
+
+    As recorded: the pipe is given the rate a burst sustained just before each run.
+    """
+    runs = (("13-link-pilot/results/rerun", "16", "16 streams, evening"),
+            ("13-link-pilot/results/rerun-1130", "16", "16 streams, night"),
+            ("13-link-pilot/results/rerun-1130", "8", "8 streams, night"))
+    loads = (("0.8", CACHE), ("0.9", SD))
+    fig, axes = plt.subplots(1, 4, figsize=(13.2, 4.0), gridspec_kw={"width_ratios": [1, 1, 1, 0.8], "wspace": 0.3})
+    needs = []
+    for ax, (folder, streams, name) in zip(axes, runs):
+        replay = [r for r in rows(f"{folder}/replay.csv") if r["streams"] == streams]
+        summary = [r for r in rows(f"{folder}/summary.csv") if r["streams"] == streams and r.get("rho")]
+        longest = 0
+        for load, colour in loads:
+            pts = [(float(r["model_s"]), float(r["measured_s"])) for r in replay if f"{float(r['rho']):.1f}" == load]
+            model, measured = (sorted(v) for v in zip(*pts))
+            share = [100 * (i + 1) / len(measured) for i in range(len(measured))]
+            ax.plot(measured, share, color=colour, lw=2.2, solid_capstyle="round", label=f"link {float(load):.0%} busy")
+            ax.plot(model, share, color=colour, lw=1.4, ls=(0, (4, 2)))
+            longest = max(longest, measured[-1], model[-1])
+            row = next(r for r in summary if f"{float(r['rho']):.1f}" == load)
+            needs.append((name, load, colour, float(row["needed_over_model_p90"])))
+        ax.set_xlim(0, longest * 1.04)
+        ax.set_ylim(0, 100)
+        ax.set_xlabel("Delay, arrival to last byte (s)")
+        ax.set_title(f"{name}\n{float(summary[0]['gbps_sustained']):.1f} Gb/s sustained", loc="left", fontsize=10,
+                     color=TEXT, pad=8, linespacing=1.3)
+    axes[0].set_ylabel("Transfers delivered within that delay (%)")
+    axes[0].legend(loc="lower right", frameon=False, fontsize=9, borderaxespad=0.5)
+    last = axes[3]
+    last.axvline(1.0, color=TEXT, lw=1.2)
+    last.axvspan(0.9, 1.0, color="#f3f3f3", lw=0, zorder=0)
+    for i, (name, load, colour, need) in enumerate(needs):
+        y = len(needs) - 1 - i
+        last.plot(need, y, "o", ms=8, mfc=colour, mec="white", mew=1.2, zorder=4)
+        last.text(need - 0.006, y, f"{need:.2f}", color=TEXT, fontsize=9, ha="right", va="center")
+    last.yaxis.tick_right()
+    last.set_yticks([4.5, 2.5, 0.5], ["16 streams\nevening", "16 streams\nnight", "8 streams\nnight"])
+    last.set_ylim(-0.6, len(needs) - 0.4)
+    last.set_xlim(0.86, 1.03)
+    last.set_xticks([0.9, 1.0], ["0.9", "1.0"])
+    last.grid(axis="y", visible=False)
+    last.set_xlabel("Needed ÷ sustained rate")
+    last.set_title("Bandwidth the pipe needs to match\nthe measured p90 delay (band: 10%)", loc="left", fontsize=10,
+                   color=TEXT, pad=8, linespacing=1.3)
+    title(fig, "Queued caches on the real link against the shared pipe", y=1.08)
+    fig.text(0.012, 0.99, "300 cache-sized transfers per run. Solid: measured. Dashed: the pipe model, given the "
+             "rate a burst sustained just before the run.", color=MUTED, fontsize=9, va="top")
+    fig.subplots_adjust(top=0.78)
     fig.savefig(HERE / "figures" / "queue.png")
     plt.close(fig)
 
