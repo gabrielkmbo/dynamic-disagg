@@ -1,8 +1,8 @@
 # Workload experiments 5–7: results
 
-One host session on `ee339-team-wu-yu-sun`, branch `jan/workload-experiments` (not pushed), 2026-11-29 02:26–20:58 UTC.
-Design: `workload-experiments.md`; handoff: `HANDOFF-workload-experiments.md`. The session was stopped early on request,
-with experiment 6 almost complete (see "What is missing").
+One host session on `ee339-team-wu-yu-sun`, branch `jan/workload-experiments` (not pushed), 2026-11-29 02:26–20:58 UTC, plus a
+resume on 2026-11-30 02:06–02:12 UTC. Design: `workload-experiments.md`; handoff: `HANDOFF-workload-experiments.md`. The
+session was paused on request at 20:57 UTC, with one experiment 6 series unfinished, and resumed later to finish it.
 
 ## Experiment 5: burstiness. [results](experiments/05-burstiness/results.md)
 
@@ -19,21 +19,23 @@ layout stays at or above 90% at CV ≥ 4 in any workload.
   - Live headers record TPOT 97.2 ms (`slo.py` copied unchanged); all results are re-scored at 26 ms.
   - B 1P3D was predicted unstable but is stable by the rule (overloaded, with a bounded queue).
 
-## Experiment 6: multi-turn KV policies. [results (interim)](experiments/06-multiturn/results.md)
+## Experiment 6: multi-turn KV policies. [results](experiments/06-multiturn/results.md)
 
-Round 1, 10 of 11 series complete. Goodput in conversations/s:
+All 11 series are bracketed in round 1; round 2 added nothing. Goodput in conversations/s:
 
 | Layout | R | BF | PK |
 |---|---:|---:|---:|
 | Coloc | 3.9 | 6.0 (local cache, shared by BF and PK) | 6.0 (local cache, shared by BF and PK) |
 | 1P3D | 1.7 | 4.8 | 5.5 |
 | 2P2D | 4.6 | 5.8 | 5.8 |
-| 3P1D | 2.9 | 2.9 | ≥ 2.2 (incomplete) |
+| 3P1D | 2.9 | 2.9 | 2.9 |
 
-Keeping KV between turns helps most where prefill is the bottleneck (1P3D: about 3×). Colocated local cache is the best
-result overall, despite a 7% store miss rate. On 3P1D caching doesn't help, because decode is the limit.
+Keeping KV between turns pays off wherever prefill is the bottleneck: about 3× on 1P3D, +54% for colocated local cache
+(the best result overall, despite a 7% store miss rate), and +26% on 2P2D. On 3P1D the policy doesn't matter, because
+the single decode GPU is the limit. PK and BF tie on 2P2D: PK holds more KV on P (11.3 vs 7.2 GB peak), while BF moves
+77% more bytes per turn.
 
-- **GPU time:** about 2.6 h, including gates.
+- **GPU time:** about 2.7 h, including gates.
 - **Deviations:**
   - The store budget excludes the warmup activation peak (user decision), and one budget covers stored and in-flight KV.
   - The stress gate needed three fixes: two OOMs and a `list.remove` bug.
@@ -55,11 +57,8 @@ the best layout in every window down to 15 s, so U(W) = U½(W) = L(T) = the fixe
 
 ## What is missing
 
-- **Experiment 6:**
-  - 3P1D PK rates 2.9–5.1 (1 of up to 5 done; that launch was stopped at the requested end);
-  - round 2, which by its rule would only add rates for 3P1D PK if still unbracketed;
-  - the final `results.md` sections: a paragraph per layout, the memory and traffic table, and store statistics.
-  - To resume, follow "To resume" in `experiments/06-multiturn/results.md` (about 25 min of GPU time, then the analysis).
+- **Experiment 6:** nothing beyond the design. Goodputs are the last passing rung of the 0.6–1.4× ladder: every series
+  is bracketed, so round 2 (which only fills unbracketed series) added no rates.
 - **Experiment 7:** segment 1 (dropped by decision); the 1P3D run (timed out); a best-layout attainment of 80–95% (the
   gate 4 target, missed twice).
 - **Time lost:**

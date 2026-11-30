@@ -125,3 +125,30 @@ EXP_OVERLAY=/home/team/jan/overlays/transformers; /home/team/jan/overlays/plot f
 - 20:55 user: stop gracefully before 13:15 PST (21:15 UTC) so the rest can be picked up later. Stopper armed: at 20:40 UTC pause stage.py round1 + chain5 (SIGSTOP), let the running launch finish, then end the driver; no run is cut. Resume later with `stage.py round1` (finished runs are skipped).
 - 20:57 **stopped:** ended the 3p1d/PK launch (torchrun 1777153) about 5 min in, during its 2nd run (r2.9, no file written); 3p1d_PK_r2.2 is kept. Then ended the paused driver, chain5 and the stopper. GPUs free. Round 1: 10 of 11 series done, 3p1d PK at 1 of up to 5 rates. Round 2 not started.
 - 20:59 analysis of round 1 (figures/, mt.csv); interim results.md with resume commands; final report workload-experiments-results.md.
+- 02:06 **resume (user):** round 1 for the remaining 3p1d PK rates, then round 2; GPUs free; poll 30 s; ports 29610/29620.
+- 02:06 round1 start
+- 02:06 round1/coloc/R: 0 of 5 to run [], no launch
+- 02:06 round1/coloc/BF: 0 of 5 to run [], no launch
+- 02:06 round1/1p3d/R: 0 of 5 to run [], no launch
+- 02:06 round1/1p3d/BF: 0 of 5 to run [], no launch
+- 02:06 round1/1p3d/PK: 0 of 5 to run [], no launch
+- 02:06 round1/2p2d/R: 0 of 5 to run [], no launch
+- 02:06 round1/2p2d/BF: 0 of 5 to run [], no launch
+- 02:06 round1/2p2d/PK: 0 of 5 to run [], no launch
+- 02:06 round1/3p1d/R: 0 of 5 to run [], no launch
+- 02:06 round1/3p1d/BF: 0 of 5 to run [], no launch
+- 02:06 round1/3p1d/PK launch: ['3p1d_PK_r2.9', '3p1d_PK_r3.6', '3p1d_PK_r4.4', '3p1d_PK_r5.1'], timeout 43 min
+- 02:12 round1/3p1d/PK exit 0
+- 02:12 round2/coloc/R: bracketed, nothing to add
+- 02:12 round2/coloc/BF: bracketed, nothing to add
+- 02:12 round2/1p3d/R: bracketed, nothing to add
+- 02:12 round2/1p3d/BF: bracketed, nothing to add
+- 02:12 round2/1p3d/PK: bracketed, nothing to add
+- 02:12 round2/2p2d/R: bracketed, nothing to add
+- 02:12 round2/2p2d/BF: bracketed, nothing to add
+- 02:12 round2/2p2d/PK: bracketed, nothing to add
+- 02:12 round2/3p1d/R: bracketed, nothing to add
+- 02:12 round2/3p1d/BF: bracketed, nothing to add
+- 02:12 round2/3p1d/PK: bracketed, nothing to add
+- 02:12 resume chain done
+- 02:14 round 1 complete (3p1d PK: 2.2, 2.9 pass; 3.6 early stop), round 2 nothing to add; final analysis and results.md; final report updated.
