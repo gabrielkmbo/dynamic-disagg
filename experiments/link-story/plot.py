@@ -96,7 +96,7 @@ def bandwidth():
                 passed = float(r["attainment_pct"]) >= 90
                 ax.plot(float(r["bandwidth_gbps"]), 22 / COLOCATED_C, "o", ms=6.5, mfc=TEXT if passed else "white",
                         mec=TEXT, mew=1.3, zorder=6)
-            ax.text(58, v6e_curve[-1][1] + 0.02, "v6e prefill", color=TEXT, fontsize=9.5, fontweight="bold", ha="right", va="center")
+            ax.text(40, v6e_curve[-1][1] + 0.02, "v6e prefill", color=TEXT, fontsize=9.5, fontweight="bold", ha="right", va="center")
             ax.text(36, mid[-1], "A100 prefill", color=TEXT, fontsize=9.5, fontweight="bold", ha="right", va="center")
         measured = jan[SPLIT[workload]] / jan["coloc", SPLIT[workload][1]]
         ax.plot([xs[-1], ON_NODE_GBPS], [mid[-1]] * 2, color=CACHE, lw=1.2, ls=(0, (1, 2)))
@@ -105,7 +105,7 @@ def bandwidth():
         ax.set_title(f"{workload}   {NAMES[workload]}", loc="left", fontsize=10.5, color=TEXT, pad=8)
         ax.set_xscale("log")
         ax.set_xlim(0.3, 1000)
-        ax.set_ylim(0, 2.6)
+        ax.set_ylim(0, 2.75)
         ax.set_xticks([1, 10, 100, 1000])
         ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
         ax.xaxis.set_minor_formatter(FuncFormatter(lambda v, _: ""))

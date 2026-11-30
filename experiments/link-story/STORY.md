@@ -59,7 +59,7 @@ Every claim is climbed the same way, and every figure uses the same three marks.
 | Rung | Mark | What is real | Prefill/decode | Drafter |
 |---|---|---|---|---|
 | 1. Predicted | line | compute, measured alone | curves for A, B, C | lines for A, B, C |
-| 2. Real chips, link emulated | dot | compute running together | 24 A100 runs along the line, 16 at the crossing, 6 with v6e prefill | 37 A100 points |
+| 2. Real chips, link emulated | dot | compute running together | 34 runs along the lines (24 A100, 10 with v6e prefill), 16 at the crossing | 37 A100 points |
 | 3. Real link, real bytes | diamond | everything | 9 serving runs with real KV, at both ends of the range; queued caches on the real link | a v6e drafter across the 33 ms link |
 
 ## 6. Prefill/decode: bandwidth
