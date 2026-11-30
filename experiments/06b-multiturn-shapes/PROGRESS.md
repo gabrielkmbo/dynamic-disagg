@@ -77,3 +77,7 @@ Host ee339-team-wu-yu-sun, branch jan/workload-experiments (start at 5287255, "6
   **source_sha256 changes**: mtA coloc R and mtA coloc local (running now, full ladder) keep the earlier hash; every
   later run gets the new one. Paused the stage driver (SIGSTOP 2048126, chain 2048125); the running launch
   (torchrun 2053069, mtA coloc local) finishes, then the driver is ended and the two-pass chain starts.
+- 09:41 **Reorder cancelled (user: the extra launch overhead isn't worth it).** Stopped the waiting two-pass chain
+  (never launched anything), restored run.py / ladder.py / stage.py to 96c27f6 (so the source hash is unchanged
+  for every ladder run), and resumed the original driver (SIGCONT). The running launch (mtA coloc local) was never
+  interrupted. Order and ladder are as designed: one launch per series, two bisections.

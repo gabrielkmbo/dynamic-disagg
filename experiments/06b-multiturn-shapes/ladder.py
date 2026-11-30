@@ -17,9 +17,8 @@ def sig2(x):
     return float(f"{x:.2g}")
 
 
-def walk(center, att, given=None, bisections=BISECTIONS):
-    """(next rate or None when done, last pass P or None, first fail F or None) from att = {rate: attainment %}.
-    bisections=0 stops once bracketed (the coarse pass); a later call with 2 resumes from the same results."""
+def walk(center, att, given=None):
+    """(next rate or None when done, last pass P or None, first fail F or None) from att = {rate: attainment %}."""
     ok = lambda r: att[r] >= 90  # noqa: E731
     if given:
         P, F = given
@@ -45,7 +44,7 @@ def walk(center, att, given=None, bisections=BISECTIONS):
                 P = r
             else:
                 F = r
-    for _ in range(bisections):
+    for _ in range(BISECTIONS):
         m = sig2((P + F) / 2)
         if m in (P, F):
             continue
