@@ -8,6 +8,7 @@ session on the 4×A100 host. This document is the plan; a handoff will be writte
 | 5 | Burstiness (CV sweep), p90 TTFT vs p90 TPOT | `experiments/05-burstiness/` | planned (below) | 4–5 h |
 | 6 | Multi-turn conversations: 3 KV policies × 4 layouts, goodput and KV memory | `experiments/06-multiturn/` | planned (below) | ~1 h gates + 4–5 h runs; ~10 agent-h code (CPU, in parallel with exp. 5) |
 | 7 | Azure 2024 trace: cost of a slow (3 min) layout readjustment vs a per-window upper bound | `experiments/07-readjust/` | planned (below) | ~5 h runs + ~20 min gates; data prep on CPU in parallel with exp. 5 |
+| 6b | Multi-turn with conversation shapes matched to workloads A/B/C, finer goodput | `experiments/06b-multiturn-shapes/` | planned (below; handoff `HANDOFF-6b.md`) | ~10 h runs + ~0.5 h gates (+~2 h optional) |
 
 Shared setup, as in experiment 4 (`experiments/04-workload-split-flash2/HANDOFF.md` §1–2):
 - Qwen3-8B in bf16 on 4 GPUs, `flash2` engine, `NCCL_MAX_P2P_NCHANNELS=4`.
@@ -576,6 +577,109 @@ So U is an optimistic bound and L is optimistic too. Only differences between th
   figure shows both. Report it, don't refit.
 - **Prefill-only requests (OSL 1) never reach decode.** They load only P. This is real behavior in the trace, so keep
   it.
+
+---
+
+## Experiment 6b: multi-turn shapes matched to workloads A, B and C
+
+**Why.** Experiment 6 used one conversation shape (640 / 128 / 192). With 192-token outputs, BF and PK prefill almost the
+same amount per turn (129 vs 320 tokens, 26 vs 29–30 ms). The ladder was also coarse: goodput is the last passing rung of
+steps 0.2× apart. Together these left 2P2D BF = PK and 1P3D PK > BF unresolved.
+
+6b repeats experiment 6 with three shapes, each matched to one single-turn workload. It also uses a finer ladder.
+
+### Shapes
+
+Each 4-turn conversation contains exactly the unique tokens of one request of its workload:
+- first prompt + 3 user messages = ISL;
+- the 4 outputs = OSL;
+- the final context is exactly 2048.
+
+| Shape | First prompt | User message (turns 2–4) | Output per turn | Prompt lengths per turn | Input / output | BF prefill (turns 2–4) | PK prefill (turns 2–4) |
+|---|---:|---:|---:|---|---|---:|---:|
+| `mtA` | 384 | 64 | 368 | 384, 816, 1248, 1680 | 576 / 1472 (= A) | 65 | 432 |
+| `mtB` | 1536 | 64 | 80 | 1536, 1680, 1824, 1968 | 1728 / 320 (= B) | 65 | 144 |
+| `mtC` | 1792 | 64 | 16 | 1792, 1872, 1952, 2032 | 1984 / 64 (= C) | 65 | 80 |
+
+**Expected outcomes:**
+- `mtA`: PK recomputes 432 tokens per turn, so it should lose to BF wherever prefill is the bottleneck.
+- `mtB`: a modest gap.
+- `mtC`: BF ≈ PK, and R pays about 4× the prefill.
+
+**Single-turn comparison.** Under BF and PK, a conversation does about the work of one single-turn request. Comparing
+BF/PK goodput (conv/s) with experiment 4's goodput (req/s) at the same ISL and layout shows the cost of multi-turn
+structure once KV is kept. Experiment 4's goodput at 26 ms (`tpot26/goodput.csv`):
+
+| | coloc | 1P3D | 2P2D | 3P1D |
+|---|---:|---:|---:|---:|
+| ISL 576 (A) | 6.64 | 5.59 | 3.84 | 1.74 |
+| ISL 1728 (B) | 9.50 | 5.91 | 12.23 | 5.76 |
+| ISL 1984 (C) | 10.68 | 5.12 | 12.11 | 18.32 |
+
+### Same as experiment 6
+
+Everything not listed here is unchanged:
+- policies, routing and the 11 series per shape (coloc R and coloc local; 1P3D, 2P2D and 3P1D × R, BF and PK);
+- KV store and budget rule (including the user decisions in experiment 6's results);
+- second process group for returns;
+- arrivals for 240 s, Poisson seed 1234, think time 3 s mean (seed 1235);
+- scoring window [30 s, 240 s]; per-turn TTFT SLO `slo.slos(prompt_len)`, TPOT 26 ms;
+- metrics, memory sampling and the four figures, now per shape.
+
+### Changes
+
+- **Code location.** New folder `experiments/06b-multiturn-shapes/`, copied from `experiments/06-multiturn/`. Experiment
+  6's folder and results stay untouched.
+  - The shape is a parameter: (FIRST, USER, OUT) by shape name in `conversations.py`, also `orig` = 640/128/192.
+  - It is recorded in headers and run tags: `{shape}_{layout}_{policy}_r{rate}`.
+  - Remove every hardcoded assumption of 192 / 640 / 128, including the "129 / 320" docstrings and any test constants.
+- **Ladder centers.** Per series, center = experiment 6's throughput model at this shape × that series' measured/predicted
+  ratio in experiment 6. The ratios are: coloc R 0.61, coloc local 0.60, 1P3D R 0.59, BF 0.59, PK 0.81, 2P2D R 0.79,
+  BF 0.79, PK 0.79, 3P1D 0.81 for all three policies. Write `plans/predicted.json`, with experiment 4's goodput alongside
+  for reference.
+- **Ladder (one launch per series).** It replaces round 1 and round 2.
+  1. Start at 1.0 × center and step by 0.2 × center. Go up while runs pass. If 1.0 fails, go down instead, to as low as
+     0.4 × center.
+  2. Once bracketed (last pass P, first fail F), bisect twice: test (P + F)/2, then the midpoint of whichever half holds
+     the crossing. Resolution is 0.05 × center.
+  3. Rates are rounded to 2 significant figures. If rounding makes a rate repeat, skip it.
+  4. Early stop (more than 10% known failures) is unchanged.
+
+  **Goodput** = the highest passing rate. Also report the linearly interpolated 90% crossing between the bracketing
+  rates.
+
+### Order and budget
+
+1. `mtA`, `mtB`, `mtC`: all 11 series each, in the order coloc R, coloc local, then 1P3D, 2P2D and 3P1D, each × R/BF/PK.
+2. **Optional, only if GPU time remains within budget:** shape `orig`, bisection only. Start from experiment 6's
+   bracket (its last pass and first fail) for each of the 11 series. This sharpens experiment 6's goodputs, at about 2 h.
+
+**Estimate.** About 4 runs per series (about 2 to bracket and 2 bisection steps).
+- A passing run takes about 5 min (240 s + tail + overhead).
+- An early-stopped failing run takes about 2 min.
+- Plus about 2 min per launch.
+- Per series: about 17 min. 33 series ≈ **9.5–10 h**.
+- Gates: about 0.5 h. Optional `orig` refinement: about 2 h.
+
+### Gates
+
+- CPU: `test_cpu.py` (copied) passes for all four shapes, with the per-policy prefill counts matching the table above.
+- GPU:
+  - `check_engine`;
+  - one 60 s smoke run per shape on 1P3D BF and 1P3D PK (6 runs). Checks: headers show the shape; per-turn prefill
+    lengths in the records match the table; final context 2048 is admitted without assertion; no store misses at low
+    rate;
+  - one BF round trip at 2048 final context (the bitwise gate from `test_gpu.py`, at `mtA`'s lengths).
+
+### Deliverables
+
+- `results.md` with:
+  - per shape: the goodput grid (highest pass and interpolated crossing), the attainment-vs-rate, KV memory and KV
+    traffic figures, and the store statistics;
+  - a **cross-shape figure**: goodput per (layout, policy) against shape;
+  - a **single-turn comparison table**: BF and PK goodput against experiment 4's goodput at the same ISL;
+  - a section listing the decisions the agent made on its own.
+- `mt6b.csv` with one row per run.
 
 ---
 
