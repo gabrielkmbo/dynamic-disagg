@@ -1,0 +1,7 @@
+{
+  "stage": "ladder",
+  "shape": "mtB",
+  "layout": "1p3d",
+  "policy": "BF",
+  "center": 3.146901141944998
+}

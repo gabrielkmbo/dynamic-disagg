@@ -1,0 +1,7 @@
+{
+  "stage": "ladder",
+  "shape": "mtC",
+  "layout": "coloc",
+  "policy": "BF",
+  "center": 9.98708363894958
+}
