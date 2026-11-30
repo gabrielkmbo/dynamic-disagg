@@ -329,6 +329,34 @@ The GPU host's load was 0.4 at the start and 1.7 at the end. Figure:
 - The link delivered about 7 Gb/s over 16 streams in this run and about
   10 Gb/s in the morning's. The cause was not looked for.
 
+## Repeat at 16 and 8 streams, observed values (2026-11-30, 00:54 to 01:03 UTC; interpretation pending)
+
+`RERUN_DIR=rerun-1130 RERUN_STREAMS="16 8" run.sh --rerun`, no job on the
+A100s or TPUs (host load 0 to 1.2). Rows in `results/rerun-1130/`.
+
+| Quantity | Predicted | 16 streams | 8 streams |
+|---|---|---|---|
+| Lone rate, both passes (pass 1 / pass 2) | 6 to 10; 3.5 to 5.3 Gb/s | 9.89 (10.51 / 9.34) | 5.64 (5.73 / 5.56) |
+| Sustained rate (burst) | | 9.29 Gb/s | 5.91 Gb/s |
+| Each size against the line through all three | | within 1.9% | within 1.8% |
+| Realised `rho` | 0.8 and 0.9 | 0.789 and 0.888 | 0.799 and 0.898 |
+| Bandwidth the pipe needs at p90, over the sustained rate | within 5% | 0.965 and 0.998 | 0.971 and 0.909 |
+| Rate between back-to-back deliveries in the replay, against the burst | within 5% | -3.8% and -2.3% | -2.2% and -8.6% |
+| Delay p50, measured / model (s) | | 0.59 / 0.53 and 0.80 / 0.93 | 1.08 / 0.80 and 5.06 / 1.69 |
+| Delay p90, measured / model (s) | | 1.27 / 1.08 and 1.91 / 1.86 | 1.99 / 1.70 and 7.41 / 3.08 |
+| Single transfers within 20% of the model's delay | | 232 and 227 of 300 | 183 and 10 of 300 |
+
+- Delay along the run, every 30th transfer (s). 16 streams: 0.29, 1.23,
+  1.18, 0.61, 0.48, 0.34, 1.39, 0.64, 0.62, 0.68 at load 0.8 and 0.28, 1.81,
+  2.03, 0.91, 0.46, 0.37, 2.02, 0.85, 0.81, 0.66 at 0.9. 8 streams: 0.42,
+  1.57, 1.11, 0.97, 0.72, 0.57, 2.95, 1.19, 1.70, 1.15 at 0.8 and 0.52,
+  3.43, 5.35, 5.45, 6.65, 5.74, 8.79, 5.06, 2.51, 1.64 at 0.9; the last
+  transfers took 0.87 and 0.86 s.
+- Checks: `ack_t - done_t` 20.1 ms (16 streams) and 16.6 ms (8); network
+  card bytes over payload 1.047; chunks equal, none bad, none unfinished.
+- Retransmitted segments in the two replays: 12,475 (16 streams) and 4,360
+  (8 streams).
+
 <!-- The result section is appended here by results-interpretation. -->
 
 ## 6. Result
