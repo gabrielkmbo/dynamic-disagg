@@ -1,5 +1,5 @@
 {
- "verdict": "partial",
+ "verdict": "confirmed",
  "series": {
   "coloc_cv1": {
    "layout": "coloc",
@@ -113,6 +113,118 @@
      }
     }
    ]
+  },
+  "2p2d_cv1": {
+   "layout": "2p2d",
+   "cv": 1,
+   "center": 12.0,
+   "last_pass": 12.0,
+   "first_fail": 13.0,
+   "crossing": 12.14636140637776,
+   "done": true,
+   "views": [
+    {
+     "rate": 12.0,
+     "passed": true,
+     "pooled_pct": 98.95,
+     "seeds": {
+      "1234": 98.6,
+      "2345": 99.3
+     },
+     "tags": {
+      "1234": "2p2d_cv1_r12_s1234",
+      "2345": "2p2d_cv1_r12_s2345"
+     }
+    },
+    {
+     "rate": 14.0,
+     "passed": false,
+     "pooled_pct": 10.0,
+     "seeds": {
+      "1234": 10.0
+     },
+     "tags": {
+      "1234": "2p2d_cv1_r14_s1234"
+     }
+    },
+    {
+     "rate": 13.0,
+     "passed": false,
+     "pooled_pct": 37.8,
+     "seeds": {
+      "1234": 37.8
+     },
+     "tags": {
+      "1234": "2p2d_cv1_r13_s1234"
+     }
+    }
+   ]
+  },
+  "2p2d_cv4": {
+   "layout": "2p2d",
+   "cv": 4,
+   "center": 4.0,
+   "last_pass": null,
+   "first_fail": 1.6,
+   "crossing": null,
+   "done": true,
+   "views": [
+    {
+     "rate": 4.0,
+     "passed": false,
+     "pooled_pct": 30.5,
+     "seeds": {
+      "1234": 30.5
+     },
+     "tags": {
+      "1234": "2p2d_cv4_r4_s1234"
+     }
+    },
+    {
+     "rate": 3.4,
+     "passed": false,
+     "pooled_pct": 41.2,
+     "seeds": {
+      "1234": 41.2
+     },
+     "tags": {
+      "1234": "2p2d_cv4_r3.4_s1234"
+     }
+    },
+    {
+     "rate": 2.8,
+     "passed": false,
+     "pooled_pct": 48.9,
+     "seeds": {
+      "1234": 48.9
+     },
+     "tags": {
+      "1234": "2p2d_cv4_r2.8_s1234"
+     }
+    },
+    {
+     "rate": 2.2,
+     "passed": false,
+     "pooled_pct": 51.9,
+     "seeds": {
+      "1234": 51.9
+     },
+     "tags": {
+      "1234": "2p2d_cv4_r2.2_s1234"
+     }
+    },
+    {
+     "rate": 1.6,
+     "passed": false,
+     "pooled_pct": 54.6,
+     "seeds": {
+      "1234": 54.6
+     },
+     "tags": {
+      "1234": "2p2d_cv4_r1.6_s1234"
+     }
+    }
+   ]
   }
  },
  "exp4_cv1": {
@@ -123,8 +235,8 @@
   "d7405061f78b"
  ],
  "cotenancy": {
-  "runs": 14,
+  "runs": 23,
   "runs_with_foreign": 0,
-  "samples": 96
+  "samples": 152
  }
 }

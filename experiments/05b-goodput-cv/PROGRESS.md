@@ -49,3 +49,11 @@ for analysis. Ports: controller 29610 (constants.py), torchrun master 29620. GPU
 - 21:42 cv_coloc_1-4 launch: next {1: (9.5, 1234), 4: (5.0, 1234)}
 - 22:28 cv_coloc_1-4 exit 0
 - 22:28 cv_2p2d_1-4 launch: next {1: (12.0, 1234), 4: (4.0, 1234)}
+- 22:54 cv_2p2d_1-4 exit 0
+- 22:54 cv_coloc_2 launch: next {2: (7.5, 1234)}
+- 22:55 2P2D CV 4 fails at every rung down to the ladder floor 0.4 × 4.0 = 1.6 req/s (seed 1234 30.5 / 41.2 / 48.9 /
+  51.9 / 54.6% at 4.0 / 3.4 / 2.8 / 2.2 / 1.6, all early-stopped; seed 2345 skipped by the 80% gate). Failures are TTFT
+  only (r1.6: 203 TTFT-only, 0 TPOT, 251 not dispatched; TTFT p50 272 ms, p90 684 ms; TPOT p90 16 ms). At CV 4 the
+  schedule's bursts (gamma shape 1/16, most gaps ≈ 0) stay hundreds of near-simultaneous arrivals at any rate, and two
+  P GPUs (~113 ms per 1728-token prefill) can't clear one inside 443 ms. Reported as a bound (goodput < 1.6) per the
+  design; the ladder floor isn't extended (fixed before the first launch).
