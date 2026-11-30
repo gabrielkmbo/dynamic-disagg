@@ -1,0 +1,18 @@
+{
+  "stage": "smoke",
+  "layout": "2p2d",
+  "cut": 200,
+  "seeds": [
+    1234
+  ],
+  "suffix": "_smoke",
+  "entries": [
+    {
+      "cv": 4,
+      "rates": [
+        4.0
+      ]
+    }
+  ],
+  "deadline_epoch": 1796087394.0
+}

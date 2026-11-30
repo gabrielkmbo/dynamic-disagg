@@ -24,3 +24,24 @@ for analysis. Ports: controller 29610 (constants.py), torchrun master 29620. GPU
 - 21:39 CPU check on synthetic run files (outside raw/): ladders bracket and bisect once, the seed gate skips seed
   2345 below 80%, a foreign-sample run is rerun once (_v2), verdict computed. `stage.py cv --dry`: first rates
   coloc CV 1 9.5, CV 4 5.0; 2P2D CV 1 12.0, CV 4 4.0; coloc CV 2 7.5; 2P2D CV 2 7.5 (all seed 1234).
+- 21:39 first GPU launch (check_engine); 3.5 h limit for new rates: 01:09 UTC
+- 21:40 gate check_engine exit 0 ("checks": "PASS")
+- 21:40 smoke_2p2d_cv4 launch: next {4: (4.0, 1234)}
+- 21:40 smoke_2p2d_cv4 exit 1
+- 21:40 smoke_2p2d_cv4: crash at cv 4 r4 s1234; retrying once
+- 21:40 smoke_2p2d_cv4 launch: next {4: (4.0, 1234)}
+- 21:41 smoke_2p2d_cv4 exit 1
+- 21:41 **Decision:** smoke_2p2d_cv4 cv 4 r4 s1234 crashed twice: rate counted as failed, ladder continues
+- 21:41 smoke_2p2d_cv4: all ladders done
+- 21:41 gates chain done
+- 21:41 gate smoke crashed twice in run.py (TypeError: config got `seed`/`cv`/`rate` twice, from make_traces info) —
+  a port bug, before any request was served. The crash rule then marked r4 failed, which is meaningless for a gate.
+  **Decision:** fix the bug (filter those keys from `info`) and re-run the smoke gate; no ladder run has happened,
+  so every measured run carries the fixed code and one source hash. The 3.5 h limit still counts from 21:39.
+- 21:41 smoke_2p2d_cv4 launch: next {4: (4.0, 1234)}
+- 21:42 smoke_2p2d_cv4 exit 0
+- 21:42 gate smoke (re-run) PASS: 2p2d_cv4_r4_s1234_smoke, first 200 requests of the n = 1000 CV 4 seed-1234 schedule
+  (realized CV 3.698, arrival_sha256 35419609…). Header engine=flash2, nccl_max_p2p_nchannels=4, model_revision
+  b968826d…, cv 4, seed 1234, tpot_slo_s 0.026, ttft_slo_s 0.443, fail_frac 0.2, source_sha256 d7405061…. Co-tenancy:
+  2 samples in the log (21:41:49, 21:42:19), apps = our 4 rank pids, 0 foreign. Early stop fired as designed
+  (> 40 known failures → stopped at 110 dispatched; 31.0%, 62/200). Dispatch lag p99 0.56 ms.

@@ -368,7 +368,8 @@ def main():
             n_req = len(trace)
             config = dict(
                 tag=tag, stage=stage, layout=layout, workload="B", isl=make_traces.ISL, osl=make_traces.OSL,
-                rate=rate, cv=cv, seed=seed, n_planned=n_req, n_requests=n_req, **info,
+                rate=rate, cv=cv, seed=seed, n_planned=n_req, n_requests=n_req,
+                **{k: v for k, v in info.items() if k not in ("rate", "cv", "seed", "n")},
                 ttft_slo_s=TTFT_SLO, tpot_slo_s=TPOT_SLO, fail_frac=FAIL_FRAC, seed_gate_pct=SEED_GATE,
                 pass_pct=PASS, center=entry.get("center"), source_sha256=source_hash,
                 model_revision=engine.model.config._commit_hash, engine="flash2", chunk_size=0, prefill_batch=1,
