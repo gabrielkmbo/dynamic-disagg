@@ -66,3 +66,14 @@ Host ee339-team-wu-yu-sun, branch jan/workload-experiments (start at 5287255, "6
   worker_mt.py, controller_mt.py, kvstore.py, conversations.py, ladder.py, slo.py), not analyze/stage/tests, so
   analysis edits during the runs keep one hash. Alternative: hash every *.py (exp. 6) and freeze analyze.py for 10 h.
   The smoke runs above carry the earlier hash; every ladder run gets the new one.
+- 09:11 run start: shapes ['mtA', 'mtB', 'mtC']
+- 09:11 ladder_mtA_coloc_R launch: center 2.88, 0 runs done, pass None fail None, next r2.9, timeout 76 min
+- 09:30 ladder_mtA_coloc_R exit 0: 4 runs, pass 3.4 fail 3.5
+- 09:30 ladder_mtA_coloc_BF launch: center 3.79, 0 runs done, pass None fail None, next r3.8, timeout 76 min
+- 09:38 **Reorder (user): coarse pass first, then refinement.** Pass 1 brackets all 33 series (bisections 0); pass 2
+  runs the two bisections per series (bisections 2), resuming from pass 1's results on disk. The rates tested are
+  the same as the single-pass ladder (walk() is stateless), so results are unchanged; the cost is one more launch per
+  series (~1.4 h). ladder.walk / run.py / stage.py take `bisections` from the plan. This changes run.py/ladder.py, so
+  **source_sha256 changes**: mtA coloc R and mtA coloc local (running now, full ladder) keep the earlier hash; every
+  later run gets the new one. Paused the stage driver (SIGSTOP 2048126, chain 2048125); the running launch
+  (torchrun 2053069, mtA coloc local) finishes, then the driver is ended and the two-pass chain starts.

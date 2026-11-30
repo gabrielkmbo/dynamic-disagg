@@ -139,7 +139,7 @@ def status(plan):
     done = len(att) - len(plan.get("known", {}))
     P = F = None
     if "center" in plan:
-        _, P, F = ladder.walk(plan["center"], att, plan.get("given"))
+        _, P, F = ladder.walk(plan["center"], att, plan.get("given"), plan.get("bisections", ladder.BISECTIONS))
     return rate, done, P, F
 
 
@@ -196,6 +196,8 @@ def main():
     ap.add_argument("stage", choices=["predict", "smoke", "run", "orig", "analyze"])
     ap.add_argument("--shapes", nargs="+", default=SHAPES, choices=[*SHAPES, "orig"])
     ap.add_argument("--fg", action="store_true", help="run in the foreground")
+    ap.add_argument("--bisections", type=int, default=ladder.BISECTIONS,
+                    help="0: bracket only (coarse pass); 2: also bisect (resumes from the coarse results)")
     ap.add_argument("--dry", action="store_true", help="write plans and list what would run; no GPU")
     args = ap.parse_args()
     DRY = args.dry
@@ -216,10 +218,10 @@ def main():
                 launch("smoke", shape, "1p3d", p, rates=[rate], duration_s=SMOKE_S, fail_frac=None)
     elif args.stage == "run":
         pred = write_predicted()
-        log(f"run start: shapes {args.shapes}")
+        log(f"run start: shapes {args.shapes}, bisections {args.bisections}")
         for shape in args.shapes:
             for lay, p in SERIES:
-                launch("ladder", shape, lay, p, center=pred[shape][f"{lay}_{p}"]["center"])
+                launch("ladder", shape, lay, p, center=pred[shape][f"{lay}_{p}"]["center"], bisections=args.bisections)
             log(f"run: shape {shape} done")
     elif args.stage == "orig":
         pred = write_predicted()

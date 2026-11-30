@@ -147,7 +147,7 @@ def next_rate(plan, att):
     """The plan's fixed `rates` (CPU tests, smoke gates) in order, else the ladder over its `center`."""
     if "rates" in plan:
         return next((r for r in sorted(plan["rates"]) if r not in att), None)
-    return ladder.walk(plan["center"], att, plan.get("given"))[0]
+    return ladder.walk(plan["center"], att, plan.get("given"), plan.get("bisections", ladder.BISECTIONS))[0]
 
 
 def run_ladder(plan, rank, world, engine, link, budget, raw, extra):
@@ -189,7 +189,7 @@ def run_ladder(plan, rank, world, engine, link, budget, raw, extra):
                   f"early_stop={summary['early_stopped']}", flush=True)
         dist.barrier()
     if rank == 0 and "center" in plan:
-        _, P, F = ladder.walk(plan["center"], att, plan.get("given"))
+        _, P, F = ladder.walk(plan["center"], att, plan.get("given"), plan.get("bisections", ladder.BISECTIONS))
         print(f"LADDER END {plan['shape']}_{plan['layout']}_{plan['policy']}: pass {P} fail {F}", flush=True)
 
 
