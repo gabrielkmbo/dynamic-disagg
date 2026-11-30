@@ -9,6 +9,7 @@ session on the 4×A100 host. This document is the plan; a handoff will be writte
 | 6 | Multi-turn conversations: 3 KV policies × 4 layouts, goodput and KV memory | `experiments/06-multiturn/` | planned (below) | ~1 h gates + 4–5 h runs; ~10 agent-h code (CPU, in parallel with exp. 5) |
 | 7 | Azure 2024 trace: cost of a slow (3 min) layout readjustment vs a per-window upper bound | `experiments/07-readjust/` | planned (below) | ~5 h runs + ~20 min gates; data prep on CPU in parallel with exp. 5 |
 | 6b | Multi-turn with conversation shapes matched to workloads A/B/C, finer goodput | `experiments/06b-multiturn-shapes/` | planned (below; handoff `HANDOFF-6b.md`) | ~10 h runs + ~0.5 h gates (+~2 h optional) |
+| 5b | Workload B goodput vs CV: does the optimal layout switch from 2P2D to coloc? | `experiments/05b-goodput-cv/` | planned (below; handoff `HANDOFF-5b.md`) | ~2.5 h (cap 3.5 h) |
 
 Shared setup, as in experiment 4 (`experiments/04-workload-split-flash2/HANDOFF.md` §1–2):
 - Qwen3-8B in bf16 on 4 GPUs, `flash2` engine, `NCCL_MAX_P2P_NCHANNELS=4`.
@@ -577,6 +578,99 @@ So U is an optimistic bound and L is optimistic too. Only differences between th
   figure shows both. Report it, don't refit.
 - **Prefill-only requests (OSL 1) never reach decode.** They load only P. This is real behavior in the trace, so keep
   it.
+
+---
+
+## Experiment 5b: workload B goodput vs CV (2P2D vs coloc)
+
+**Question.** Does the optimal layout for workload B switch from 2P2D to colocated as burstiness rises? Here "optimal"
+means the highest sustainable rate at ≥ 90% attainment, not the layout that fails least at a fixed rate.
+
+**Evidence so far:**
+- At CV 1, experiment 4 found 2P2D sustains 12.2 req/s against coloc's 9.5.
+- In experiment 5, at 8.5 req/s, coloc leads at CV 4 (52 vs 34%; paired bootstrap 95% CI +9 to +27 points).
+- But experiment 5 is a fixed-rate comparison, and experiment 4 used 60 s runs. Neither is goodput against CV under
+  one method.
+
+**Switch criterion, fixed before any run.** Brackets are a series' (last pass, first fail).
+- **Confirmed:** at CV 1, 2P2D's last pass exceeds coloc's first fail, **and** at CV 4 coloc's last pass exceeds 2P2D's
+  first fail.
+- **Partial:** at one CV the two brackets overlap. Report the interpolated crossings, but don't call it a switch.
+- **Refuted:** 2P2D's last pass ≥ coloc's first fail at CV 4, or coloc's last pass ≥ 2P2D's first fail at CV 1.
+
+### Grid
+
+- Workload B: ISL 1728, OSL 320, TTFT SLO 443 ms (`slo.py`), TPOT 26 ms.
+- Layouts: coloc and 2P2D.
+- CVs: 1, 2, 4. CV 8 is dropped because goodput there is very low and noisy.
+- 6 series.
+- Setup as in experiment 5: `flash2`, 64 slots, `max_seq` 2048, prefill batch 1, no chunked prefill, 4 NCCL channels.
+
+### Each rate: 2 seeds, 1,000 requests each, pooled
+
+- Every rate is tested on two arrival schedules, seeds 1234 and 2345. Each has n = 1000 requests, and the arrival span
+  is 1000/rate seconds.
+- Gamma gaps are generated exactly as in experiment 5's `make_traces.py`, scaled so the last arrival is at n/rate. At
+  CV 1, use `random.Random(seed).expovariate`.
+- The same seeds are used for both layouts and every rate, so comparisons are paired.
+- **A rate passes if the pooled attainment of the 2,000 requests is ≥ 90%.** Two independent schedules average out where
+  bursts happen to fall better than one schedule twice as long, at the same cost. A fixed n gives every rate the same
+  precision.
+- **Early exit.** Seed 1234 runs with early stop at more than 20% known failures (`fail_frac` 0.2). If its attainment is
+  below 80%, the pool can't reach 90%: the rate fails and seed 2345 is skipped.
+- No warmup is excluded, as in experiments 4 and 5.
+
+### Ladder per series
+
+- Start at the center. Step by ±0.15 × center, going up while rates pass and down while they fail, between 0.4× and
+  1.6× center.
+- Once bracketed, bisect **once**, giving a resolution of 0.075 × center.
+- Round rates to 2 significant figures; skip a rate that rounding makes repeat.
+- An unbracketed series is reported as a bound.
+
+Centers, from the evidence above:
+
+| | CV 1 | CV 2 | CV 4 |
+|---|---:|---:|---:|
+| coloc | 9.5 (exp. 4) | 7.5 | 5.0 |
+| 2P2D | 12.0 (exp. 4) | 7.5 | 4.0 |
+
+CV 2 and CV 4 are estimated from experiment 5's attainment at 8.5 req/s (CV 2: both 84%; CV 4: 52% / 34%).
+
+### Order, budget and controls
+
+- **Launches, in this order:**
+  1. coloc at CV 1 and 4;
+  2. 2P2D at CV 1 and 4;
+  3. coloc at CV 2;
+  4. 2P2D at CV 2.
+
+  The two ends of the switch come first. If time runs out, CV 2 is what's lost.
+- **Co-tenancy check.** During every run, sample `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` every
+  30 s into the run's log. A run with a foreign process at any sample is rerun once. If that rerun also had one, keep it
+  and flag it.
+- **Estimate.**
+  - Per rate: about 2000/rate seconds of arrivals + 2 × (drain + about 30 s), so about 4–5 min at CV 1 and about
+    8–9 min at CV 4. Failing rates take about half.
+  - About 4 rates per series ≈ 15 / 19 / 29 min at CV 1 / 2 / 4.
+  - 6 series ≈ 2.1 h, plus 4 launches and gates ≈ 0.3 h.
+  - **Total: about 2.5 h. Stop starting new rates at 3.5 h.**
+
+### Deliverables
+
+`experiments/05b-goodput-cv/`:
+- `results.md` with:
+  - the verdict under the switch criterion, stated first;
+  - per series, the bracket, the interpolated 90% crossing and the per-seed attainments;
+  - the coloc/2P2D goodput ratio per CV;
+  - failure causes at the bracketing rates (TTFT only / TPOT only / both);
+  - comparison with experiment 4's CV 1 goodput;
+  - the co-tenancy log summary;
+  - decisions made autonomously.
+- Figures:
+  - `goodput_cv.png`: goodput against CV for both layouts, with bracket bars and crossings;
+  - `attainment_rate.png`: one panel per CV, attainment against rate for both layouts.
+- `goodput_cv.csv`: one row per run.
 
 ---
 

@@ -28,7 +28,11 @@ Which policy wins depends on the shape:
 
 ![goodput vs shape](figures/goodput_vs_shape.png)
 
-(`orig` appears as the fourth shape in the figure: experiment 6's 640/128/192 conversation, refined here.)
+The x axis is each shape's input share: unique input tokens over all unique tokens of a conversation (mtA 28%,
+mtB 84%, mtC 97%). Lines join only `mtA`–`mtC`, which share a final context of 2048 and 64-token user messages. The
+hollow markers are `orig`, experiment 6's 640/128/192 conversation refined here (input share 57%). It isn't on that
+family. Its conversations are also shorter (1792 final context, so less work each), which is part of why it often sits
+above the lines.
 
 **GPU time:** about 10.7 h in total: gates 0.2 h, the three shapes 9.05 h (153 runs), `orig` 1.45 h (22 runs).
 

@@ -214,20 +214,43 @@ def fig_traffic(S, out):
     plt.close(fig)
 
 
+def input_share(shape):
+    """Unique input tokens / all unique tokens of one conversation: the shape's prefill/decode work split."""
+    from conversations import SHAPES as TOKENS, TURNS
+    first, user, out_len = TOKENS[shape]
+    isl, osl = first + (TURNS - 1) * user, TURNS * out_len
+    return isl / (isl + osl)
+
+
 def fig_vs_shape(B, out):
-    """Goodput (highest pass) per (layout, policy) against shape: one panel per layout, one line per policy."""
-    shapes = [sh for sh in SHAPES if any(k[0] == sh for k in B)]
-    fig, axes = plt.subplots(1, 4, figsize=(14, 3.6), sharey=True)
+    """Goodput (highest pass) per (layout, policy) against the shape's input share.
+
+    mtA/mtB/mtC are one family (final context 2048, 64-token user messages), so they are joined by lines. orig
+    (experiment 6's shape: 1792 final context, 128-token messages) is not on that family: it is drawn as an unjoined
+    hollow marker at its own input share instead of continuing the lines."""
+    family = [sh for sh in ("mtA", "mtB", "mtC") if any(k[0] == sh for k in B)]
+    has_orig = any(k[0] == "orig" for k in B)
+    fig, axes = plt.subplots(1, 4, figsize=(14, 3.8), sharey=True)
     for ax, lay in zip(axes, LAYOUTS):
         for p in (["R", "BF"] if lay == "coloc" else POLICIES):
-            ys = [(B.get((sh, lay, p), (None,))[0]) for sh in shapes]
-            ax.plot(range(len(shapes)), [y if y is not None else float("nan") for y in ys], marker="o",
-                    markersize=6, linewidth=2, color=COLORS[p], label=label(lay, p))
-        ax.set_xticks(range(len(shapes)), shapes)
+            ys = [(B.get((sh, lay, p), (None,))[0]) for sh in family]
+            ax.plot([input_share(sh) for sh in family], [y if y is not None else float("nan") for y in ys],
+                    marker="o", markersize=6, linewidth=2, color=COLORS[p], label=label(lay, p))
+            y = B.get(("orig", lay, p), (None,))[0] if has_orig else None
+            if y is not None:
+                ax.plot([input_share("orig")], [y], marker="o", markersize=7, linestyle="none",
+                        markerfacecolor="white", markeredgewidth=1.8, color=COLORS[p])
+        ticks = family + (["orig"] if has_orig else [])
+        ax.set_xticks([input_share(sh) for sh in ticks],
+                      [f"{sh}\n{100 * input_share(sh):.0f}%" for sh in ticks], fontsize=8)
+        ax.set_xlim(0.2, 1.02)
         ax.set_title(NAMES[lay], color=TEXT, fontsize=10)
-        ax.set_xlabel("conversation shape", color=TEXT)
+        ax.set_xlabel("input share of conversation tokens", color=TEXT)
         style(ax)
         ax.legend(frameon=False, fontsize=8)
+    if has_orig:
+        fig.text(0.01, 0.005, "hollow markers: experiment 6's shape (orig, 640/128/192, final context 1792), "
+                 "not part of the mtA–mtC family", color=MUTED, fontsize=8)
     axes[0].set_ylabel("goodput (conversations/s)", color=TEXT)
     fig.tight_layout()
     fig.savefig(out / "goodput_vs_shape.png", dpi=150)
