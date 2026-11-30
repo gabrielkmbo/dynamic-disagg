@@ -171,3 +171,27 @@ Host ee339-team-wu-yu-sun, branch jan/workload-experiments (start at 5287255, "6
   midpoint 11.5 rounds to 12 (already tested) and is skipped by the ladder rule. Bracket 11.0 / 12.0. No rate needed
   the "counted as failed" fallback. **All 33 series bracketed and bisected** (09:11–18:14, ≈ 9.05 h).
 - 18:15 shape mtC done; analyze.py → figures/mtC/, goodput_vs_shape, CSVs.
+- 18:21 ladder_orig_coloc_R exit 0: 2 runs, pass 3.9 fail 4.2
+- 18:21 ladder_orig_coloc_BF launch: center 6.01, 0 runs done, pass 6.0 fail 8.0, next r7, timeout 76 min
+- 18:28 ladder_orig_coloc_BF exit 0: 2 runs, pass 6.5 fail 7.0
+- 18:28 ladder_orig_1p3d_R launch: center 1.71, 0 runs done, pass 1.7 fail 2.3, next r2, timeout 76 min
+- 18:38 ladder_orig_1p3d_R exit 0: 2 runs, pass 2.1 fail 2.3
+- 18:38 ladder_orig_1p3d_BF launch: center 4.77, 0 runs done, pass 4.8 fail 6.5, next r5.7, timeout 76 min
+- 18:47 ladder_orig_1p3d_BF exit 0: 2 runs, pass 6.1 fail 6.5
+- 18:47 ladder_orig_1p3d_PK launch: center 5.52, 0 runs done, pass 5.5 fail 6.8, next r6.2, timeout 76 min
+- 18:53 ladder_orig_1p3d_PK exit 0: 2 runs, pass 5.5 fail 5.8
+- 18:53 ladder_orig_2p2d_R launch: center 4.58, 0 runs done, pass 4.6 fail 5.8, next r5.2, timeout 76 min
+- 19:02 ladder_orig_2p2d_R exit 0: 2 runs, pass 4.9 fail 5.2
+- 19:02 ladder_orig_2p2d_BF launch: center 5.73, 0 runs done, pass 5.8 fail 7.3, next r6.5, timeout 76 min
+- 19:09 ladder_orig_2p2d_BF exit 0: 2 runs, pass 6.5 fail 6.9
+- 19:09 ladder_orig_2p2d_PK launch: center 5.73, 0 runs done, pass 5.8 fail 7.3, next r6.5, timeout 76 min
+- 19:17 ladder_orig_2p2d_PK exit 0: 2 runs, pass 6.5 fail 6.9
+- 19:17 ladder_orig_3p1d_R launch: center 2.94, 0 runs done, pass 2.9 fail 3.6, next r3.2, timeout 76 min
+- 19:25 ladder_orig_3p1d_R exit 0: 2 runs, pass 3.2 fail 3.4
+- 19:25 ladder_orig_3p1d_BF launch: center 2.94, 0 runs done, pass 2.9 fail 3.6, next r3.2, timeout 76 min
+- 19:33 ladder_orig_3p1d_BF exit 0: 2 runs, pass 3.2 fail 3.4
+- 19:33 ladder_orig_3p1d_PK launch: center 2.94, 0 runs done, pass 2.9 fail 3.6, next r3.2, timeout 76 min
+- 19:41 ladder_orig_3p1d_PK exit 0: 2 runs, pass 3.2 fail 3.4
+- 19:41 orig chain done
+- 19:41 all GPU work done
+- 19:42 orig refinement done (11 series, 22 runs, 18:14–19:41); final analyze.py; results.md complete; root report section added.

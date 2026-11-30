@@ -28,6 +28,10 @@ Which policy wins depends on the shape:
 
 ![goodput vs shape](figures/goodput_vs_shape.png)
 
+(`orig` appears as the fourth shape in the figure: experiment 6's 640/128/192 conversation, refined here.)
+
+**GPU time:** about 10.7 h in total: gates 0.2 h, the three shapes 9.05 h (153 runs), `orig` 1.45 h (22 runs).
+
 ## Goodput per shape (conversations/s)
 
 Each cell is the highest passing rate (≥ 90% of scored turns meet both SLOs), with the linearly interpolated 90%
@@ -193,7 +197,34 @@ multi-turn goodput (conv/s) over experiment 4's goodput (req/s) at the same ISL 
 - **BF vs PK** separates only where the per-turn recompute (`mtA`'s 432 tokens) or the return path (3P1D `mtC`) hits the
   bottleneck resource.
 
-ORIG_SECTION
+## Optional `orig` refinement: experiment 6's shape, bisected
+
+Shape `orig` (640 / 128 / 192) uses experiment 6's conversation exactly. Each series started from experiment 6's round 1
+bracket (its last pass and first fail, read from experiment 6's results, which weren't modified) and ran only the two
+bisections: 22 runs, 18:14–19:41 UTC. Goodput is in conv/s, with the 90% crossing in parentheses.
+
+| Series | Experiment 6 bracket (pass / fail) | 6b refined (pass / fail) | Crossing |
+|---|---|---|---:|
+| Coloc R | 3.9 / 5.2 | 3.9 / 4.2 | 4.05 |
+| Coloc local | 6.0 / 8.0 | **6.5** / 7.0 | 6.51 |
+| 1P3D R | 1.7 / 2.3 | 2.1 / 2.3 | 2.12 |
+| 1P3D BF | 4.8 / 6.5 | **6.1** / 6.5 | 6.12 |
+| 1P3D PK | 5.5 / 6.8 | 5.5 / 5.8 | 5.52 |
+| 2P2D R | 4.6 / 5.8 | 4.9 / 5.2 | 4.97 |
+| 2P2D BF | 5.8 / 7.3 | 6.5 / 6.9 | 6.51 |
+| 2P2D PK | 5.8 / 7.3 | 6.5 / 6.9 | 6.54 |
+| 3P1D R | 2.9 / 3.6 | 3.2 / 3.4 | 3.22 |
+| 3P1D BF | 2.9 / 3.6 | 3.2 / 3.4 | 3.21 |
+| 3P1D PK | 2.9 / 3.6 | 3.2 / 3.4 | 3.22 |
+
+This settles the two questions experiment 6 left open:
+- **1P3D: BF beats PK** (6.1 vs 5.5; crossings 6.12 vs 5.52). Experiment 6's "PK > BF" (5.5 vs 4.8) came from the coarse
+  ladder: BF's last coarse rung was 4.8, and the bisection finds it passing up to 6.1. This matches `mtA` (BF > PK on
+  1P3D), and the cause is the same, PK's longer recompute on the single P GPU (320 vs 129 tokens here).
+- **2P2D: BF = PK** within the resolution (6.5 both; crossings 6.51 vs 6.54).
+
+The refined values are 0–27% above experiment 6's rung values (1P3D BF the most). Per-shape figures are in
+`figures/orig/`.
 
 ## Gates
 
@@ -231,12 +262,14 @@ ORIG_SECTION
    crashed twice as a failed rung, with no result file) was never needed. I didn't bound D's forward receives by its
    budget: that would change D's admission under overload and the source hash for one series.
 6. **Optional `orig` refinement run:** about 9.1 h had been used at that point, and 2.2 h fitted inside the 14 h cutoff.
+   It took 1.45 h.
 
 ## Runs
 
 - **33 ladder series:** `mtA` 09:11–12:33, `mtB` 12:33–15:32, `mtC` 15:32–18:14 UTC. That is 9.05 h for 153 runs,
   16–19 min per series.
-- **Headers:** all 153 runs share one `source_sha256` (`22dcb689…`), and every one shows `engine=flash2`, `nccl_max_p2p_nchannels=4`, `model_revision=b968826d…`, the shape and
+- **`orig` refinement:** 11 series, 22 runs, 18:14–19:41 UTC (1.45 h).
+- **Headers:** all 175 ladder runs share one `source_sha256` (`22dcb689…`), and every one shows `engine=flash2`, `nccl_max_p2p_nchannels=4`, `model_revision=b968826d…`, the shape and
   `shape_tokens`.
 - **Raw data** (gitignored): `ee339-team-wu-yu-sun:/home/team/jan/dynamic-disagg/experiments/06b-multiturn-shapes/raw/`
   (`ladder/`, `smoke/`, `gates/`, launch logs). One row per run is in `figures/mt6b.csv`.

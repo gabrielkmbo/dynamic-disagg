@@ -41,6 +41,27 @@ the single decode GPU is the limit. PK and BF tie on 2P2D: PK holds more KV on P
   - The stress gate needed three fixes: two OOMs and a `list.remove` bug.
   - The GPU poll interval is 30 s (user decision).
 
+## Experiment 6b: multi-turn shapes matched to workloads A/B/C. [results](experiments/06b-multiturn-shapes/results.md)
+
+Three conversation shapes (`mtA`/`mtB`/`mtC`), each holding exactly one request of workload A/B/C. Every series uses
+a finer ladder: 0.2 × center steps plus two bisections. Keeping KV between turns pays off wherever prefill limits the
+layout, giving 2.4–3.3× R's goodput, and does nothing where decode does (2P2D/3P1D on `mtA`, 3P1D on `mtB`). The best
+layouts follow single-turn: coloc local and 1P3D BF on `mtA` (5.3 conv/s), 2P2D BF on `mtB` (9.6), 3P1D PK on `mtC`
+(12.0). BF and PK separate only where PK's recompute (`mtA` 1P3D: BF 5.3 > PK 4.8) or BF's return path (`mtC` 3P1D: PK
+12.0 > BF 11.0, the single decode GPU skips returns) hits the bottleneck. Re-bisecting experiment 6's own shape
+(`orig`) shows its "1P3D PK > BF" was a coarse-ladder artifact: BF 6.1 beats PK 5.5, and 2P2D BF = PK = 6.5.
+
+- **GPU time:** about 10.7 h (gates 0.2 h, 33 series 9.05 h, `orig` 1.45 h). All 175 ladder runs share one
+  `source_sha256`.
+- **Deviations and decisions:**
+  - the ladder's upward walk stops at 2.0 × center;
+  - smoke misses ≤ late returns count as a pass;
+  - the source hash covers only the code that runs;
+  - a two-pass reorder was cancelled by the user before anything ran under it;
+  - one crash (`mtC` 3P1D BF, D-side OOM at r14) was retried once and completed.
+- **Gaps:** none. All 33 series and all 11 `orig` series are bracketed and bisected.
+- **Raw data:** `/home/team/jan/dynamic-disagg/experiments/06b-multiturn-shapes/raw/`.
+
 ## Experiment 7: Azure trace, readjustment interval. [results](experiments/07-readjust/results.md)
 
 On the one segment run (2024-05-16 21:10 UTC, p 0.551), readjusting the layout gains nothing at any interval. Colocated is

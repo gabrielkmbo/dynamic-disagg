@@ -32,3 +32,14 @@ mtC,2p2d,PK,PK,8.2,8.6,8.206
 mtC,3p1d,R,R,4.9,5.1,4.95
 mtC,3p1d,BF,BF,11.0,12.0,11.12
 mtC,3p1d,PK,PK,12.0,13.0,12.792
+orig,coloc,R,R,3.9,4.2,4.047
+orig,coloc,BF,local,6.5,7.0,6.514
+orig,1p3d,R,R,2.1,2.3,2.117
+orig,1p3d,BF,BF,6.1,6.5,6.121
+orig,1p3d,PK,PK,5.5,5.8,5.516
+orig,2p2d,R,R,4.9,5.2,4.971
+orig,2p2d,BF,BF,6.5,6.9,6.51
+orig,2p2d,PK,PK,6.5,6.9,6.54
+orig,3p1d,R,R,3.2,3.4,3.219
+orig,3p1d,BF,BF,3.2,3.4,3.208
+orig,3p1d,PK,PK,3.2,3.4,3.219
