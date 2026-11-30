@@ -1,0 +1,11 @@
+{
+  "stage": "smoke",
+  "shape": "mtC",
+  "layout": "1p3d",
+  "policy": "BF",
+  "rates": [
+    0.83
+  ],
+  "duration_s": 60,
+  "fail_frac": null
+}

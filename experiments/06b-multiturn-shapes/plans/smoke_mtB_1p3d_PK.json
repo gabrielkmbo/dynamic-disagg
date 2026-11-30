@@ -1,0 +1,11 @@
+{
+  "stage": "smoke",
+  "shape": "mtB",
+  "layout": "1p3d",
+  "policy": "PK",
+  "rates": [
+    1.0
+  ],
+  "duration_s": 60,
+  "fail_frac": null
+}

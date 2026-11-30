@@ -251,7 +251,10 @@ def main():
     budget = torch.cuda.mem_get_info(device)[0] - activation_peak - HEADROOM
     link = Link(ret, constants.NUM_LAYERS, constants.NUM_KV_HEADS, constants.HEAD_DIM, torch.bfloat16, device)
     sources = sorted([*ROOT.glob("system/*.py"), *ROOT.glob("system/*.cu"), ROOT / "transfer.py",
-                      ROOT / "constants.py", *HERE.glob("*.py")])
+                      ROOT / "constants.py",
+                      # only the code that runs (not analyze/stage/tests), so analysis edits keep one hash
+                      *(HERE / f for f in ("run.py", "worker_mt.py", "controller_mt.py", "kvstore.py",
+                                           "conversations.py", "ladder.py", "slo.py"))])
     source_hash = hashlib.sha256(b"".join(
         str(p.relative_to(ROOT)).encode() + b"\0" + p.read_bytes() for p in sources)).hexdigest()
     extra = dict(engine="flash2", source_sha256=source_hash, model_revision=engine.model.config._commit_hash,
