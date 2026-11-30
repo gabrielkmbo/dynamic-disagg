@@ -10,3 +10,14 @@ mtA,2p2d,PK,PK,3.6,3.8,3.614
 mtA,3p1d,R,R,1.8,1.9,1.802
 mtA,3p1d,BF,BF,1.7,1.8,1.713
 mtA,3p1d,PK,PK,1.8,1.9,1.802
+mtB,coloc,R,R,2.7,2.9,2.724
+mtB,coloc,BF,local,4.5,4.8,4.637
+mtB,1p3d,R,R,1.4,1.5,1.402
+mtB,1p3d,BF,BF,4.4,4.6,4.473
+mtB,1p3d,PK,PK,4.5,4.8,4.506
+mtB,2p2d,R,R,3.4,3.5,3.41
+mtB,2p2d,BF,BF,9.6,10.0,9.606
+mtB,2p2d,PK,PK,9.2,9.6,9.245
+mtB,3p1d,R,R,5.4,5.6,5.417
+mtB,3p1d,BF,BF,5.2,5.5,5.214
+mtB,3p1d,PK,PK,5.2,5.5,5.268

@@ -103,3 +103,27 @@ Host ee339-team-wu-yu-sun, branch jan/workload-experiments (start at 5287255, "6
 - 12:33 run: shape mtA done
 - 12:33 ladder_mtB_coloc_R launch: center 3.61, 0 runs done, pass None fail None, next r3.6, timeout 76 min
 - 12:33 shape mtA done (11/11 series bracketed + bisected, 09:11–12:33, ~18 min per series). analyze.py → figures/mtA/, mt6b.csv, goodput.csv, single_turn.csv.
+- 12:52 ladder_mtB_coloc_R exit 0: 5 runs, pass 2.7 fail 2.9
+- 12:52 ladder_mtB_coloc_BF launch: center 7.48, 0 runs done, pass None fail None, next r7.5, timeout 76 min
+- 13:05 ladder_mtB_coloc_BF exit 0: 5 runs, pass 4.5 fail 4.8
+- 13:05 ladder_mtB_1p3d_R launch: center 1.09, 0 runs done, pass None fail None, next r1.1, timeout 76 min
+- 13:22 ladder_mtB_1p3d_R exit 0: 4 runs, pass 1.4 fail 1.5
+- 13:22 ladder_mtB_1p3d_BF launch: center 3.15, 0 runs done, pass None fail None, next r3.1, timeout 76 min
+- 13:46 ladder_mtB_1p3d_BF exit 0: 6 runs, pass 4.4 fail 4.6
+- 13:46 ladder_mtB_1p3d_PK launch: center 4.32, 0 runs done, pass None fail None, next r4.3, timeout 76 min
+- 14:00 ladder_mtB_1p3d_PK exit 0: 4 runs, pass 4.5 fail 4.8
+- 14:00 ladder_mtB_2p2d_R launch: center 2.92, 0 runs done, pass None fail None, next r2.9, timeout 76 min
+- 14:17 ladder_mtB_2p2d_R exit 0: 4 runs, pass 3.4 fail 3.5
+- 14:17 ladder_mtB_2p2d_BF launch: center 8.43, 0 runs done, pass None fail None, next r8.4, timeout 76 min
+- 14:33 ladder_mtB_2p2d_BF exit 0: 4 runs, pass 9.6 fail 10.0
+- 14:33 ladder_mtB_2p2d_PK launch: center 8.43, 0 runs done, pass None fail None, next r8.4, timeout 76 min
+- 14:47 ladder_mtB_2p2d_PK exit 0: 4 runs, pass 9.2 fail 9.6
+- 14:47 ladder_mtB_3p1d_R launch: center 4.49, 0 runs done, pass None fail None, next r4.5, timeout 76 min
+- 15:03 ladder_mtB_3p1d_R exit 0: 5 runs, pass 5.4 fail 5.6
+- 15:03 ladder_mtB_3p1d_BF launch: center 6.07, 0 runs done, pass None fail None, next r6.1, timeout 76 min
+- 15:17 ladder_mtB_3p1d_BF exit 0: 4 runs, pass 5.2 fail 5.5
+- 15:17 ladder_mtB_3p1d_PK launch: center 6.07, 0 runs done, pass None fail None, next r6.1, timeout 76 min
+- 15:32 ladder_mtB_3p1d_PK exit 0: 4 runs, pass 5.2 fail 5.5
+- 15:32 run: shape mtB done
+- 15:32 ladder_mtC_coloc_R launch: center 3.9, 0 runs done, pass None fail None, next r3.9, timeout 76 min
+- 15:32 shape mtB done (11/11 series bracketed + bisected, 12:33–15:32, ~16 min per series). analyze.py → figures/mtB/, CSVs updated.
