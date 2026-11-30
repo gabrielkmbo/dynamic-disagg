@@ -1,0 +1,12 @@
+shape,layout,policy,label,goodput_pass,first_fail,crossing
+mtA,coloc,R,R,3.4,3.5,3.417
+mtA,coloc,BF,local,5.3,5.5,5.302
+mtA,1p3d,R,R,2.0,2.1,2.02
+mtA,1p3d,BF,BF,5.3,5.5,5.358
+mtA,1p3d,PK,PK,4.8,5.0,4.808
+mtA,2p2d,R,R,3.6,3.8,3.605
+mtA,2p2d,BF,BF,3.5,3.6,3.529
+mtA,2p2d,PK,PK,3.6,3.8,3.614
+mtA,3p1d,R,R,1.8,1.9,1.802
+mtA,3p1d,BF,BF,1.7,1.8,1.713
+mtA,3p1d,PK,PK,1.8,1.9,1.802

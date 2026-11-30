@@ -81,3 +81,25 @@ Host ee339-team-wu-yu-sun, branch jan/workload-experiments (start at 5287255, "6
   (never launched anything), restored run.py / ladder.py / stage.py to 96c27f6 (so the source hash is unchanged
   for every ladder run), and resumed the original driver (SIGCONT). The running launch (mtA coloc local) was never
   interrupted. Order and ladder are as designed: one launch per series, two bisections.
+- 09:52 ladder_mtA_coloc_BF exit 0: 6 runs, pass 5.3 fail 5.5
+- 09:52 ladder_mtA_1p3d_R launch: center 1.86, 0 runs done, pass None fail None, next r1.9, timeout 76 min
+- 10:09 ladder_mtA_1p3d_R exit 0: 4 runs, pass 2.0 fail 2.1
+- 10:09 ladder_mtA_1p3d_BF launch: center 3.34, 0 runs done, pass None fail None, next r3.3, timeout 76 min
+- 10:37 ladder_mtA_1p3d_BF exit 0: 7 runs, pass 5.3 fail 5.5
+- 10:37 ladder_mtA_1p3d_PK launch: center 4.59, 0 runs done, pass None fail None, next r4.6, timeout 76 min
+- 10:52 ladder_mtA_1p3d_PK exit 0: 4 runs, pass 4.8 fail 5.0
+- 10:52 ladder_mtA_2p2d_R launch: center 2.98, 0 runs done, pass None fail None, next r3, timeout 76 min
+- 11:10 ladder_mtA_2p2d_R exit 0: 5 runs, pass 3.6 fail 3.8
+- 11:10 ladder_mtA_2p2d_BF launch: center 2.98, 0 runs done, pass None fail None, next r3, timeout 76 min
+- 11:28 ladder_mtA_2p2d_BF exit 0: 4 runs, pass 3.5 fail 3.6
+- 11:28 ladder_mtA_2p2d_PK launch: center 2.98, 0 runs done, pass None fail None, next r3, timeout 76 min
+- 11:47 ladder_mtA_2p2d_PK exit 0: 5 runs, pass 3.6 fail 3.8
+- 11:47 ladder_mtA_3p1d_R launch: center 1.53, 0 runs done, pass None fail None, next r1.5, timeout 76 min
+- 12:01 ladder_mtA_3p1d_R exit 0: 5 runs, pass 1.8 fail 1.9
+- 12:01 ladder_mtA_3p1d_BF launch: center 1.53, 0 runs done, pass None fail None, next r1.5, timeout 76 min
+- 12:18 ladder_mtA_3p1d_BF exit 0: 4 runs, pass 1.7 fail 1.8
+- 12:18 ladder_mtA_3p1d_PK launch: center 1.53, 0 runs done, pass None fail None, next r1.5, timeout 76 min
+- 12:33 ladder_mtA_3p1d_PK exit 0: 5 runs, pass 1.8 fail 1.9
+- 12:33 run: shape mtA done
+- 12:33 ladder_mtB_coloc_R launch: center 3.61, 0 runs done, pass None fail None, next r3.6, timeout 76 min
+- 12:33 shape mtA done (11/11 series bracketed + bisected, 09:11–12:33, ~18 min per series). analyze.py → figures/mtA/, mt6b.csv, goodput.csv, single_turn.csv.

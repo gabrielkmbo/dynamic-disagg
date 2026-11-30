@@ -1,0 +1,8 @@
+shape,isl,layout,policy,multiturn_conv_s,multiturn_crossing,exp4_single_turn_req_s,ratio
+mtA,576,coloc,local,5.3,5.302,6.64,0.798
+mtA,576,1p3d,BF,5.3,5.358,5.59,0.948
+mtA,576,1p3d,PK,4.8,4.808,5.59,0.859
+mtA,576,2p2d,BF,3.5,3.529,3.84,0.911
+mtA,576,2p2d,PK,3.6,3.614,3.84,0.938
+mtA,576,3p1d,BF,1.7,1.713,1.74,0.977
+mtA,576,3p1d,PK,1.8,1.802,1.74,1.034
