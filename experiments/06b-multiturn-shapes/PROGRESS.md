@@ -127,3 +127,32 @@ Host ee339-team-wu-yu-sun, branch jan/workload-experiments (start at 5287255, "6
 - 15:32 run: shape mtB done
 - 15:32 ladder_mtC_coloc_R launch: center 3.9, 0 runs done, pass None fail None, next r3.9, timeout 76 min
 - 15:32 shape mtB done (11/11 series bracketed + bisected, 12:33–15:32, ~16 min per series). analyze.py → figures/mtB/, CSVs updated.
+- 15:49 ladder_mtC_coloc_R exit 0: 6 runs, pass 1.6 fail 1.8
+- 15:49 ladder_mtC_coloc_BF launch: center 9.99, 0 runs done, pass None fail None, next r10, timeout 76 min
+- 16:02 ladder_mtC_coloc_BF exit 0: 6 runs, pass 4.0 fail 4.5
+- 16:02 ladder_mtC_1p3d_R launch: center 0.983, 0 runs done, pass None fail None, next r0.98, timeout 76 min
+- 16:16 ladder_mtC_1p3d_R exit 0: 4 runs, pass 1.2 fail 1.3
+- 16:16 ladder_mtC_1p3d_BF launch: center 2.76, 0 runs done, pass None fail None, next r2.8, timeout 76 min
+- 16:37 ladder_mtC_1p3d_BF exit 0: 6 runs, pass 3.9 fail 4.0
+- 16:37 ladder_mtC_1p3d_PK launch: center 3.78, 0 runs done, pass None fail None, next r3.8, timeout 76 min
+- 16:49 ladder_mtC_1p3d_PK exit 0: 4 runs, pass 3.8 fail 4.0
+- 16:49 ladder_mtC_2p2d_R launch: center 2.63, 0 runs done, pass None fail None, next r2.6, timeout 76 min
+- 17:05 ladder_mtC_2p2d_R exit 0: 5 runs, pass 3.2 fail 3.4
+- 17:05 ladder_mtC_2p2d_BF launch: center 7.38, 0 runs done, pass None fail None, next r7.4, timeout 76 min
+- 17:19 ladder_mtC_2p2d_BF exit 0: 4 runs, pass 8.2 fail 8.6
+- 17:19 ladder_mtC_2p2d_PK launch: center 7.38, 0 runs done, pass None fail None, next r7.4, timeout 76 min
+- 17:33 ladder_mtC_2p2d_PK exit 0: 4 runs, pass 8.2 fail 8.6
+- 17:33 ladder_mtC_3p1d_R launch: center 4.05, 0 runs done, pass None fail None, next r4.1, timeout 76 min
+- 17:50 ladder_mtC_3p1d_R exit 0: 5 runs, pass 4.9 fail 5.1
+- 17:50 ladder_mtC_3p1d_BF launch: center 11.3, 0 runs done, pass None fail None, next r11, timeout 76 min
+- 17:56 ladder_mtC_3p1d_BF exit 1: 1 runs, pass 11.0 fail None, next r14 not run
+- 17:56 ladder_mtC_3p1d_PK launch: center 11.3, 0 runs done, pass None fail None, next r11, timeout 76 min
+- 17:56 **crash:** ladder_mtC_3p1d_BF exit 1 after r11 (97.3%, pass): at r14 (3,360 conversations) D rank 3 hit CUDA OOM
+  allocating a 264 MiB forward-receive buffer (worker_mt.Link.recv; 253 MiB free). Forward receives on D are bounded by
+  free slots, not by the memory budget (the risk noted in experiment 6's port); with 3 P → 1 D at 14 conv/s the pending
+  handoffs exhausted D's ~4 GiB headroom. The driver went on to mtC 3P1D PK.
+- 17:58 **Decision:** retry once as is (handoff rule), after the driver finishes; if the same rate crashes again, count
+  it as a failed rung through the plan's `known` (no result file is written for it) and let the ladder bisect below
+  it. Alternatives: bound D's forward receives by its budget (a worker change: changes D's admission under overload and
+  the source hash for one series — not comparable), or skip the series (loses its bracket). analyze.py ignores such
+  crash points for the crossing. The queued orig refinement moved after this retry pass.

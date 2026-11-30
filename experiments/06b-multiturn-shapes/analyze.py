@@ -73,8 +73,11 @@ def known_points(plans_dir):
     out = {}
     for path in Path(plans_dir).glob("ladder_*.json"):
         plan = json.loads(path.read_text())
-        if plan.get("known"):
-            out[(plan["shape"], plan["layout"], plan["policy"])] = {float(r): a for r, a in plan["known"].items()}
+        notes = plan.get("known_note", {})
+        # A rate that crashed twice is a failed rung for the ladder only; it has no attainment to interpolate from.
+        pts = {float(r): a for r, a in plan.get("known", {}).items() if "crashed" not in notes.get(r, "")}
+        if pts:
+            out[(plan["shape"], plan["layout"], plan["policy"])] = pts
     return out
 
 
