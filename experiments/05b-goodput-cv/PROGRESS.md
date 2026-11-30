@@ -45,3 +45,7 @@ for analysis. Ports: controller 29610 (constants.py), torchrun master 29620. GPU
   b968826d…, cv 4, seed 1234, tpot_slo_s 0.026, ttft_slo_s 0.443, fail_frac 0.2, source_sha256 d7405061…. Co-tenancy:
   2 samples in the log (21:41:49, 21:42:19), apps = our 4 rank pids, 0 foreign. Early stop fired as designed
   (> 40 known failures → stopped at 110 dispatched; 31.0%, 62/200). Dispatch lag p99 0.56 ms.
+- 21:42 cv start: launches coloc cv [1, 4], 2p2d cv [1, 4], coloc cv [2], 2p2d cv [2]
+- 21:42 cv_coloc_1-4 launch: next {1: (9.5, 1234), 4: (5.0, 1234)}
+- 22:28 cv_coloc_1-4 exit 0
+- 22:28 cv_2p2d_1-4 launch: next {1: (12.0, 1234), 4: (4.0, 1234)}
