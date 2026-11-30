@@ -61,6 +61,7 @@ def bandwidth():
                 if r["prefill"] == "v6e" and float(r["rate_rps"]) == 22 and float(r["bandwidth_gbps"]) <= 100
                 and not r["run"].endswith("repeat")]
     walked = rows("14-walk-the-line/results/measured.csv")
+    real_kv = rows("link-story/results/real_kv.csv")
     jan = {(r["layout"], r["isl"]): float(r["goodput_rps"])
            for r in rows("04-workload-split-flash2/tpot26/goodput.csv")}   # real four-A100 runs, on-node link
     fig, axes = plt.subplots(1, 3, figsize=(11.4, 3.9), sharex=True, sharey=True)
@@ -100,8 +101,12 @@ def bandwidth():
             ax.text(36, mid[-1], "A100 prefill", color=TEXT, fontsize=9.5, fontweight="bold", ha="right", va="center")
         measured = jan[SPLIT[workload]] / jan["coloc", SPLIT[workload][1]]
         ax.plot([xs[-1], ON_NODE_GBPS], [mid[-1]] * 2, color=CACHE, lw=1.2, ls=(0, (1, 2)))
-        ax.plot(ON_NODE_GBPS, measured, "D", ms=7.5, mfc="white", mec=TEXT, mew=1.7, zorder=6)
-        ax.plot(LINK_GBPS, 0, "D", ms=7.5, mfc="white", mec=TEXT, mew=1.7, zorder=6, clip_on=False)
+        ax.plot(ON_NODE_GBPS, measured, "D", ms=7.5, mfc=TEXT, mec=TEXT, mew=1.7, zorder=6)
+        for r in real_kv:   # serving runs that moved real KV across the real link, at Jan's rates
+            if r["workload"] == workload and r["arm"].startswith("real link"):
+                ax.plot(float(r["gbps"]), float(r["rate_rps"]) / float(r["colocated_rps"]), "D", ms=7.5,
+                        mfc=TEXT if float(r["measured_att"]) >= 90 else "white", mec=TEXT, mew=1.7, zorder=6)
+        ax.plot(LINK_GBPS, 0, "^", ms=8, mfc=MUTED, mec=MUTED, zorder=6, clip_on=False)
         ax.set_title(f"{workload}   {NAMES[workload]}", loc="left", fontsize=10.5, color=TEXT, pad=8)
         ax.set_xscale("log")
         ax.set_xlim(0.3, 1000)
@@ -115,7 +120,8 @@ def bandwidth():
         ax.grid(axis="x", visible=False)
         ax.set_xlabel("Link bandwidth (Gb/s)")
     axes[0].set_ylabel("Sustainable request rate,\nsplit ÷ colocated")
-    axes[0].text(LINK_GBPS, 0.1, "our link", color=TEXT, fontsize=9, va="bottom", ha="center")
+    axes[0].text(LINK_GBPS, 0.1, "our link\ntoday", color=MUTED, fontsize=9, va="bottom", ha="center", linespacing=1.2)
+    axes[0].text(0.42, 0.64, "real KV,\nreal link", color=TEXT, fontsize=9, va="top", ha="left", linespacing=1.2)
     axes[0].text(ON_NODE_GBPS, 0.72, "measured\non-node", color=TEXT, fontsize=9, va="top", ha="center", linespacing=1.2)
     axes[0].text(0.45, 1.06, "colocated", color=TEXT, fontsize=9.5, va="bottom")
     axes[1].text(0.4, 2.45, "dashed: the same with\na 200 ms round trip\nbetween sites", color=MUTED, fontsize=8.5,
@@ -124,7 +130,7 @@ def bandwidth():
                  x=0.065, y=1.14, ha="left", fontsize=13.5, fontweight="bold")
     fig.text(0.065, 0.965, "Lines: predicted from measured compute, one shared link between prefill and decode. "
              "Dots: real compute behind the modelled link, filled where 90% of requests\nmet both latency limits: "
-             "10% under and 10% over the line, and at the colocated rate around the crossing. Diamonds: real links.", ha="left", va="bottom", fontsize=9.5, color=MUTED, linespacing=1.3)
+             "10% under and 10% over the line, and at the colocated rate around the crossing. Diamonds: real KV bytes.", ha="left", va="bottom", fontsize=9.5, color=MUTED, linespacing=1.3)
     fig.subplots_adjust(wspace=0.08)
     fig.savefig(HERE / "figures/bandwidth.png")
     plt.close(fig)
