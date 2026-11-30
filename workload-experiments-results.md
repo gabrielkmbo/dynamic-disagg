@@ -19,6 +19,30 @@ layout stays at or above 90% at CV ≥ 4 in any workload.
   - Live headers record TPOT 97.2 ms (`slo.py` copied unchanged); all results are re-scored at 26 ms.
   - B 1P3D was predicted unstable but is stable by the rule (overloaded, with a bounded queue).
 
+## Experiment 5b: workload B goodput vs CV, 2P2D vs coloc. [results](experiments/05b-goodput-cv/results.md)
+
+**Verdict: confirmed.** For workload B the optimal layout switches from 2P2D to colocated as burstiness rises. Each rate
+was pooled over two 1,000-request schedules, then the ladder bracketed it and bisected once. Goodput brackets (last
+pass / first fail, req/s):
+
+| | coloc | 2P2D |
+|---|---|---|
+| CV 1 | 8.8 / 9.5 | 12.0 / 13.0 |
+| CV 2 | 8.1 / 8.6 | 7.5 / 8.1 |
+| CV 4 | 3.5 / 3.9 | < 1.6 (fails at the ladder's floor) |
+
+- **Why it switches:** at CV 4, 2P2D's two prefill GPUs can't clear the near-simultaneous bursts within the TTFT SLO at
+  any rate. Colocated is TPOT-bound at low CV and TTFT-bound at CV 4.
+- **Against experiment 4 at CV 1:** 2P2D 12.15 (crossing) vs 12.23.
+- **GPU time:** about 1.7 h. All 35 runs share one `source_sha256`, with 0 foreign GPU samples.
+- **Deviations and decisions:**
+  - TPOT 26 ms set in `run.py`;
+  - a port bug fixed before the gate re-run;
+  - the smoke run uses the first 200 of the 1,000-request schedule;
+  - 2P2D CV 4 reported as a bound;
+  - the source hash covers only the code that runs.
+- **Raw data:** `/home/team/jan/dynamic-disagg/experiments/05b-goodput-cv/raw/`.
+
 ## Experiment 6: multi-turn KV policies. [results](experiments/06-multiturn/results.md)
 
 All 11 series are bracketed in round 1; round 2 added nothing. Goodput in conversations/s:

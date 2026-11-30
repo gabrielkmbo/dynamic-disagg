@@ -115,8 +115,15 @@ def figures(S, out):
         rows = [S.get((lay, cv)) for cv in CVS]
         for x, s in zip(xs, rows):
             if s and s["last_pass"] is not None and s["first_fail"] is not None:
-                ax.plot([x, x], [s["last_pass"], s["first_fail"]], color=COLORS[lay], lw=6, alpha=0.35,
+                ax.plot([x, x], [s["last_pass"], s["first_fail"]], color=COLORS[lay], lw=7, alpha=0.6,
                         solid_capstyle="butt")
+        for x, s in zip(xs, rows):   # unbracketed below: an upper bound at its lowest failing rate
+            if s and s["last_pass"] is None and s["first_fail"] is not None:
+                ax.annotate("", xy=(x, s["first_fail"] * 0.55), xytext=(x, s["first_fail"]),
+                            arrowprops=dict(arrowstyle="->", color=COLORS[lay], lw=2))
+                ax.scatter([x], [s["first_fail"]], color=COLORS[lay], marker="_", s=200, lw=3)
+                ax.annotate(f"< {s['first_fail']:g} (fails at the ladder floor)", (x, s["first_fail"]),
+                            xytext=(-6, 8), textcoords="offset points", fontsize=7.5, ha="right", color="#333")
         ys = [s["crossing"] if s and s["crossing"] is not None else float("nan") for s in rows]
         ax.plot(xs, ys, color=COLORS[lay], lw=2, marker=MARKERS[lay], ms=8, mec="white", mew=1.5,
                 label=f"{NAMES[lay]} (bar: last pass to first fail; marker: 90% crossing)")
@@ -144,7 +151,7 @@ def figures(S, out):
                     marker=MARKERS[lay], ms=8, mec="white", mew=1.5, label=f"{NAMES[lay]} (pooled)")
             for v in vs:
                 for seed, a in v["seeds"].items():
-                    ax.scatter([v["rate"]], [a], color=COLORS[lay], s=14, alpha=0.5, marker="x")
+                    ax.scatter([v["rate"]], [a], color=COLORS[lay], s=22, alpha=0.8, marker="x", zorder=4)
         ax.axhline(90, ls="--", color="#777", lw=1)
         ax.set_title(f"CV {cv}", fontsize=10)
         ax.set_xlabel("rate (req/s)")
@@ -152,7 +159,9 @@ def figures(S, out):
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)
         ax.legend(fontsize=7.5, frameon=False, loc="lower left")
-    axes[0].set_ylabel("attainment (%), TTFT 443 ms and TPOT 26 ms (x: per seed)")
+    axes[0].set_ylabel("joint attainment (%)")
+    fig.suptitle("Workload B, TTFT 443 ms and TPOT 26 ms: pooled over 2 seeds (line), per seed (x); dashed 90%",
+                 fontsize=9)
     fig.tight_layout()
     fig.savefig(out / "attainment_rate.png", dpi=150)
     fig.savefig(out / "attainment_rate.pdf")

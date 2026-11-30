@@ -59,3 +59,6 @@ for analysis. Ports: controller 29610 (constants.py), torchrun master 29620. GPU
   design; the ladder floor isn't extended (fixed before the first launch).
 - 23:08 cv_coloc_2 exit 0
 - 23:08 cv_2p2d_2 launch: next {2: (7.5, 1234)}
+- 23:21 cv_2p2d_2 exit 0
+- 23:21 cv end
+- 23:23 all 6 series done (23:21); analyze.py: verdict confirmed; results.md written; root report section added.

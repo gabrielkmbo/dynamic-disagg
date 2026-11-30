@@ -51,6 +51,56 @@
     }
    ]
   },
+  "coloc_cv2": {
+   "layout": "coloc",
+   "cv": 2,
+   "center": 7.5,
+   "last_pass": 8.1,
+   "first_fail": 8.6,
+   "crossing": 8.358695652173912,
+   "done": true,
+   "views": [
+    {
+     "rate": 7.5,
+     "passed": true,
+     "pooled_pct": 98.85,
+     "seeds": {
+      "1234": 99.6,
+      "2345": 98.1
+     },
+     "tags": {
+      "1234": "coloc_cv2_r7.5_s1234",
+      "2345": "coloc_cv2_r7.5_s2345"
+     }
+    },
+    {
+     "rate": 8.6,
+     "passed": false,
+     "pooled_pct": 84.45,
+     "seeds": {
+      "1234": 84.7,
+      "2345": 84.2
+     },
+     "tags": {
+      "1234": "coloc_cv2_r8.6_s1234",
+      "2345": "coloc_cv2_r8.6_s2345"
+     }
+    },
+    {
+     "rate": 8.1,
+     "passed": true,
+     "pooled_pct": 95.95,
+     "seeds": {
+      "1234": 97.0,
+      "2345": 94.9
+     },
+     "tags": {
+      "1234": "coloc_cv2_r8.1_s1234",
+      "2345": "coloc_cv2_r8.1_s2345"
+     }
+    }
+   ]
+  },
   "coloc_cv4": {
    "layout": "coloc",
    "cv": 4,
@@ -160,6 +210,56 @@
     }
    ]
   },
+  "2p2d_cv2": {
+   "layout": "2p2d",
+   "cv": 2,
+   "center": 7.5,
+   "last_pass": 7.5,
+   "first_fail": 8.1,
+   "crossing": 7.764406779661016,
+   "done": true,
+   "views": [
+    {
+     "rate": 7.5,
+     "passed": true,
+     "pooled_pct": 91.3,
+     "seeds": {
+      "1234": 91.2,
+      "2345": 91.4
+     },
+     "tags": {
+      "1234": "2p2d_cv2_r7.5_s1234",
+      "2345": "2p2d_cv2_r7.5_s2345"
+     }
+    },
+    {
+     "rate": 8.6,
+     "passed": false,
+     "pooled_pct": 85.85,
+     "seeds": {
+      "1234": 85.6,
+      "2345": 86.1
+     },
+     "tags": {
+      "1234": "2p2d_cv2_r8.6_s1234",
+      "2345": "2p2d_cv2_r8.6_s2345"
+     }
+    },
+    {
+     "rate": 8.1,
+     "passed": false,
+     "pooled_pct": 88.35,
+     "seeds": {
+      "1234": 88.0,
+      "2345": 88.7
+     },
+     "tags": {
+      "1234": "2p2d_cv2_r8.1_s1234",
+      "2345": "2p2d_cv2_r8.1_s2345"
+     }
+    }
+   ]
+  },
   "2p2d_cv4": {
    "layout": "2p2d",
    "cv": 4,
@@ -235,8 +335,8 @@
   "d7405061f78b"
  ],
  "cotenancy": {
-  "runs": 23,
+  "runs": 35,
   "runs_with_foreign": 0,
-  "samples": 152
+  "samples": 212
  }
 }
