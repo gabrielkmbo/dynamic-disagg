@@ -42,10 +42,11 @@ v6e() {   # bandwidth, rate, requests: rank 0 decodes on an A100, ranks 1 to 3 p
 }
 
 # bandwidth (Gb/s), then rate and requests at 0.9 and at 1.1 times the v6e line (CARD.md).
-while read -r bw lo nlo hi nhi; do
-    v6e "$bw" "$lo" "$nlo"
-    v6e "$bw" "$hi" "$nhi"
-done <<'POINTS'
+# The list is read on descriptor 3: run_cross_host.sh's ssh would swallow it from standard input.
+while read -r bw lo nlo hi nhi <&3; do
+    v6e "$bw" "$lo" "$nlo" < /dev/null
+    v6e "$bw" "$hi" "$nhi" < /dev/null
+done 3<<'POINTS'
 20 6.41 385 7.84 471
 36 12.12 728 14.81 889
 50 16.27 977 19.89 1194
