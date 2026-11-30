@@ -247,3 +247,41 @@ wording below is Claude's and Andrew agreed to it the same day. Figure:
 
 - The same walk with v6e prefill for C, if the heterogeneous curve is to
   carry dots as well.
+
+## 7. Extension: the line with v6e prefill (workload C)
+
+Designed 2026-11-30, asked for by Andrew ("run 2 and 3 while the gpus are
+free"); it is the first item under Next above. Not run yet.
+
+- Claim: with prefill on three v6e chips and decode on one A100, the split's
+  sustainable rate is within 10% of the v6e line at 20, 36, 50, 70 and
+  100 Gb/s: the run at 0.9 times the line passes and the run at 1.1 times
+  fails.
+- What it adds: the heterogeneous curve on the bandwidth figure has real
+  runs at two rates only (experiment 10). As above, the link is the model's
+  own pipe, so this is evidence about v6e and A100 compute running together,
+  across two hosts.
+- Prediction, before running (calculator, v6e prefill profile, seed 1234):
+
+  | Bandwidth (Gb/s) | Line (req/s) | 0.9 x: rate, attainment | 1.1 x: rate, attainment |
+  |---:|---:|---|---|
+  | 20 | 7.13 | 6.41, 97.7% | 7.84, 62.2% |
+  | 36 | 13.46 | 12.12, 98.5% | 14.81, 54.7% |
+  | 50 | 18.08 | 16.27, 99.4% | 19.89, 65.7% |
+  | 70 | 23.15 | 20.84, 96.6% | 25.47, 68.2% |
+  | 100 | 25.22 | 22.70, 97.1% | 27.74, 57.5% |
+
+  Claude: 10 of 10 on the predicted side, with the 0.9 times runs at 70 and
+  100 Gb/s landing 3 to 4 points under their predicted values, as experiment
+  10's runs at 22 req/s did (controller in the decoder's process, late
+  handoffs). That makes 70 Gb/s at 0.9 times the closest call: about 93%.
+  Andrew stated no prediction.
+- Dropped: 14 Gb/s (94.8% against 70.3% on 248 and 303 requests, and the ramp
+  does not depend on the prefill hardware).
+- Design: as experiment 10 (`scripts/run_cross_host.sh`, shared pipe, 50 us),
+  seed 1234, 60 s runs, 10 runs, about 25 minutes on both hosts. Launcher
+  `run_v6e.sh`; it refuses to start while the GPUs or the TPU VM are in use.
+  `score.py` scores these runs with the v6e prefill profile.
+- Checks: as section 5, and TTFT p50 is one v6e prefill (65 to 70 ms) in the
+  passing runs. Late control messages are counted; experiment 10 saw late
+  handoffs in this layout, so they are expected and reported.
