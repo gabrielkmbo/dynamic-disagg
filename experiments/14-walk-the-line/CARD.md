@@ -251,7 +251,7 @@ wording below is Claude's and Andrew agreed to it the same day. Figure:
 ## 7. Extension: the line with v6e prefill (workload C)
 
 Designed 2026-11-30, asked for by Andrew ("run 2 and 3 while the gpus are
-free"); it is the first item under Next above. Not run yet.
+free"); it is the first item under Next above. Run the same night.
 
 - Claim: with prefill on three v6e chips and decode on one A100, the split's
   sustainable rate is within 10% of the v6e line at 20, 36, 50, 70 and
@@ -285,3 +285,31 @@ free"); it is the first item under Next above. Not run yet.
 - Checks: as section 5, and TTFT p50 is one v6e prefill (65 to 70 ms) in the
   passing runs. Late control messages are counted; experiment 10 saw late
   handoffs in this layout, so they are expected and reported.
+
+### Observed values (2026-11-30, 01:03 to 01:19 UTC; interpretation pending)
+
+Ten runs on one A100 and three v6e chips, both hosts free of other jobs. The
+first launch stopped after two runs: `run_cross_host.sh`'s ssh read the rest
+of the launcher's point list from standard input. The list is now read on
+its own descriptor and the other eight ran on a second launch; no run was
+repeated. Raw rows: `~/andrew/link-map-gpu/walk/`; `results/measured.csv`
+and `results/runs.tar.gz` hold all 36 runs of this card.
+
+| Bandwidth (Gb/s) | 0.9 x: predicted, observed | 1.1 x: predicted, observed | Late handoffs (0.9 x, 1.1 x) |
+|---:|---|---|---|
+| 20 | 97.7%, 98.4% | 62.2%, 62.2% | 6, 9 |
+| 36 | 98.5%, 98.4% | 54.7%, 51.7% | 23, 21 |
+| 50 | 99.4%, 99.8% | 65.7%, 60.7% | 29, 32 |
+| 70 | 96.6%, 95.4% | 68.2%, 49.0% | 35, 17 |
+| 100 | 97.1%, 95.1% | 57.5%, 39.5% | 26, 19 |
+
+- All ten runs are on the predicted side of 90%. The 0.9 times runs at 70
+  and 100 Gb/s are 1.1 and 2.1 points under their predicted values, where 3
+  to 4 points were predicted.
+- TPOT failures at 1.1 times, observed against predicted: 178 / 177, 429 /
+  401, 469 / 407, 780 / 471, 1,008 / 699. No run failed TTFT; 3 to 15 TTFT
+  failures were predicted per run.
+- Checks: TTFT p50 is 66.1 to 66.5 ms in every run (one v6e prefill).
+  Requests in equal requests out. The busiest 50 deliveries are at least
+  0.988 transfer times apart (0.988 at 70 Gb/s, 1.1 times; 0.992 or more
+  elsewhere). Dispatch messages late: 0 to 7 per run.
