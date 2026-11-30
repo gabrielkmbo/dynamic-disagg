@@ -5,7 +5,7 @@ Host ee339-team-wu-yu-sun, branch jan/workload-experiments (start at 602dcff, "5
 for analysis. Ports: controller 29610 (constants.py), torchrun master 29620. GPU poll 30 s.
 
 - 21:36 start; tip 602dcff has HANDOFF-5b.md and the "Experiment 5b" section. GPUs idle.
-- 21:55 port (CPU): experiments/05b-goodput-cv/ from experiment 5's run.py, slo.py, make_traces.py, stage.py:
+- 21:39 port (CPU): experiments/05b-goodput-cv/ from experiment 5's run.py, slo.py, make_traces.py, stage.py:
   - make_traces.py: schedules on demand per (CV, seed, rate), n = 1000, exactly experiment 5's generator per seed;
     realized gap CV (independent of rate): CV 1 → 0.977 / 1.085, CV 2 → 1.942 / 2.018, CV 4 → 3.692 / 3.883 for seeds
     1234 / 2345 (recorded, not regenerated);
@@ -21,6 +21,6 @@ for analysis. Ports: controller 29610 (constants.py), torchrun master 29620. GPU
     (raw/first_launch_epoch); crash rule (relaunch once; a (rate, seed) that crashes twice counts its rate as failed);
   - analyze.py: replays the ladders, brackets, crossings, verdict (criterion as in the design doc), failure causes,
     co-tenancy summary, goodput_cv.csv, series.csv, goodput_cv.png, attainment_rate.png.
-- 21:55 CPU check on synthetic run files (outside raw/): ladders bracket and bisect once, the seed gate skips seed
+- 21:39 CPU check on synthetic run files (outside raw/): ladders bracket and bisect once, the seed gate skips seed
   2345 below 80%, a foreign-sample run is rerun once (_v2), verdict computed. `stage.py cv --dry`: first rates
   coloc CV 1 9.5, CV 4 5.0; 2P2D CV 1 12.0, CV 4 4.0; coloc CV 2 7.5; 2P2D CV 2 7.5 (all seed 1234).
