@@ -286,6 +286,18 @@ Against the pass marks (10% since 2026-11-29; 6% and 5% as first written):
 | Bandwidth needed at p90 against `B_N` | -5.7% | -7.3% | -10.6% |
 | Gap between the two lone passes (the yardstick) | 3.9% | 9.5% | 4.0% |
 
+- 2026-11-30, after the rerun's result, asked for by Andrew: the rerun's
+  queued stage is repeated at another time of day (about 01:00 UTC) at 16
+  streams, and run for the first time in steady state at 8 streams, while no
+  job is on the A100s or TPUs. Same stages and loads; rows in
+  `results/rerun-1130/`. It answers two things the result left open: how far
+  the link's level moves, and whether the pipe holds at another stream count.
+  Prediction, before running (Claude's; Andrew stated none): at both stream
+  counts and both loads the bandwidth the pipe needs at p90 is within 5% of
+  the sustained rate. No level is predicted for the link: between 6 and
+  10 Gb/s at 16 streams and 3.5 and 5.3 Gb/s at 8 would repeat what has been
+  seen. False if the pipe needs more than 10% less than the sustained rate.
+
 ## Rerun of the queued stage, observed values (2026-11-29, 20:59 to 21:03 UTC; interpretation pending)
 
 Run by `run.sh --rerun` once no job was on the A100s or the TPUs; 16 streams,

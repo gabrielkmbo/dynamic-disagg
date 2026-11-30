@@ -19,7 +19,9 @@ fi
 if [[ ${1:-} == --rerun ]]; then
     # The queue stage again (CARD.md, 2026-11-29): 16 streams, load set from the sustained
     # rate, about 185 GB. Another job's CPU load lowers the rate, so it waits for idle chips.
-    out=$out/rerun streams="16" plan="--warm 3 --lone 5 --idle 0 --burst 12 --replay 300 --rho 0.8 0.9"
+    # RERUN_DIR names another directory under results/, RERUN_STREAMS other stream counts.
+    out=$out/${RERUN_DIR:-rerun} streams="${RERUN_STREAMS:-16}"
+    plan="--warm 3 --lone 5 --idle 0 --burst 12 --replay 300 --rho 0.8 0.9"
     busy=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader)
     [[ -z $busy ]] || { echo "GPUs are in use (pids $(echo $busy)), not starting" >&2; exit 1; }
     busy=$("${peer[@]}" "ps -eo user:20,args | grep -E '[j]ax|[s]im.tpu|[m]ixed_serving|[n]ative_tpu|[p]hysical_' || true")
