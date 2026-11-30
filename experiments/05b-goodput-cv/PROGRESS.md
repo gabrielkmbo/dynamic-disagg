@@ -57,3 +57,5 @@ for analysis. Ports: controller 29610 (constants.py), torchrun master 29620. GPU
   schedule's bursts (gamma shape 1/16, most gaps ≈ 0) stay hundreds of near-simultaneous arrivals at any rate, and two
   P GPUs (~113 ms per 1728-token prefill) can't clear one inside 443 ms. Reported as a bound (goodput < 1.6) per the
   design; the ladder floor isn't extended (fixed before the first launch).
+- 23:08 cv_coloc_2 exit 0
+- 23:08 cv_2p2d_2 launch: next {2: (7.5, 1234)}
