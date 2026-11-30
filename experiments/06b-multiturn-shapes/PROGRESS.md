@@ -156,3 +156,18 @@ Host ee339-team-wu-yu-sun, branch jan/workload-experiments (start at 5287255, "6
   it. Alternatives: bound D's forward receives by its budget (a worker change: changes D's admission under overload and
   the source hash for one series — not comparable), or skip the series (loses its bracket). analyze.py ignores such
   crash points for the crossing. The queued orig refinement moved after this retry pass.
+- 18:11 ladder_mtC_3p1d_PK exit 0: 4 runs, pass 12.0 fail 13.0
+- 18:11 run: shape mtC done
+- 18:11 run chain done
+- 18:11 retry pass for unfinished mtC series (crash rule)
+- 18:11 ladder_mtC_3p1d_BF launch: center 11.3, 1 runs done, pass 11.0 fail None, next r14, timeout 76 min
+- 18:14 ladder_mtC_3p1d_BF exit 0: 3 runs, pass 11.0 fail 12.0
+- 18:14 retry pass done
+- 18:14 **Decision:** optional orig refinement started (fits before the 14 h cutoff at 22:35 UTC)
+- 18:14 orig start: bisection from experiment 6's round 1 brackets
+- 18:14 ladder_orig_coloc_R launch: center 3.93, 0 runs done, pass 3.9 fail 5.2, next r4.5, timeout 76 min
+- 18:14 retry of mtC 3P1D BF (same code, same plan): r14 ran without a crash (early stop, 0.9%), so the OOM was a
+  timing-dependent pile-up, not deterministic; bisection r12 failed (36.3%, early stop); the second bisection's
+  midpoint 11.5 rounds to 12 (already tested) and is skipped by the ladder rule. Bracket 11.0 / 12.0. No rate needed
+  the "counted as failed" fallback. **All 33 series bracketed and bisected** (09:11–18:14, ≈ 9.05 h).
+- 18:15 shape mtC done; analyze.py → figures/mtC/, goodput_vs_shape, CSVs.

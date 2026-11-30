@@ -3,5 +3,7 @@
   "shape": "mtC",
   "layout": "3p1d",
   "policy": "BF",
-  "center": 11.347667649933232
+  "center": 11.347667649933232,
+  "known": {},
+  "known_note": {}
 }
