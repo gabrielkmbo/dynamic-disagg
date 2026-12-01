@@ -51,6 +51,8 @@ th, td { text-align: left; vertical-align: top; padding: 0.55rem 0.9rem 0.55rem 
 th { font-weight: 600; color: var(--muted); font-size: 0.78rem; letter-spacing: 0.05em; text-transform: uppercase; white-space: normal; }
 tr:last-child td { border-bottom: 0; }
 .checks { display: flex; flex-direction: column; gap: 0.7rem; }
+figcaption { color: #5f666e; font-size: 0.85rem; padding-top: 0.6rem; }
+figcaption code { font-family: var(--mono); font-size: 0.82rem; color: #17191c; }
 figure { margin: 0; background: #ffffff; border: 1px solid var(--rule); border-radius: 6px; padding: 0.75rem; }
 figure img { display: block; width: 100%; height: auto; }
 figure.narrow img { max-width: 600px; margin: 0 auto; }
@@ -327,5 +329,21 @@ figure.narrow img { max-width: 600px; margin: 0 auto; }
     <p><b>One at a time.</b> The y axis is the round trip of a small message; the latency α of a cache (31 to 47 ms on our link) does not move the vertical lines. We have not modelled both kinds on one link together: there, a drafter call would queue behind caches.</p>
     <p><b>On our link, one case pays:</b> a remote SD drafter on A, by about 10%.</p>
   </div>
+</section>
+
+<section class="part">
+  <div class="step">Appendix · Figures for slides</div>
+  <h1>Every figure, as the plot alone</h1>
+  <p>The seven figures above without their titles, subtitles, panel headings and notes. Each file name is under its figure; the full copy has the same name without <code>-plot</code>.</p>
+</section>
+
+<section>
+  <figure><img src="figures/draft-link-rules-plot.png" alt="Twelve rows, one per request's cache, on a time axis, under a key that shows one cache from sent to received: wait, cross, latency."><figcaption>Part 1 · <code>figures/draft-link-rules-plot.png</code> · the link model on twelve real caches: sent, wait, cross, latency, received</figcaption></figure>
+  <figure><img src="figures/draft-link-test-plot.png" alt="A scatter of measured delay against modelled delay with a dotted diagonal."><figcaption>Part 1 · <code>figures/draft-link-test-plot.png</code> · measured against modelled delay, 1,500 caches of five real runs</figcaption></figure>
+  <figure><img src="figures/draft-predict-point-plot.png" alt="Left: SLO attainment against request rate for five link bandwidths and colocated, each goodput ringed. Right: the goodputs over the colocated goodput as points on the line."><figcaption>Part 2 · <code>figures/draft-predict-point-plot.png</code> · how one point of the PD disagg line is made: workload B's goodput at five link bandwidths and colocated</figcaption></figure>
+  <figure><img src="figures/draft-predict-lines-plot.png" alt="Three panels of goodput ratio against link bandwidth, with the break-even at 20 and 29 gigabits per second dropped to the axis."><figcaption>Part 2 · <code>figures/draft-predict-lines-plot.png</code> · goodput ratio, disagg over coloc, against link bandwidth for A, B and C</figcaption></figure>
+  <figure><img src="figures/draft-drafter-point-plot.png" alt="Left: TPOT against round trip, a straight line from t zero meeting the greedy TPOT at 44 milliseconds. Right: the same as a speedup."><figcaption>Part 3 · <code>figures/draft-drafter-point-plot.png</code> · how the SD line is made: TPOT and TPOT speedup against round trip, workload A</figcaption></figure>
+  <figure><img src="figures/draft-drafter-lines-plot.png" alt="Three panels of TPOT speedup against round trip for SD and SSD, with break-evens dropped to the axis."><figcaption>Part 3 · <code>figures/draft-drafter-lines-plot.png</code> · TPOT speedup over greedy against round trip, SD and SSD, for A, B and C</figcaption></figure>
+  <figure><img src="figures/draft-map-plot.png" alt="Three panels of round trip against link bandwidth with horizontal SD and SSD break-even lines, a vertical PD disagg break-even line on B and C, and a dot for our link."><figcaption>Part 4 · <code>figures/draft-map-plot.png</code> · the break-evens on link bandwidth against round trip, with our link</figcaption></figure>
 </section>
 </main>

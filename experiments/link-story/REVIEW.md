@@ -836,7 +836,11 @@ Andrew asked for the same treatment for the SD and SSD drafter section.
 ## Figures, for the slides
 
 All in `figures/`. Each has a full copy and a plot-only copy (`-plot.png`). The
-published article, whose source is `page.html`, uses the full copies.
+published article, whose source is `page.html`, uses the full copies in Parts 1
+to 4 and shows the plot-only copies, with their file names, in an appendix
+(Andrew, 2026-12-01: they should all be on the published site, since the slides
+will be made from them). All fourteen files are published with the page under
+the same `figures/` paths.
 
 | Part | Full copy | Plot only | Shows | Script |
 |---|---|---|---|---|
