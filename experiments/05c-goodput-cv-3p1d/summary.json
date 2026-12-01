@@ -1,0 +1,142 @@
+{
+ "verdict": "refuted",
+ "series": {
+  "3p1d_cv1": {
+   "layout": "3p1d",
+   "cv": 1,
+   "center": 5.8,
+   "last_pass": 5.8,
+   "first_fail": 6.2,
+   "crossing": 5.829801324503311,
+   "done": true,
+   "extension": false,
+   "views": [
+    {
+     "rate": 5.8,
+     "passed": true,
+     "pooled_pct": 94.5,
+     "seeds": {
+      "1234": 94.3,
+      "2345": 94.7
+     },
+     "tags": {
+      "1234": "3p1d_cv1_r5.8_s1234",
+      "2345": "3p1d_cv1_r5.8_s2345"
+     }
+    },
+    {
+     "rate": 6.7,
+     "passed": false,
+     "pooled_pct": 6.9,
+     "seeds": {
+      "1234": 6.9
+     },
+     "tags": {
+      "1234": "3p1d_cv1_r6.7_s1234"
+     }
+    },
+    {
+     "rate": 6.2,
+     "passed": false,
+     "pooled_pct": 34.1,
+     "seeds": {
+      "1234": 34.1
+     },
+     "tags": {
+      "1234": "3p1d_cv1_r6.2_s1234"
+     }
+    }
+   ]
+  },
+  "3p1d_cv4": {
+   "layout": "3p1d",
+   "cv": 4,
+   "center": 2.6,
+   "last_pass": 1.4,
+   "first_fail": 1.6,
+   "crossing": 1.5,
+   "done": true,
+   "extension": false,
+   "views": [
+    {
+     "rate": 2.6,
+     "passed": false,
+     "pooled_pct": 83.3,
+     "seeds": {
+      "1234": 85.9,
+      "2345": 80.7
+     },
+     "tags": {
+      "1234": "3p1d_cv4_r2.6_s1234",
+      "2345": "3p1d_cv4_r2.6_s2345"
+     }
+    },
+    {
+     "rate": 2.2,
+     "passed": false,
+     "pooled_pct": 86.3,
+     "seeds": {
+      "1234": 88.4,
+      "2345": 84.2
+     },
+     "tags": {
+      "1234": "3p1d_cv4_r2.2_s1234",
+      "2345": "3p1d_cv4_r2.2_s2345"
+     }
+    },
+    {
+     "rate": 1.8,
+     "passed": false,
+     "pooled_pct": 88.35,
+     "seeds": {
+      "1234": 89.5,
+      "2345": 87.2
+     },
+     "tags": {
+      "1234": "3p1d_cv4_r1.8_s1234",
+      "2345": "3p1d_cv4_r1.8_s2345"
+     }
+    },
+    {
+     "rate": 1.4,
+     "passed": true,
+     "pooled_pct": 90.25,
+     "seeds": {
+      "1234": 91.3,
+      "2345": 89.2
+     },
+     "tags": {
+      "1234": "3p1d_cv4_r1.4_s1234",
+      "2345": "3p1d_cv4_r1.4_s2345"
+     }
+    },
+    {
+     "rate": 1.6,
+     "passed": false,
+     "pooled_pct": 89.75,
+     "seeds": {
+      "1234": 90.7,
+      "2345": 88.8
+     },
+     "tags": {
+      "1234": "3p1d_cv4_r1.6_s1234",
+      "2345": "3p1d_cv4_r1.6_s2345"
+     }
+    }
+   ]
+  }
+ },
+ "exp4_cv1": {
+  "coloc": 9.5,
+  "2p2d": 12.23,
+  "3p1d": 5.76
+ },
+ "source_sha256": [
+  "2b425e06d8aa"
+ ],
+ "cotenancy": {
+  "runs": 14,
+  "runs_with_foreign": 0,
+  "samples": 204
+ }
+}

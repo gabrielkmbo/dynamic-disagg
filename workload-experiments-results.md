@@ -43,6 +43,26 @@ pass / first fail, req/s):
   - the source hash covers only the code that runs.
 - **Raw data:** `/home/team/jan/dynamic-disagg/experiments/05b-goodput-cv/raw/`.
 
+## Experiment 5c: workload B goodput vs CV for 3P1D. [results](experiments/05c-goodput-cv-3p1d/results.md)
+
+**Verdict: refuted** under the criterion fixed before the runs: no 2P2D → 3P1D switch.
+- **CV 1:** 3P1D brackets at 5.8 / 6.2 req/s (crossing 5.83; experiment 4 had 5.76), far below 2P2D's 12.0.
+- **CV 4:** 3P1D brackets at 1.4 / 1.6 (crossing 1.50, pooled 90.25% vs 89.75%). It fails at 1.6 and above, which the
+  criterion counts as refuting.
+
+3P1D does beat 2P2D at CV 4 against 5b's extended bound (< 0.4), but coloc (3.5 / 3.9) beats both. The larger prefill
+pool helps against bursts, though not enough. At CV 1, 3P1D's single decode GPU makes it the weakest of the three
+layouts (TPOT-bound).
+
+- **GPU time:** 1.72 h, 14 runs plus the smoke. One `source_sha256`, 0 foreign GPU samples.
+- **Decisions:**
+  - CV 2 skipped by the 1.5 h rule;
+  - the verdict is kept at the fixed 1.6 threshold, with the extension reported only as context;
+  - the 1.6 boundary is read literally;
+  - the figure leaves a gap at the unmeasured CV 2;
+  - only code was copied from 5b.
+- **Raw data:** `/home/team/jan/dynamic-disagg/experiments/05c-goodput-cv-3p1d/raw/`.
+
 ## Experiment 6: multi-turn KV policies. [results](experiments/06-multiturn/results.md)
 
 All 11 series are bracketed in round 1; round 2 added nothing. Goodput in conversations/s:

@@ -156,12 +156,17 @@ def fig_3layouts(S, out):
                 xs.append(cv)
                 ys.append(X)
             elif P is None and F is not None:
-                ax.annotate("", xy=(cv, F * 0.5), xytext=(cv, F), arrowprops=dict(arrowstyle="->", color=COLORS[lay], lw=2))
+                ax.annotate("", xy=(cv, 0.02), xytext=(cv, F), arrowprops=dict(arrowstyle="->", color=COLORS[lay], lw=2))
                 ax.scatter([cv], [F], color=COLORS[lay], marker="_", s=220, lw=3)
-                ax.annotate(f"{NAMES[lay]} < {F:g}", (cv, F), xytext=(8, 0), textcoords="offset points", fontsize=7.5,
-                            va="center", color="#333")
-        ax.plot(xs, ys, color=COLORS[lay], lw=2, marker=MARKERS[lay], ms=8, mec="white", mew=1.5,
-                label=NAMES[lay] + (" (5c)" if lay == "3p1d" else " (5b)"), zorder=3)
+                ax.annotate(f"{NAMES[lay]} < {F:g}\n(unbracketed)", (cv, F), xytext=(-10, 14), textcoords="offset points",
+                            fontsize=7.5, ha="right", color="#333")
+        # join only neighbouring CVs: a CV that wasn't measured (3P1D CV 2) leaves a gap, not a line through it
+        idx = [CVS.index(x) for x in xs]
+        for i in range(len(xs) - 1):
+            if idx[i + 1] == idx[i] + 1:
+                ax.plot(xs[i:i + 2], ys[i:i + 2], color=COLORS[lay], lw=2, zorder=3)
+        ax.plot(xs, ys, color=COLORS[lay], lw=0, marker=MARKERS[lay], ms=8, mec="white", mew=1.5,
+                label=NAMES[lay] + (" (5c)" if lay == "3p1d" else " (5b)"), zorder=4)
     ax.set_xscale("log", base=2)
     ax.set_xticks(CVS, [str(c) for c in CVS])
     ax.set_xlabel("CV of inter-arrival gaps")

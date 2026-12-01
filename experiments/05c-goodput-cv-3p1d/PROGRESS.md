@@ -27,3 +27,15 @@ fail 13.0; CV 4 first fail 1.6, unbracketed below):
   realized CV 3.698). Header layout 3p1d, engine=flash2, nccl_max_p2p_nchannels=4, model_revision b968826d…, cv 4,
   seed 1234, arrival_sha256 1a3d41d2…, tpot_slo_s 0.026, ttft_slo_s 0.443, fail_frac 0.2, source_sha256 2b425e06….
   Co-tenancy: 3 samples, our 4 rank pids only, 0 foreign. Attainment 90.0% (180/200), no early stop.
+- 01:39 cv start: launches 3p1d cv [1, 4], 3p1d cv [2]
+- 01:39 cv_3p1d_1-4 launch: next {1: (5.8, 1234), 4: (2.6, 1234)}
+- 03:20 cv_3p1d_1-4 exit 0
+- 03:20 **Decision:** CV 2 launch skipped: 5c GPU time 1.72 h >= 1.5 h (rule)
+- 03:20 cv end
+- 03:20 launch 1 done (01:39–03:20): 3P1D CV 1 pass 5.8 / fail 6.2 (crossing 5.83); CV 4 pass 1.4 / fail 1.6
+  (crossing 1.50; pooled 90.25% / 89.75%). 14 runs, 0 foreign co-tenancy samples (204 samples), one source hash.
+- 03:20 **Decision:** CV 2 launch skipped (5c GPU time 1.72 h ≥ 1.5 h, the user's rule).
+- 03:30 analyze.py: **verdict refuted** (3P1D's CV 4 last pass 1.4 < 1.6 — it fails at every rate down to 1.6).
+  **Decision:** keep the fixed 1.6 threshold; 5b's later 2P2D CV 4 extension (< 0.4) is reported as context only.
+  **Decision:** the 3-layout figure joins only neighbouring measured CVs (no line across the missing 3P1D CV 2).
+  results.md written; root report section added.
