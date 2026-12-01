@@ -33,3 +33,9 @@ smoke header 3p1d 2 1234 cd9d679e 15d88de3 samples 2 foreign 0
 - **To resume:** `stage.py cv` (finished runs are skipped; coloc CV 3 continues from its next rung, then 3P1D CV 3).
   The 2.5 h hard stop is stamped in raw/first_launch_epoch (04:25 UTC); for a later session, delete that file (or
   stamp a new time) so the remaining runs aren't refused.
+- 09:35 **resume (user):** GPUs free. Kept the first session's stamp as raw/first_launch_epoch.session1 (04:25 UTC); a new 2.5 h clock starts at this launch. Remaining: coloc CV 3 (from r5.2 pass), then 3P1D CV 3.
+- 09:35 cv start: launches 3p1d cv [2], 2p2d cv [3], coloc cv [3], 3p1d cv [3]
+- 09:35 cv_3p1d_2: all ladders done
+- 09:35 cv_2p2d_3: all ladders done
+- 09:35 first GPU launch: no new rate starts after 12:05 UTC
+- 09:35 cv_coloc_3 launch: next {3: (6.0, 1234)}
