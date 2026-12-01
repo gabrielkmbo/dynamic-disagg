@@ -22,6 +22,10 @@ Set up the [CPU plotting environment](../../README.md#rebuild-a-published-result
 
 ## Jan’s workloads and the measured serving controls
 
+### K=5 across GPU and TPU verifier placements
+
+Compare SD and SSD with greedy on the same four chips. Each figure reports measured coverage across A/B/C and marks token parity against both greedy references. [TTFT heatmap](figures/verification/k5-grid-ttft.png) · [TPOT heatmap](figures/verification/k5-grid-tpot.png) · [Scores, raw measurements and reproduction](guides/k5-grid.md)
+
 ### Four-A100 speedup with the five-token verifier
 
 **Measured.** With grouped cuBLASLt verification, SSD had the lowest TTFT on A, B and C. It also had the lowest TPOT on A and B. Ordinary SD was slightly faster per token on C.

@@ -1,0 +1,28 @@
+# K=5 speculative decoding across four-chip placements
+
+Each cell asks whether a small drafter makes the Qwen3-8B target faster on the same four chips. Below 1×, greedy is faster. Above 1×, drafting is faster. A placement wins on both metrics when its SD or SSD cell exceeds 1× in both figures.
+
+[TTFT figure](../figures/verification/k5-grid-ttft.png) · [TPOT figure](../figures/verification/k5-grid-tpot.png) · [Scores, exact-token counts, SLO passes and source runs](../results/verification/k5-grid.csv)
+
+![Time to first token relative to placement-matched greedy](../figures/verification/k5-grid-ttft.png)
+
+![Time per output token relative to placement-matched greedy](../figures/verification/k5-grid-tpot.png)
+
+## Read the grid
+
+- Each row assigns target prefill, draft decode and target verification to A100 GPUs (G) or v6e TPUs (T). Each column selects whether the drafter stays together or runs its prompt prefill separately on a GPU or TPU. A whole drafter leaves room for two target-prefill replicas. A split drafter uses one chip for each of the four roles.
+- Frozen greedy reserves the same chips and emits one token at a time. SD lets Qwen3-0.6B propose up to five tokens per round. SSD also predicts the next round while the target verifies the current one. A wrong prediction includes its rollback and retry time.
+- The A100 verifier uses fixed cuBLASLt plans to process multiple token rows in the QKV and MLP gate/up projections. The v6e verifier uses the token-checked JAX implementation that groups the final vocabulary projection. The devices use different kernels. Each group has its own measured greedy control. [Verifier implementations and correctness tests](native.md)
+- Each arm replays the first ten arrivals from Jan’s committed Poisson traces with seed 1234. A is 576 input / 1,472 output tokens at 5 requests/s. B is 1,728 / 320 at 8.5 requests/s. C is 1,984 / 64 at 11.5 requests/s. All ten run to completion on the frozen, single-lane scheduler. Queueing, cross-VM KV transfers and repeated draft/verify messages are timed.
+- Within each arm, the TTFT and TPOT bounds jointly cover at least nine of the ten requests. Of the feasible pairs, we minimize the larger bound relative to its workload SLO. Dividing each greedy bound by the corresponding speculative bound gives the two plotted speedups. The CSV also gives the lowest individually attainable TTFT and TPOT with their companion bounds.
+- A numeric cell requires all ten speculative token streams to match greedy on that placement. An asterisk means at least one stream differs from the independent standalone greedy run on the verifier’s hardware. A dagger records a completed run with a placement-greedy mismatch. A dot indicates a pending measurement. Each pair of figures states its coverage out of 72 placement–workload combinations (24 placements × 3 workloads, each with SD and SSD).
+
+## Reproduce
+
+From the repository root, run the following command with Python and Matplotlib. It reads measured request traces, checks run eligibility, token IDs, verify events, request timing and arrivals, then rebuilds the CSV and both PNG/PDF figures. Add `--require-complete` to require all 72 comparisons.
+
+```bash
+python3 experiments/05-spec-disaggregation/scripts/plot_k5_grid.py
+```
+
+The source column in the CSV identifies each archive and run directory. The original four-A100 whole-drafter controls and the earlier v6e runs are reused. Fresh archives under `runs/verification/k5-grid-*.zip` contain the original timed requests, token streams, hardware receipts and SHA-256 manifests. The two original archives also contain the pinned verifier source and pilot results. [A100 controls](../runs/verification/a100-verifier.zip) · [v6e controls](../runs/verification/tpu-verifier.zip) · [Placement launchers and packaging](../runs/verification/k5-grid-source.zip)
