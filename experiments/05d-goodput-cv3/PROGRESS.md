@@ -20,3 +20,5 @@ smoke header 3p1d 2 1234 cd9d679e 15d88de3 samples 2 foreign 0
 - 04:26 gate smoke PASS (header and co-tenancy checked automatically); launching the series
 - 04:26 cv start: launches 3p1d cv [2], 2p2d cv [3], coloc cv [3], 3p1d cv [3]
 - 04:26 cv_3p1d_2 launch: next {2: (4.5, 1234)}
+- 04:47 cv_3p1d_2 exit 0
+- 04:47 cv_2p2d_3 launch: next {3: (2.5, 1234)}
