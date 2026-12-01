@@ -63,6 +63,29 @@ layouts (TPOT-bound).
   - only code was copied from 5b.
 - **Raw data:** `/home/team/jan/dynamic-disagg/experiments/05c-goodput-cv-3p1d/raw/`.
 
+## Experiment 5d: completing the workload B CV curves (CV 2 and 3). [results](experiments/05d-goodput-cv3/results.md)
+
+Four new series with 5b's method: 3P1D CV 2, then 2P2D, coloc and 3P1D at CV 3. With 5b and 5c, each layout now has a
+goodput curve over CV 1–4 (req/s, 90% crossing):
+
+| CV | coloc | 2P2D | 3P1D |
+|---:|---:|---:|---:|
+| 1 | 9.41 | 12.15 | 5.83 |
+| 2 | 8.36 | 7.76 | 4.90 |
+| 3 | 6.80 | 2.43 | ≥ 3.7 |
+| 4 | 3.75 | < 0.4 | 1.50 |
+
+- **2P2D vs coloc:** 2P2D wins at CV 1, the two tie at CV 2, and coloc wins from CV 3.
+- **2P2D vs 3P1D:** 2P2D collapses between CV 2 and 3, and 3P1D overtakes it in the same interval.
+- **Coloc vs 3P1D:** coloc beats 3P1D at every CV.
+- **GPU time:** about 2.55 h over two sessions (graceful stop and resume on request). 32 runs, one `source_sha256`,
+  0 foreign GPU samples.
+- **Decisions:**
+  - centers interpolated in log CV;
+  - 3P1D CV 3 reported as a lower bound (passes at its 1.6× ceiling; not extended upward);
+  - the figure joins only neighbouring measured CVs.
+- **Raw data:** `/home/team/jan/dynamic-disagg/experiments/05d-goodput-cv3/raw/`.
+
 ## Experiment 6: multi-turn KV policies. [results](experiments/06-multiturn/results.md)
 
 All 11 series are bracketed in round 1; round 2 added nothing. Goodput in conversations/s:

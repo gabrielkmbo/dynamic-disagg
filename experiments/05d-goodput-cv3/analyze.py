@@ -146,6 +146,11 @@ def fig_3layouts(S, out):
             if X is not None:
                 xs.append(cv)
                 ys.append(X)
+            elif F is None and P is not None:   # unbracketed above: passes at its ladder ceiling
+                ax.annotate("", xy=(cv, P * 1.35), xytext=(cv, P), arrowprops=dict(arrowstyle="->", color=COLORS[lay], lw=2))
+                ax.scatter([cv], [P], color=COLORS[lay], marker="_", s=220, lw=3)
+                ax.annotate(f"{NAMES[lay]} ≥ {P:g}\n(passes at its ladder ceiling)", (cv, P), xytext=(-10, -4),
+                            textcoords="offset points", fontsize=7.5, color="#333", ha="right", va="top")
             elif P is None and F is not None:
                 ax.annotate("", xy=(cv, 0.02), xytext=(cv, F), arrowprops=dict(arrowstyle="->", color=COLORS[lay], lw=2))
                 ax.scatter([cv], [F], color=COLORS[lay], marker="_", s=220, lw=3)
@@ -167,7 +172,8 @@ def fig_3layouts(S, out):
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
     ax.legend(fontsize=8, frameon=False)
-    ax.set_title("Bars: last pass to first fail; arrow: unbracketed below (fails at its lowest rate)", fontsize=8.5)
+    ax.set_title("Bars: last pass to first fail. Arrows: unbracketed series (down: fails at its lowest rate;\n"
+                 "up: passes at its highest). Lines join neighbouring CVs with a measured crossing.", fontsize=8)
     fig.tight_layout()
     fig.savefig(out / "goodput_cv_3layouts.png", dpi=150)
     fig.savefig(out / "goodput_cv_3layouts.pdf")
