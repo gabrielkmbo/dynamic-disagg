@@ -1,0 +1,331 @@
+<title>Link Model Figures</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&family=STIX+Two+Text:ital@0;1&display=swap">
+<style>
+/* Layout: one reading column, as the Link Story Draft. The formula in three lines, one picture of it, one picture of the check. */
+:root {
+  --bg: #fbfbfa; --fg: #17191c; --muted: #5f666e; --rule: #dfe2e6; --panel: #ffffff; --new: #1f6fd0;
+  --display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --math: "STIX Two Text", "Cambria Math", "Times New Roman", serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #14171a; --fg: #e9ebee; --muted: #9aa2ab; --rule: #2c3238; --panel: #1b1f23; --new: #6cb0f5; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #14171a; --fg: #e9ebee; --muted: #9aa2ab; --rule: #2c3238; --panel: #1b1f23; --new: #6cb0f5; color-scheme: dark }
+
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 16px; line-height: 1.55;
+  padding-block: 2.5rem 4rem; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+main { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 2.75rem; }
+h1, h2 { font-family: var(--display); font-weight: 600; text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(1.7rem, 4.2vw, 2.4rem); line-height: 1.12; }
+h2 { font-size: 1.3rem; line-height: 1.25; }
+p { margin: 0; max-width: 66ch; }
+.note { color: var(--muted); font-size: 0.9rem; }
+header, section { display: flex; flex-direction: column; gap: 0.9rem; }
+.step { font-family: var(--mono); font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.math { font-family: var(--math); font-size: 1.12em; white-space: nowrap; }
+.math i { font-style: italic; }
+.math sub { font-size: 0.68em; }
+.formula { border-top: 2px solid var(--fg); border-bottom: 2px solid var(--fg); }
+.formula .line { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) minmax(0, 12rem); gap: 0.4rem 1.2rem; padding: 0.95rem 0; border-bottom: 1px solid var(--rule); align-items: baseline; }
+.formula .line:last-child { border-bottom: 0; }
+.formula .line > div { min-width: 0; }
+.formula .what { font-family: var(--display); font-weight: 600; }
+.formula .eqn { overflow-x: auto; font-size: 1.12rem; }
+.formula .src { color: var(--muted); font-size: 0.86rem; }
+.formula b { font-weight: 400; color: var(--new); }
+@media (max-width: 640px) { .formula .line { grid-template-columns: minmax(0, 1fr); } }
+.part { border-top: 2px solid var(--fg); padding-top: 1.6rem; }
+dl.terms { margin: 0; display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: 0.7rem 1.2rem; }
+dl.terms dt { font-family: var(--display); font-weight: 600; }
+dl.terms dd { margin: 0; max-width: 60ch; }
+@media (max-width: 640px) { dl.terms { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; } dl.terms dd { margin-bottom: 0.6rem; } }
+ol.steps { margin: 0; padding: 0; list-style: none; counter-reset: s; display: flex; flex-direction: column; gap: 0.7rem; max-width: 68ch; }
+ol.steps li { counter-increment: s; display: grid; grid-template-columns: 1.8rem minmax(0, 1fr); }
+ol.steps li::before { content: counter(s); font-family: var(--mono); font-size: 0.85rem; color: var(--muted); padding-top: 0.15rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; vertical-align: top; padding: 0.55rem 0.9rem 0.55rem 0; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+th { font-weight: 600; color: var(--muted); font-size: 0.78rem; letter-spacing: 0.05em; text-transform: uppercase; white-space: normal; }
+tr:last-child td { border-bottom: 0; }
+.checks { display: flex; flex-direction: column; gap: 0.7rem; }
+figure { margin: 0; background: #ffffff; border: 1px solid var(--rule); border-radius: 6px; padding: 0.75rem; }
+figure img { display: block; width: 100%; height: auto; }
+figure.narrow img { max-width: 600px; margin: 0 auto; }
+.pick { border-left: 3px solid var(--muted); padding-left: 0.9rem; }
+</style>
+
+<main>
+<header>
+  <div class="step">Draft · 1 Dec 2026 · Part 1 · The link model</div>
+  <h1>What does a link do to a KV cache?</h1>
+  <p>When prefill and decode run on different machines, a KV cache of up to 293 MB has to cross the network link between them. We have one such link, between our A100 machine and a v6e TPU machine: up to about 10 Gb/s, with a round trip of 33 ms. To ask what a faster or a slower one would do, we model the simplest link we could think of.</p>
+</header>
+
+<section>
+  <div class="step">The model</div>
+  <div class="formula">
+    <div class="line">
+      <div class="what">One message</div>
+      <div class="eqn math"><i>T</i> = α + β<i>n</i></div>
+      <div class="src">the α–β model of a message</div>
+    </div>
+    <div class="line">
+      <div class="what">Many, on one link</div>
+      <div class="eqn math"><i>T<sub>i</sub></i> = <b><i>W<sub>i</sub></i></b> + α + β<i>n<sub>i</sub></i></div>
+      <div class="src">each message may first wait</div>
+    </div>
+    <div class="line">
+      <div class="what">The wait</div>
+      <div class="eqn math"><b><i>W</i><sub><i>i</i>+1</sub> = max( 0, <i>W<sub>i</sub></i> + β<i>n<sub>i</sub></i> − (<i>a</i><sub><i>i</i>+1</sub> − <i>a<sub>i</sub></i>) )</b></div>
+      <div class="src">Lindley's recursion (1952), the single first-come-first-served queue</div>
+    </div>
+  </div>
+  <p class="note"><span class="math"><i>T</i></span> delay of a message · <span class="math">α</span> latency · <span class="math">β</span> seconds per byte, 1 ÷ bandwidth · <span class="math"><i>n</i></span> its bytes · <span class="math"><i>a<sub>i</sub></i></span> when message <span class="math"><i>i</i></span> is sent · <span class="math"><i>W<sub>i</sub></i></span> how long it waits</p>
+  <p>The last line in words: a message waits for whatever is left of the one ahead, which is that one's wait plus its crossing time, minus the gap between when the two were sent. Here a message is one KV cache. So a link delays a cache by its wait, the latency, and its bytes over the bandwidth.</p>
+  <p>For caches of one size sent at random times, the classical average of that wait is <span class="math"><i>W</i> = ρ ⁄ 2(1 − ρ) × β<i>n</i></span>, where <span class="math">ρ</span> is the share of time the link is busy (Pollaczek–Khinchine, the M/D/1 queue). At 80% busy that is 2 crossing times, at 90% it is 4.5, and at 95% it is 9.5.</p>
+</section>
+
+<section>
+  <div class="step">The model, drawn</div>
+  <figure><img src="figures/draft-link-rules.png" alt="A key at the top shows one cache from sent to received: a grey line while it waits for the link (W), a blue bar while it crosses (beta times n), and a short pale bar for the latency (alpha); the whole span is its delay T. Below, twelve compact rows, one per request's cache, on a time axis. The blue bars never overlap in time: a cache sent while another is crossing waits until that one has finished."></figure>
+  <p><b>Sent</b> is when both workers are ready: the prefill worker has posted the cache, and the decode worker has a free slot and has posted its receive. <b>Received</b> is when the last byte is delivered. The decode worker then admits the cache and decodes, which is compute, not link.</p>
+</section>
+
+<section>
+  <div class="step">What is checked, and what is not</div>
+  <div class="checks">
+    <p><b>The model against our real link: five of six runs follow it.</b> We sent 300 caches of 293 MB across our real link, one at a time, at random times, fast enough to keep it 80% or 90% busy. We did so six times, at 5.9 to 9.3 Gb/s. The model is given the same send times, and the α (31 to 47 ms) and β we measured on the link just before each run. In the five runs shown, 64% of caches are within 20% of the modelled delay, and more are above it than below.</p>
+  </div>
+  <figure class="narrow"><img src="figures/draft-link-test.png" alt="One square panel plotting measured delay against modelled delay for 1,500 caches from five runs, with a dotted diagonal where the two are equal. The dots lie along the diagonal, with more above it than below; 64 percent are within 20 percent of the line."></figure>
+  <div class="checks">
+    <p><b>We leave one of the six runs out.</b> Throughout that run the link delivered 8.6% less than in the measurement just before it; our limit for calling the link steady was 5%. With the link 90% busy, its measured delays were two to three times the modelled ones.</p>
+    <p><b>Not checked.</b> A link faster than 10 Gb/s, or more than 90% busy.</p>
+  </div>
+</section>
+
+<section class="part">
+  <div class="step">Part 2 · Disaggregated prefill and decode</div>
+  <h1>At what bandwidth does disaggregating prefill and decode pay?</h1>
+  <p>The link model gives the delay of every cache. Put between measured prefill and decode timings, it lets us model how many requests disaggregated serving can handle at any bandwidth, including bandwidths we do not have.</p>
+</section>
+
+<section>
+  <div class="step">The setup</div>
+  <p>Four A100s serve one workload at a time. <b>Disaggregated</b> prefill and decode (PD disagg, or disagg): some A100s run only prefill workers and the others only decode workers, and every KV cache crosses one shared link between them. <b>Colocated</b> (coloc): every A100 does both, and no cache crosses a link.</p>
+  <div class="scroll"><table>
+    <tr><th>Workload</th><th>Prompt → answer, tokens</th><th>KV cache</th><th>Disaggregated layout</th><th>TTFT SLO</th></tr>
+    <tr><td>A</td><td>576 → 1,472</td><td>85 MB</td><td>1 prefill, 3 decode</td><td>171 ms</td></tr>
+    <tr><td>B</td><td>1,728 → 320</td><td>255 MB</td><td>2 prefill, 2 decode</td><td>443 ms</td></tr>
+    <tr><td>C</td><td>1,984 → 64</td><td>293 MB</td><td>3 prefill, 1 decode</td><td>509 ms</td></tr>
+  </table></div>
+  <p class="note">The workloads, layouts and SLOs come from Jan's workload experiments. Each layout is the best he measured for that workload. Each TTFT SLO is three times a reference prefill time for that prompt length. The TPOT SLO is 26 ms for all three.</p>
+</section>
+
+<section>
+  <div class="step">What the y axis is</div>
+  <div class="formula">
+    <div class="line">
+      <div class="what">SLO attainment</div>
+      <div class="eqn math"><i>A</i>(λ) = share of requests that meet the SLO at request rate λ</div>
+      <div class="src">TTFT and TPOT both within their SLOs</div>
+    </div>
+    <div class="line">
+      <div class="what">Goodput</div>
+      <div class="eqn math"><i>G</i> = max { λ : <i>A</i>(λ) ≥ 90% }</div>
+      <div class="src">the sustainable request rate, in RPS</div>
+    </div>
+    <div class="line">
+      <div class="what">The y axis</div>
+      <div class="eqn math"><b><i>G</i><sub>disagg</sub>(<i>b</i>) ⁄ <i>G</i><sub>coloc</sub></b></div>
+      <div class="src">the goodput ratio; <span class="math"><i>b</i></span> is the link bandwidth</div>
+    </div>
+  </div>
+  <dl class="terms">
+    <dt>The SLO</dt>
+    <dd>A request meets the SLO if its time to first token (TTFT) is within the TTFT SLO in the table, and its time per output token (TPOT), the time from its first token to its last over its output tokens minus one, is within the TPOT SLO of 26 ms. The first token comes from prefill, before the cache crosses the link, so the link's delay counts against TPOT.</dd>
+    <dt>Goodput</dt>
+    <dd>The sustainable request rate: the highest request rate, in requests per second (RPS), at which at least 90% of requests meet the SLO. This is the goodput of Jan's experiments. We read it by straight-line interpolation between the last tested rate that passes and the first that fails.</dd>
+    <dt><span class="math"><i>G</i><sub>disagg</sub></span>, modelled</dt>
+    <dd>The disaggregated goodput at one link bandwidth, from the four steps below.</dd>
+    <dt><span class="math"><i>G</i><sub>coloc</sub></span>, measured</dt>
+    <dd>Jan ran colocated serving on the four A100s at a ladder of request rates. For B, attainment was 100% at 8.4 RPS, 98% at 9.3 and 70% at 10, so <span class="math"><i>G</i><sub>coloc</sub></span> = 9.5 RPS, read between the last two runs. The same for A and C gives 6.6 and 10.7 RPS.</dd>
+    <dt>An example</dt>
+    <dd>B with the link at 17 Gb/s: <span class="math"><i>G</i><sub>disagg</sub></span> = 8.1 RPS and <span class="math"><i>G</i><sub>coloc</sub></span> = 9.5 RPS, so the ratio is 0.85. At 1 disaggregated serves as many requests as colocated; above 1, more.</dd>
+  </dl>
+</section>
+
+<section>
+  <div class="step">How one point of a line is made</div>
+  <p>The lines are modelled, not run: after step 1 no A100 is involved.</p>
+  <ol class="steps">
+    <li><span><b>We measure the compute once</b>, on real A100s, each part alone. Prefill: the time of each request. All requests of a workload have the same prompt and answer length, and their times differ slightly. Decode: the time of one decode step at every batch size from 1 to 64.</span></li>
+    <li><span><b>We pick a bandwidth and a request rate, and model the run in software.</b> Requests arrive at random (Poisson) for 60 s, or 180 s for A. A prefill worker takes one request at a time, in order, for its measured time. The cache then crosses the modelled link of Part 1: one link shared by all caches, at the chosen bandwidth, with latency set to 50 µs. A decode worker decodes up to 64 requests together, at the measured step time for that many. This gives every request's TTFT and TPOT.</span></li>
+    <li><span><b>We raise the rate to find the goodput</b>: the highest rate with at least 90% attainment, read between the last rate that passes and the first that fails, which are at most 0.25 RPS apart.</span></li>
+    <li><span><b>We repeat steps 2 and 3 for five random arrival sequences</b>, take the median, and divide by the measured colocated goodput. That is one point. A line is 23 points, from 0.3 to 100 Gb/s.</span></li>
+  </ol>
+  <figure><img src="figures/draft-predict-point.png" alt="Two panels for workload B. Left: SLO attainment against request rate in requests per second, for modelled disaggregated serving with the link at 5, 10, 14, 17 and 26 gigabits per second, and for colocated serving as measured. Each curve stays at 100 percent and then falls; a ring marks its goodput, where it passes 90 percent: 2.0, 4.6, 6.6, 8.1 and 11.9 requests per second for the five bandwidths and 9.5 for colocated, as the legend lists. Right: each of the five goodputs divided by 9.5 is a point on the line of goodput ratio against link bandwidth."></figure>
+  <p class="note">The figure shows one of the five arrival sequences. We set latency near zero because it hardly matters here: in the model, 100 ms of latency moves the bandwidth at which disaggregation breaks even by under 4%.</p>
+</section>
+
+<section>
+  <div class="step">The result</div>
+  <figure><img src="figures/draft-predict-lines.png" alt="Three panels, one per workload, each with one modelled blue line of goodput ratio, disaggregated over colocated, against link bandwidth from 0.3 to 100 gigabits per second, and a horizontal line at 1 for colocated. Workload A rises and levels off at 0.86, never reaching colocated. Workload B reaches 1 at 20 gigabits per second, marked by a dotted line down to the axis, and levels off at 1.33. Workload C reaches 1 at 29 gigabits per second and levels off at 1.87."></figure>
+  <p>Each line rises while the link is the bottleneck and goes flat once the A100s are. B breaks even at about 20 Gb/s (19 to 21 across the five arrival sequences) and C at about 29 Gb/s (28 to 31). A never does.</p>
+  <p>On the rise, B runs the link nearly full: 10 Gb/s is 1.25 GB/s, which is 4.9 caches of 255 MB per second, and B's goodput there is 4.6 RPS. C cannot. Its answers are 64 tokens, which leaves under a second for a cache to wait and cross before the TPOT SLO is broken. At 10 Gb/s the link can carry 4.3 caches of 293 MB per second and C's goodput is 2.5 RPS. At 2 Gb/s and below, one cache alone takes over a second to cross, so C's line is at zero.</p>
+  <p>Our link delivers up to about 10 Gb/s. There B would serve about half of what colocated does, and C about a quarter.</p>
+</section>
+
+<section>
+  <div class="step">What is checked, and what is not</div>
+  <div class="checks">
+    <p><b>The compute: checked to within 10%.</b> At 12 points on the lines (2 for A, 5 for B, 5 for C, from 2 to 60 Gb/s) we ran the disaggregated layout twice on real A100s (24 runs): once with the request rate 10% below the line's goodput, and once 10% above. In these runs the A100s really prefill and decode; no cache bytes move, and each cache is delivered when the link model says. All 12 runs below reached 90% attainment, and all 12 above missed it.</p>
+    <p><b>The flat part: 2%, 3% and 9% above real.</b> On the fast link inside one machine, with real caches moving, Jan's disaggregated runs measured a ratio of 0.84, 1.29 and 1.72 for A, B and C. C's measured goodput is read between runs at 18 and 20 RPS, so part of its 9% may be that coarse step.</p>
+    <p><b>The measured side: coarse.</b> <span class="math"><i>G</i><sub>coloc</sub></span> for B is read across a gap of 0.7 RPS. An error of half that gap would move B's break-even by under 1 Gb/s.</p>
+    <p><b>The link: checked at 5.9 to 9.3 Gb/s.</b> In Part 1 we checked the link model on our real link with 293 MB caches, at 80% and 90% busy: five of six runs follow it. It is not checked above 10 Gb/s, or busier than 90%, and B's rise runs the link at about 94%. So the bandwidths at which B and C break even are modelled, not measured.</p>
+  </div>
+</section>
+
+<section class="part">
+  <div class="step">Part 3 · A remote drafter</div>
+  <h1>How far away can the drafter sit?</h1>
+  <p>In speculative decoding a small drafter model proposes several tokens and the large model verifies them in one step. If the drafter runs on another machine, every proposal crosses the link and comes back. The messages are tiny, so a remote drafter feels the link's round trip, not its bandwidth. Moving the drafter away is the second kind of disaggregation: SD/SSD disagg.</p>
+</section>
+
+<section>
+  <div class="step">The setup</div>
+  <p>One request is decoded at a time on four A100s: two prefill the large model (Qwen3-8B), one holds the drafter (0.6B) and one verifies. The drafter proposes 5 tokens per call.</p>
+  <dl class="terms">
+    <dt>Greedy</dt>
+    <dd>The large model decodes alone, one token per step, with no drafter.</dd>
+    <dt>SD</dt>
+    <dd>Speculative decoding. Each round is normally one call to the drafter (propose), then one verification.</dd>
+    <dt>SSD</dt>
+    <dd>Speculative speculative decoding. When it is confident of the verifier's answer, it has the drafter forecast the next proposal while the verifier is still checking the current one, then sends the drafter the outcome (resolve). A right forecast saves the next round's propose. With a local drafter that overlap makes SSD faster than SD.</dd>
+    <dt>Local drafter</dt>
+    <dd>The drafter is on the next A100, in the verifier's machine.</dd>
+    <dt>Remote drafter</dt>
+    <dd>The drafter is on another machine, behind a link. This is for when a local drafter is not possible: a local drafter is faster at every round trip.</dd>
+  </dl>
+</section>
+
+<section>
+  <div class="step">What the y axis is</div>
+  <div class="formula">
+    <div class="line">
+      <div class="what">TPOT</div>
+      <div class="eqn math"><i>t</i> = (time from the start of decoding to the last token) ⁄ (output tokens − 1)</div>
+      <div class="src">as in Part 2, for one request with nothing else running</div>
+    </div>
+    <div class="line">
+      <div class="what">What a call adds</div>
+      <div class="eqn math"><i>R</i></div>
+      <div class="src">the round trip of a small message</div>
+    </div>
+    <div class="line">
+      <div class="what">SD</div>
+      <div class="eqn math"><i>t</i><sub>draft</sub>(<i>R</i>) = <i>t</i><sub>0</sub> + <i>c</i> <i>R</i></div>
+      <div class="src">every call waits one round trip</div>
+    </div>
+    <div class="line">
+      <div class="what">SSD</div>
+      <div class="eqn math"><i>t</i><sub>draft</sub>(<i>R</i>) = <i>t</i><sub>0</sub> + <i>c</i><sub>s</sub> <i>R</i> + <i>c</i><sub>f</sub> max(0, <i>R</i> − δ)</div>
+      <div class="src">a forecast runs beside verification, so only what outlasts it is paid</div>
+    </div>
+    <div class="line">
+      <div class="what">The y axis</div>
+      <div class="eqn math"><b><i>t</i><sub>greedy</sub> ⁄ <i>t</i><sub>draft</sub>(<i>R</i>)</b></div>
+      <div class="src">the TPOT speedup over greedy</div>
+    </div>
+  </div>
+  <dl class="terms">
+    <dt><span class="math"><i>R</i></span></dt>
+    <dd>The round trip of a small message: 33 ms on our link, by ping. In the link model of Part 1 a message of about 100 bytes (assumed) has no bandwidth term to speak of, and with one request at a time nothing queues, so latency is all that is left. In the model, with that size, bandwidth from 0.1 to 100 Gb/s moves the SD break-even by under 0.1 ms. Part 1's latency of 47 ms is larger because a 293 MB cache also pays to start its transfer.</dd>
+    <dt><span class="math"><i>t</i><sub>greedy</sub></span>, <span class="math"><i>t</i><sub>0</sub></span></dt>
+    <dd>TPOT with greedy decoding, and with a local drafter. Both measured.</dd>
+    <dt><span class="math"><i>c</i></span></dt>
+    <dd>SD's drafter calls per output token. Measured.</dd>
+    <dt><span class="math"><i>c</i><sub>s</sub></span>, <span class="math"><i>c</i><sub>f</sub></span>, <span class="math">δ</span></dt>
+    <dd>SSD's calls per output token that wait in series (propose and resolve), its forecasts per output token, and how much sooner than the verification a forecast finishes with a local drafter (under 1 ms). All measured.</dd>
+    <dt>An example</dt>
+    <dd>SD on A at our link's round trip (33.2 ms): <span class="math"><i>t</i><sub>draft</sub></span> = 5.02 + 0.187 × 33.2 = 11.23 ms, and 13.17 ⁄ 11.23 = 1.17. Above 1, drafting is faster than greedy.</dd>
+  </dl>
+  <div class="scroll"><table>
+    <tr><th>Workload</th><th><span class="math"><i>t</i><sub>greedy</sub></span></th><th>SD <span class="math"><i>t</i><sub>0</sub></span></th><th>SD <span class="math"><i>c</i></span></th><th>SSD <span class="math"><i>t</i><sub>0</sub></span></th><th>SSD forecasts in</th><th>SSD calls per round</th></tr>
+    <tr><td>A</td><td>13.17 ms</td><td>5.02 ms</td><td>0.187</td><td>3.09 ms</td><td>67% of rounds</td><td>1.08 in series + 0.67 forecasts</td></tr>
+    <tr><td>B</td><td>13.24 ms</td><td>6.90 ms</td><td>0.266</td><td>5.61 ms</td><td>34% of rounds</td><td>1.05 in series + 0.34 forecasts</td></tr>
+    <tr><td>C</td><td>13.30 ms</td><td>10.31 ms</td><td>0.437</td><td>10.41 ms</td><td>10% of rounds</td><td>1.09 in series + 0.10 forecasts</td></tr>
+  </table></div>
+  <p class="note">All measured on A100s with a local drafter, on the same ten requests per workload, one at a time. TPOTs and <span class="math"><i>c</i></span> are those of the median request. SD makes 1.01 to 1.08 calls per round. About nine SSD forecasts in ten are right. The SSD columns summarise all ten requests; SSD's line is modelled request by request and cannot be recomputed from this table.</p>
+</section>
+
+<section>
+  <div class="step">How one point of a line is made</div>
+  <p>The lines are modelled, not run: after step 1 no A100 is involved.</p>
+  <ol class="steps">
+    <li><span><b>We measure once</b>, on real A100s with a local drafter. We decode the same ten requests per workload three ways (greedy, SD and SSD), one at a time, logging every drafter call and every verification.</span></li>
+    <li><span><b>We add the round trip in software</b>, request by request. A call that the decoding waits for (propose, resolve) adds <span class="math"><i>R</i></span>. A forecast adds only what of it now outlasts its verification.</span></li>
+    <li><span><b>We take the median TPOT</b> over the ten requests; the greedy TPOT over that is the speedup. That is one point. A line is 16 values of <span class="math"><i>R</i></span>, from 0 to 60 ms.</span></li>
+  </ol>
+  <figure><img src="figures/draft-drafter-point.png" alt="Two panels for workload A with ordinary speculative decoding. Left: TPOT against round trip to the drafter. The modelled line starts at t zero, 5 milliseconds, the TPOT with a local drafter, and rises in a straight line with slope c; the measured greedy TPOT is a horizontal line at 13.2 milliseconds; they meet at a round trip of 44 milliseconds, marked on the axis. Right: the same as a speedup, the greedy TPOT over the drafting TPOT: it falls from 2.6 at no round trip to 1 at 44 milliseconds."></figure>
+</section>
+
+<section>
+  <div class="step">The result</div>
+  <figure><img src="figures/draft-drafter-lines.png" alt="Three panels, one per workload, of TPOT speedup over greedy against round trip to the drafter from 0 to 60 milliseconds, with a line for SD and a line for SSD and a horizontal line at 1 for greedy. Workload A: SD starts at 2.6 and reaches 1 at 44 milliseconds; SSD starts at 4.3, falls below SD near 14 milliseconds and reaches 1 at 30. Workload B: SD starts at 1.9 and reaches 1 at 24 milliseconds; SSD starts at 2.4 and reaches 1 at 20. Workload C: the two coincide, starting at 1.3 and reaching 1 at 7 milliseconds."></figure>
+  <p>A remote SD drafter breaks even at a round trip of 44 ms on A, 24 ms on B and 7 ms on C. Our A100 runs with the delay injected put these at 41, 22 and 6 ms.</p>
+  <p>SSD is the faster scheme with a local drafter (a speedup of 4.3 against 2.6 on A) and the first to lose across a link, because where it forecasts it calls the drafter more often. It falls below SD at about 14 ms on A and 13 ms on B, and breaks even at 30 and 20 ms. On C it forecasts in one round in ten, and the two coincide.</p>
+  <p>Our link has a round trip of 33 ms. There the SD line gives a speedup of 1.17 on A, and our real run measured 1.10. On B and C, and for SSD everywhere, a drafter that far away is slower than greedy.</p>
+  <p class="note">These are medians of ten synthetic requests per workload. Per request the SD break-even runs from 18 to 51 ms on A, 8 to 49 on B and −2 to 40 on C: it follows how many tokens each round yields, which depends on the text, more than it follows the workload.</p>
+</section>
+
+<section>
+  <div class="step">Two things this is not</div>
+  <div class="checks">
+    <p><b>Not goodput.</b> Part 2 counts requests per second under load. Here one request is decoded at a time, and the y axis is how much its TPOT improves. The drafting engine serves one request at a time.</p>
+    <p><b>Not a case for moving the drafter.</b> A local drafter is faster than a remote one at every round trip. The comparison here is against greedy.</p>
+  </div>
+</section>
+
+<section>
+  <div class="step">What is checked, and what is not</div>
+  <div class="checks">
+    <p><b>The lines: checked on real A100s.</b> We injected the round trip as a delay on every drafter call. In 32 runs (22 of SD and 10 of SSD, across the three workloads, at round trips up to 60 ms) TPOT was between 1% below and 6% above the lines. Almost all were above: after waiting, an A100's next step takes 2.5 to 3 ms longer, and the cause is not established.</p>
+    <p><b>The real link: one round trip, SD only.</b> We put the drafter on the v6e TPU machine, 33 ms away. TPOT was 12.0 ms on A, 16.4 and 17.4 on B (two passes) and 25.2 on C, against the lines' 11.2, 15.7 and 24.8. That is 2 to 11% above, which includes the v6e drafting more slowly than an A100.</p>
+    <p><b>Not checked.</b> SSD across a real link. Any real round trip other than 33 ms. The message size, which is assumed and not logged. Several requests at once. Real prompts.</p>
+  </div>
+</section>
+
+<section class="part">
+  <div class="step">Part 4 · Conclusion</div>
+  <h1>Which link does each kind of disaggregation need?</h1>
+  <p>In the link model a message costs <span class="math"><i>W</i> + α + β<i>n</i></span>. A KV cache is 85 to 293 MB, sent once per request, so its cost is <span class="math">β<i>n</i></span> and the wait <span class="math"><i>W</i></span>: bandwidth. A drafter call is small (we assume about 100 bytes), made many times per request with nothing queued, so its cost is the round trip. That is why PD disagg and SD/SSD disagg need different things from a link.</p>
+</section>
+
+<section>
+  <div class="step">Both results on one plane</div>
+  <figure><img src="figures/draft-map.png" alt="Three panels, one per workload, with link bandwidth from 0.3 to 100 gigabits per second across and round trip from 0 to 60 milliseconds up. Each panel has a horizontal line where a remote SD drafter breaks even and another for SSD: 44 and 30 milliseconds on A, 24 and 20 on B, and both at 7 on C. Panels B and C also have a vertical line where PD disagg breaks even, at 20 and 29 gigabits per second; panel A says PD disagg never pays. A dot marks our link, at about 10 gigabits per second and 33 milliseconds, in every panel: left of both vertical lines, and within the SD round trip only on A."></figure>
+  <div class="scroll"><table>
+    <tr><th></th><th>PD disagg</th><th>SD/SSD disagg (remote drafter)</th></tr>
+    <tr><td>Needs</td><td>bandwidth</td><td>a short round trip</td></tr>
+    <tr><td>Breaks even at,<br>A / B / C</td><td style="white-space:normal">never /<br>about 20 Gb/s (19 to 21) /<br>about 29 Gb/s (28 to 31)</td><td style="white-space:normal">SD: 44 / 24 / 7 ms. SSD: 30 / 20 / 7 ms.<br>Medians: per request, SD runs 18 to 51, 8 to 49 and −2 to 40 ms</td></tr>
+    <tr><td>The other<br>link property</td><td style="white-space:normal">in the model, 100 ms of latency moves the break-even by under 4%</td><td style="white-space:normal">in the model, bandwidth from 0.1 to 100 Gb/s moves the SD break-even by under 0.1 ms</td></tr>
+    <tr><td>On our link:<br>about 10 Gb/s, 33 ms</td><td style="white-space:normal">does not pay: A serves 0.86 of coloc, B about half, C about a quarter</td><td style="white-space:normal">SD pays on A only, for the median request: 1.17 modelled, 1.10 measured. SSD pays on none (modelled)</td></tr>
+    <tr><td>What "pays" means</td><td style="white-space:normal">goodput ratio above 1, under load</td><td style="white-space:normal">TPOT speedup above 1, one request at a time</td></tr>
+    <tr><td>Checked on real A100s,<br>link modelled</td><td style="white-space:normal">24 runs: all 12 at 10% below the lines' goodput reach 90% attainment, and all 12 at 10% above miss it</td><td style="white-space:normal">32 runs: TPOT 1% below to 6% above the lines</td></tr>
+    <tr><td>Checked with<br>real bytes</td><td style="white-space:normal">inside one machine: the flat parts are 2, 3 and 9% above real. Across machines: the link model only, at 5.9 to 9.3 Gb/s</td><td style="white-space:normal">across machines: SD at 33 ms</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <div class="step">How we read the plane</div>
+  <div class="checks">
+    <p><b>Break-evens, not a ranking.</b> The two columns use different yardsticks, so the plane shows where each breaks even, not which is better.</p>
+    <p><b>The PD break-evens are extrapolated.</b> They are modelled at two to three times the fastest link we checked, with the link busier than we checked. In Part 1 the real link was slower than the model more often than faster, so 20 and 29 Gb/s are more likely too low than too high.</p>
+    <p><b>One at a time.</b> The y axis is the round trip of a small message; the latency α of a cache (31 to 47 ms on our link) does not move the vertical lines. We have not modelled both kinds on one link together: there, a drafter call would queue behind caches.</p>
+    <p><b>On our link, one case pays:</b> a remote SD drafter on A, by about 10%.</p>
+  </div>
+</section>
+</main>
