@@ -22,3 +22,5 @@ smoke header 3p1d 2 1234 cd9d679e 15d88de3 samples 2 foreign 0
 - 04:26 cv_3p1d_2 launch: next {2: (4.5, 1234)}
 - 04:47 cv_3p1d_2 exit 0
 - 04:47 cv_2p2d_3 launch: next {3: (2.5, 1234)}
+- 05:32 cv_2p2d_3 exit 0
+- 05:32 cv_coloc_3 launch: next {3: (5.2, 1234)}
