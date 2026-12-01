@@ -19,3 +19,11 @@ fail 13.0; CV 4 first fail 1.6, unbracketed below):
   3P1D CV 1 goodput 5.76. `stage.py cv --dry`: CV 1 → r5.8, CV 4 → r2.6, CV 2 → r5.8 (seed 1234).
 - 00:45 **Decision:** 5b's ext_2p2d_cv4.py (a one-off for 5b) is not copied; tags keep 5b's format
   ({layout}_cv{cv}_r{rate}_s{seed}, layout 3p1d), which already separates them.
+- 01:37 first GPU launch: no new rate starts after 04:07 UTC
+- 01:37 smoke_3p1d_cv4 launch: next {4: (2.6, 1234)}
+- 01:38 smoke_3p1d_cv4 exit 0
+- 01:38 smoke chain done
+- 01:38 gate smoke PASS: 3p1d_cv4_r2.6_s1234_smoke (first 200 requests of the n = 1000 CV 4 seed-1234 schedule,
+  realized CV 3.698). Header layout 3p1d, engine=flash2, nccl_max_p2p_nchannels=4, model_revision b968826d…, cv 4,
+  seed 1234, arrival_sha256 1a3d41d2…, tpot_slo_s 0.026, ttft_slo_s 0.443, fail_frac 0.2, source_sha256 2b425e06….
+  Co-tenancy: 3 samples, our 4 rank pids only, 0 foreign. Attainment 90.0% (180/200), no early stop.
