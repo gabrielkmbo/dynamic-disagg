@@ -1,0 +1,21 @@
+# Experiment 5c progress (UTC)
+
+5b's method (workload-experiments.md "Experiment 5b", HANDOFF-5b.md) on layout 3P1D, to test a 2P2D → 3P1D switch for
+workload B as CV rises. Requested by the user on 2026-12-01; runs after 5b's 2P2D CV 4 extension. Host
+ee339-team-wu-yu-sun, branch jan/workload-experiments. Python /home/team/kvplace/.venv (unmodified),
+EXP_OVERLAY=/home/team/jan/overlays/transformers, /home/team/jan/overlays/plot for analysis. Ports 29610/29620.
+
+Switch criterion (fixed by the user before any 5c run; never changed), against 5b's 2P2D (CV 1 last pass 12.0, first
+fail 13.0; CV 4 first fail 1.6, unbracketed below):
+- confirmed: at CV 1, 12.0 > 3P1D's first fail, AND at CV 4, 3P1D's last pass > 1.6;
+- partial: the brackets overlap at either CV;
+- refuted: 3P1D's last pass ≥ 13.0 at CV 1, or 3P1D fails at every rate down to 1.6 at CV 4.
+
+- 00:45 port (CPU): copied 5b's run.py, slo.py, make_traces.py, ladder.py, stage.py, analyze.py (code only).
+  run.py, slo.py, make_traces.py, ladder.py byte-identical to 5b's. stage.py: layout 3P1D, centers CV 1 = 5.8,
+  CV 4 = 2.6, CV 2 = 5.8; launches 3P1D CV 1 + 4, then CV 2 only if 5c GPU time < 1.5 h; hard stop for new rates
+  2.5 h after 5c's first GPU launch; smoke gate 3P1D CV 4 r2.6 seed 1234 first 200 requests. analyze.py: layout
+  3P1D, the user's verdict, goodput_cv_3layouts.png (coloc and 2P2D from 5b's series.csv, read-only), exp. 4's
+  3P1D CV 1 goodput 5.76. `stage.py cv --dry`: CV 1 → r5.8, CV 4 → r2.6, CV 2 → r5.8 (seed 1234).
+- 00:45 **Decision:** 5b's ext_2p2d_cv4.py (a one-off for 5b) is not copied; tags keep 5b's format
+  ({layout}_cv{cv}_r{rate}_s{seed}, layout 3p1d), which already separates them.
