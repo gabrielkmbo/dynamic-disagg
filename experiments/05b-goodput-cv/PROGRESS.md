@@ -69,3 +69,9 @@ for analysis. Ports: controller 29610 (constants.py), torchrun master 29620. GPU
   near 0.4 req/s. **Decision:** the original 3.5 h limit for new rates (01:09 UTC on 11-30) no longer applies to this
   user-requested extension; estimate ~1.6 h. Results go to raw/cv/ with the usual tags, so seed 2345 can be added later.
 - 00:33 ext 2p2d cv 4 launch: r0.8 seed 1234
+- 00:54 ext 2p2d cv 4 r0.8: 81.8% -> fail
+- 00:54 ext 2p2d cv 4 launch: r0.4 seed 1234
+- 01:37 ext 2p2d cv 4 r0.4: 85.6% -> fail
+- 01:37 ext 2p2d cv 4: 0.4 also fails; bound < 0.4 (not going lower without asking)
+- 01:37 ext chain done
+- 01:39 extension result folded in: 2P2D CV 4 bound < 0.4 (seed 1234); analyze.py, results.md, root report updated.

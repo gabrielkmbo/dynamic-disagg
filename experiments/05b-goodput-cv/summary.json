@@ -9,6 +9,7 @@
    "first_fail": 9.5,
    "crossing": 9.406060606060606,
    "done": true,
+   "extension": false,
    "views": [
     {
      "rate": 9.5,
@@ -59,6 +60,7 @@
    "first_fail": 8.6,
    "crossing": 8.358695652173912,
    "done": true,
+   "extension": false,
    "views": [
     {
      "rate": 7.5,
@@ -109,6 +111,7 @@
    "first_fail": 3.9,
    "crossing": 3.745161290322582,
    "done": true,
+   "extension": false,
    "views": [
     {
      "rate": 5.0,
@@ -172,6 +175,7 @@
    "first_fail": 13.0,
    "crossing": 12.14636140637776,
    "done": true,
+   "extension": false,
    "views": [
     {
      "rate": 12.0,
@@ -218,6 +222,7 @@
    "first_fail": 8.1,
    "crossing": 7.764406779661016,
    "done": true,
+   "extension": false,
    "views": [
     {
      "rate": 7.5,
@@ -265,9 +270,10 @@
    "cv": 4,
    "center": 4.0,
    "last_pass": null,
-   "first_fail": 1.6,
+   "first_fail": 0.4,
    "crossing": null,
    "done": true,
+   "extension": true,
    "views": [
     {
      "rate": 4.0,
@@ -323,6 +329,30 @@
      "tags": {
       "1234": "2p2d_cv4_r1.6_s1234"
      }
+    },
+    {
+     "rate": 0.4,
+     "passed": false,
+     "pooled_pct": 85.6,
+     "seeds": {
+      "1234": 85.6
+     },
+     "tags": {
+      "1234": "2p2d_cv4_r0.4_s1234"
+     },
+     "single_seed": true
+    },
+    {
+     "rate": 0.8,
+     "passed": false,
+     "pooled_pct": 81.8,
+     "seeds": {
+      "1234": 81.8
+     },
+     "tags": {
+      "1234": "2p2d_cv4_r0.8_s1234"
+     },
+     "single_seed": true
     }
    ]
   }
@@ -335,8 +365,8 @@
   "d7405061f78b"
  ],
  "cotenancy": {
-  "runs": 35,
+  "runs": 37,
   "runs_with_foreign": 0,
-  "samples": 212
+  "samples": 338
  }
 }

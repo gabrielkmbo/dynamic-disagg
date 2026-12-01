@@ -75,13 +75,31 @@ def series(stage, layout, cv):
         passed[r] = v["passed"]
         views.append(v)
     _, P, F = ladder.walk(center, passed)
+    done = ladder.walk(center, passed)[0] is None
+    extension = False
+    if done and P is None:
+        # Unbracketed below the ladder floor: add the extension rates on disk (ext_2p2d_cv4.py). They are seed 1234
+        # only unless seed 2345 has been run at that rate too, in which case the pooled rule applies.
+        tested = {v["rate"] for v in views}
+        extra = sorted({float(p.stem.split("_r")[1].split("_s")[0]) for p in
+                        (HERE / "raw" / stage).glob(f"{layout}_cv{cv:g}_r*_s1234*.jsonl")} - tested)
+        for r in extra:
+            has2 = run.usable(stage, run.tag_of(layout, cv, r, 2345)) is not None
+            v = rate_view(dict(plan, seeds=list(run.SEEDS) if has2 else [1234]), cv, r)
+            if v["passed"] is not None:
+                v["single_seed"] = not has2
+                views.append(v)
+                extension = True
+        if extension:
+            P = max((v["rate"] for v in views if v["passed"]), default=None)
+            F = min((v["rate"] for v in views if not v["passed"] and (P is None or v["rate"] > P)), default=None)
     att = {v["rate"]: v["pooled_pct"] for v in views}
     X = None
     if P is not None and F is not None:
         a, b = att[P], att[F]
         X = P + (F - P) * (a - 90) / (a - b) if a != b else P
-    done = ladder.walk(center, passed)[0] is None
-    return dict(layout=layout, cv=cv, center=center, views=views, last_pass=P, first_fail=F, crossing=X, done=done)
+    return dict(layout=layout, cv=cv, center=center, views=views, last_pass=P, first_fail=F, crossing=X, done=done,
+                extension=extension)
 
 
 def run_center(layout, cv):
@@ -124,6 +142,11 @@ def figures(S, out):
                 ax.scatter([x], [s["first_fail"]], color=COLORS[lay], marker="_", s=200, lw=3)
                 ax.annotate(f"< {s['first_fail']:g} (fails at the ladder floor)", (x, s["first_fail"]),
                             xytext=(-6, 8), textcoords="offset points", fontsize=7.5, ha="right", color="#333")
+        for x, s in zip(xs, rows):
+            if s and s.get("extension") and s["crossing"] is not None:
+                single = any(v.get("single_seed") for v in s["views"])
+                ax.annotate("extended ladder" + (", seed 1234 only" if single else ""), (x, s["crossing"]),
+                            xytext=(-8, -14), textcoords="offset points", fontsize=7.5, ha="right", color="#333")
         ys = [s["crossing"] if s and s["crossing"] is not None else float("nan") for s in rows]
         ax.plot(xs, ys, color=COLORS[lay], lw=2, marker=MARKERS[lay], ms=8, mec="white", mew=1.5,
                 label=f"{NAMES[lay]} (bar: last pass to first fail; marker: 90% crossing)")

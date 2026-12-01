@@ -29,7 +29,7 @@ pass / first fail, req/s):
 |---|---|---|
 | CV 1 | 8.8 / 9.5 | 12.0 / 13.0 |
 | CV 2 | 8.1 / 8.6 | 7.5 / 8.1 |
-| CV 4 | 3.5 / 3.9 | < 1.6 (fails at the ladder's floor) |
+| CV 4 | 3.5 / 3.9 | < 0.4 (seed 1234, ladder extended below its floor) |
 
 - **Why it switches:** at CV 4, 2P2D's two prefill GPUs can't clear the near-simultaneous bursts within the TTFT SLO at
   any rate. Colocated is TPOT-bound at low CV and TTFT-bound at CV 4.
@@ -39,7 +39,7 @@ pass / first fail, req/s):
   - TPOT 26 ms set in `run.py`;
   - a port bug fixed before the gate re-run;
   - the smoke run uses the first 200 of the 1,000-request schedule;
-  - 2P2D CV 4 reported as a bound;
+  - 2P2D CV 4 reported as a bound; extended at the user's request to < 0.4 (seed 1234, +1.07 h GPU);
   - the source hash covers only the code that runs.
 - **Raw data:** `/home/team/jan/dynamic-disagg/experiments/05b-goodput-cv/raw/`.
 
