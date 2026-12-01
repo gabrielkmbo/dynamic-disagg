@@ -24,3 +24,12 @@ smoke header 3p1d 2 1234 cd9d679e 15d88de3 samples 2 foreign 0
 - 04:47 cv_2p2d_3 launch: next {3: (2.5, 1234)}
 - 05:32 cv_2p2d_3 exit 0
 - 05:32 cv_coloc_3 launch: next {3: (5.2, 1234)}
+- 05:32 2P2D CV 3 done: pass 2.3 (pooled 90.65%) / fail 2.5 (89.65%); 3P1D CV 2 done at 04:47: pass 4.8 / fail 5.2.
+- 05:39 **graceful stop (user request):** paused the driver (stage.py cv, chain), let the running run
+  coloc_cv3_r5.2_s2345 finish (97.9%, written 05:40), then ended that launch's torchrun before its next run wrote
+  anything, and ended the paused driver. 0 of our processes left (team2 started its own GPU job at 05:39 afterwards).
+  State: 3P1D CV 2 and 2P2D CV 3 complete; coloc CV 3 has r5.2 (both seeds, pooled 98.5%, pass) and continues upward
+  on resume; 3P1D CV 3 not started.
+- **To resume:** `stage.py cv` (finished runs are skipped; coloc CV 3 continues from its next rung, then 3P1D CV 3).
+  The 2.5 h hard stop is stamped in raw/first_launch_epoch (04:25 UTC); for a later session, delete that file (or
+  stamp a new time) so the remaining runs aren't refused.
