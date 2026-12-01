@@ -1,0 +1,16 @@
+{
+  "stage": "cv",
+  "layout": "2p2d",
+  "seeds": [
+    1234
+  ],
+  "extension": "2p2d_cv4_below_floor",
+  "entries": [
+    {
+      "cv": 4,
+      "rates": [
+        0.8
+      ]
+    }
+  ]
+}

@@ -62,3 +62,10 @@ for analysis. Ports: controller 29610 (constants.py), torchrun master 29620. GPU
 - 23:21 cv_2p2d_2 exit 0
 - 23:21 cv end
 - 23:23 all 6 series done (23:21); analyze.py: verdict confirmed; results.md written; root report section added.
+- 00:30 **Extension (user, option B):** 2P2D CV 4 below the ladder floor, seed 1234 only, n = 1000, same run.py
+  (unchanged, same source hash), schedules, SLOs and early stop. ext_2p2d_cv4.py launches one fixed rate at a time:
+  0.8; if it fails 0.4, then the midpoint of the bracket (0.6 or 1.2). Stops with a bound if 0.4 fails. A CPU replay of
+  the real schedules through a 2-GPU prefill queue (113 ms per prompt, TTFT 443 ms) predicted ~90% TTFT attainment
+  near 0.4 req/s. **Decision:** the original 3.5 h limit for new rates (01:09 UTC on 11-30) no longer applies to this
+  user-requested extension; estimate ~1.6 h. Results go to raw/cv/ with the usual tags, so seed 2345 can be added later.
+- 00:33 ext 2p2d cv 4 launch: r0.8 seed 1234
