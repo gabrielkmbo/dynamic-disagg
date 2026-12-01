@@ -1,0 +1,11 @@
+{
+  "stage": "cv",
+  "layout": "3p1d",
+  "entries": [
+    {
+      "cv": 3,
+      "center": 2.3
+    }
+  ],
+  "deadline_epoch": 1796126710.0
+}

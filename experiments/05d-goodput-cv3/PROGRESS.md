@@ -39,3 +39,5 @@ smoke header 3p1d 2 1234 cd9d679e 15d88de3 samples 2 foreign 0
 - 09:35 cv_2p2d_3: all ladders done
 - 09:35 first GPU launch: no new rate starts after 12:05 UTC
 - 09:35 cv_coloc_3 launch: next {3: (6.0, 1234)}
+- 09:55 cv_coloc_3 exit 0
+- 09:55 cv_3p1d_3 launch: next {3: (2.3, 1234)}
