@@ -2,11 +2,25 @@
 
 Each cell asks whether a small drafter makes the Qwen3-8B target faster on the same four chips. Below 1×, greedy is faster. Above 1×, drafting is faster. A placement wins on both metrics when its SD or SSD cell exceeds 1× in both figures.
 
+**December 1 checkpoint.** The sweep stopped with 46/72 placement–workload comparisons saved, or 92 scored SD/SSD cells per heatmap. This includes all 30 mixed A100-verifier comparisons. The remaining 26 comprise 23 mixed v6e-verifier comparisons and three homogeneous split-drafter A100 controls. The interrupted C run used a v6e verifier with GPU target prefill and GPU draft prefill/decode on separate chips. It saved zero complete requests and remains pending.
+
 [TTFT figure](../figures/verification/k5-grid-ttft.png) · [TPOT figure](../figures/verification/k5-grid-tpot.png) · [Scores, exact-token counts, SLO passes and source runs](../results/verification/k5-grid.csv)
 
 ![Time to first token relative to placement-matched greedy](../figures/verification/k5-grid-ttft.png)
 
 ![Time per output token relative to placement-matched greedy](../figures/verification/k5-grid-tpot.png)
+
+## Mixed placements with an A100 verifier
+
+All 30 mixed A/B/C comparisons with an A100 verifier finished. All 600 speculative output streams matched their placement’s greedy control. Of those, 432 also matched standalone A100 greedy. The ten-request replay provides one observation for each layout and workload.
+
+| Workload | Mixed placements where SD beat greedy on both bounds | Mixed placements where SSD beat greedy on both bounds |
+| --- | ---: | ---: |
+| A · 1,472 output tokens | 4/10 | 4/10 |
+| B · 320 output tokens | 2/10 | 2/10 |
+| C · 64 output tokens | 2/10 | 2/10 |
+
+On A, moving only draft prefill to v6e let SSD reach **53.40 s TTFT / 16.16 ms TPOT** versus **133.78 s / 26.38 ms** for greedy on the same placement. All ten outputs also matched standalone A100 greedy. The same split lost on B and C. Keeping the whole drafter and verifier together on A100 and moving target prefill to v6e improved both bounds on all three workloads. That configuration matched placement-greedy on all ten requests per workload. The corresponding standalone match counts were 2/10 on A, 6/10 on B and 8/10 on C.
 
 ## Read the grid
 
