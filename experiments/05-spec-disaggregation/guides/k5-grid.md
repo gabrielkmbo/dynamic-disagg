@@ -2,6 +2,10 @@
 
 Each cell asks whether a small drafter makes the Qwen3-8B target faster on the same four chips. Below 1×, greedy is faster. Above 1×, drafting is faster. A placement wins on both metrics when its SD or SSD cell exceeds 1× in both figures.
 
+**All mixed placements measured.** The December 3 sweep completed the remaining 23 mixed TPU-verifier comparisons (eight A, eight B, seven C). Across their 46 SD and SSD arms, greedy on the same placement had lower TTFT and lower TPOT every time. All 460 speculative output streams matched placement-greedy, and 264 matched standalone greedy. The excluded A100 had an external process throughout all 7,575 device-ownership samples, with 0% sampled compute utilization.
+
+At this checkpoint the grid included all 60 mixed comparisons and nine homogeneous comparisons, or 23/24 placements for each of A, B and C. The three pending cells per algorithm were the all-A100 split-drafter controls. The mixed A100-verifier placements have a different outcome, with measured wins on all three workloads as detailed below.
+
 **December 1 checkpoint.** The sweep stopped with 46/72 placement–workload comparisons saved, or 92 scored SD/SSD cells per heatmap. This included all 30 mixed A100-verifier comparisons. At that checkpoint, 23 mixed v6e-verifier comparisons and three homogeneous split-drafter A100 controls remained. The interrupted C run used a v6e verifier with GPU target prefill and GPU draft prefill/decode on separate chips. That attempt saved zero complete requests.
 
 **December 3 workload C checkpoint.** The seven outstanding mixed C comparisons brought the grid to 53/72 and C to 23/24. All 140 new speculative outputs matched greedy on their placement. Neither SD nor SSD beat both greedy latency bounds in these seven comparisons. Only the all-A100 split-drafter control remained for C.
