@@ -42,6 +42,24 @@ def load_group(archive, directory, slots, receipt_path):
         and not receipt["competing_gpu_pids"]
     )
     assert not receipt["probe_error"] and not receipt["timeout"]
+    allocation = {}
+    if "gpu_ownership" in receipt:
+        ownership = receipt["gpu_ownership"]
+        allocated = ownership["allocated_gpu_indices"]
+        observed = set(ownership["observed_worker_indices"])
+        samples = ownership["samples"]
+        assert slots.endswith("T") and allocated == [0, 1, 2]
+        assert ownership["excluded_gpu_index"] == 3 and not ownership["worker_on_gpu3_samples"]
+        assert len(set(ownership["allocated_gpu_uuids"])) == len(allocated)
+        assert {i for i, role in enumerate(slots) if role == "G"} <= observed <= set(allocated)
+        assert samples > 0 and 0 <= ownership["samples_with_external_context_on_gpu3"] <= samples
+        assert 0 <= ownership["excluded_gpu_max_util_pct"] <= 100
+        allocation = dict(
+            gpu_ownership_scope="A100s 0–2 exclusive; GPU 3 excluded",
+            gpu3_external_context_samples=ownership["samples_with_external_context_on_gpu3"],
+            gpu3_max_util_pct=ownership["excluded_gpu_max_util_pct"],
+            gpu_ownership_samples=samples,
+        )
     groups = defaultdict(list)
     if slots.endswith("T"):
         ownership = obj("vfio.json")
@@ -95,7 +113,7 @@ def load_group(archive, directory, slots, receipt_path):
                     ownership["vfio_owned_samples"]
                 )
     assert set(groups) == {"ar", "sd", "ssd"}
-    return {k: ordered(v) for k, v in groups.items()}
+    return {k: ordered(v) for k, v in groups.items()}, allocation
 
 
 def sources(directory):
@@ -157,7 +175,7 @@ def sources(directory):
                 yield (
                     key,
                     f"{path.name}/{folder}",
-                    load_group(z, folder, slots, receipt),
+                    *load_group(z, folder, slots, receipt),
                 )
 
 
@@ -251,9 +269,9 @@ def compare(key, raw, source, refs):
 def matrix(directory):
     refs = references(RUNS / "token-audits/exact-native.jsonl.gz")
     measured = {}
-    for key, source, raw in sources(directory):
+    for key, source, raw, allocation in sources(directory):
         for mode, result in compare(key, raw, source, refs):
-            measured[(*key, mode)] = result
+            measured[(*key, mode)] = {**result, **allocation}
     rows = []
     for w, role, col, mode in itertools.product(CASES, ROLES, COLS, ("sd", "ssd")):
         layout, slots = placement(role, col)

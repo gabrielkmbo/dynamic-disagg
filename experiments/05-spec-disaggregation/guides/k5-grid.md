@@ -2,7 +2,13 @@
 
 Each cell asks whether a small drafter makes the Qwen3-8B target faster on the same four chips. Below 1×, greedy is faster. Above 1×, drafting is faster. A placement wins on both metrics when its SD or SSD cell exceeds 1× in both figures.
 
-**December 1 checkpoint.** The sweep stopped with 46/72 placement–workload comparisons saved, or 92 scored SD/SSD cells per heatmap. This includes all 30 mixed A100-verifier comparisons. The remaining 26 comprise 23 mixed v6e-verifier comparisons and three homogeneous split-drafter A100 controls. The interrupted C run used a v6e verifier with GPU target prefill and GPU draft prefill/decode on separate chips. It saved zero complete requests and remains pending.
+**December 1 checkpoint.** The sweep stopped with 46/72 placement–workload comparisons saved, or 92 scored SD/SSD cells per heatmap. This included all 30 mixed A100-verifier comparisons. At that checkpoint, 23 mixed v6e-verifier comparisons and three homogeneous split-drafter A100 controls remained. The interrupted C run used a v6e verifier with GPU target prefill and GPU draft prefill/decode on separate chips. That attempt saved zero complete requests.
+
+**December 3 workload C checkpoint.** The seven outstanding mixed C comparisons brought the grid to 53/72 and C to 23/24. All 140 new speculative outputs matched greedy on their placement. Neither SD nor SSD beat both greedy latency bounds in these seven comparisons. Only the all-A100 split-drafter control remained for C.
+
+The sweep reran the interrupted C placement from the start. Six of ten outputs in each speculative arm also matched standalone greedy. SD reached 0.856× TTFT and 0.649× TPOT relative to placement-matched greedy. SSD reached 0.861× and 0.648×, respectively.
+
+In the resumed mixed trials, the GPU worker sees A100s 0–2 by UUID. GPU 3 is excluded and may be reserved by a different process. The CSV reports this condition, the number of ownership samples with an external context on GPU 3, and its maximum sampled utilization. The run guard checks for competing processes on the reserved A100s and records the chips the worker actually used. The measured SSH transport, TPU verifier, ten arrivals and same-placement controls are shared with the earlier trials. All-A100 comparisons still require all four GPUs to be free.
 
 [TTFT figure](../figures/verification/k5-grid-ttft.png) · [TPOT figure](../figures/verification/k5-grid-tpot.png) · [Scores, exact-token counts, SLO passes and source runs](../results/verification/k5-grid.csv)
 
