@@ -8,6 +8,8 @@ Each cell asks whether a small drafter makes the Qwen3-8B target faster on the s
 
 The sweep reran the interrupted C placement from the start. Six of ten outputs in each speculative arm also matched standalone greedy. SD reached 0.856× TTFT and 0.649× TPOT relative to placement-matched greedy. SSD reached 0.861× and 0.648×, respectively.
 
+**Workload B checkpoint.** All eight remaining mixed B comparisons completed, bringing the grid to 61/72. All 160 new SD and SSD outputs matched greedy on their placement. None of these sixteen speculative arms improved both latency bounds. B and C each had 23/24 measured placements, with their all-A100 split-drafter controls still queued.
+
 In the resumed mixed trials, the GPU worker sees A100s 0–2 by UUID. GPU 3 is excluded and may be reserved by a different process. The CSV reports this condition, the number of ownership samples with an external context on GPU 3, and its maximum sampled utilization. The run guard checks for competing processes on the reserved A100s and records the chips the worker actually used. The measured SSH transport, TPU verifier, ten arrivals and same-placement controls are shared with the earlier trials. All-A100 comparisons still require all four GPUs to be free.
 
 [TTFT figure](../figures/verification/k5-grid-ttft.png) · [TPOT figure](../figures/verification/k5-grid-tpot.png) · [Scores, exact-token counts, SLO passes and source runs](../results/verification/k5-grid.csv)
