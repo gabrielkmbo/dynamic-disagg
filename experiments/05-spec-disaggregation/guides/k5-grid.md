@@ -34,6 +34,8 @@ All 30 mixed A/B/C comparisons with an A100 verifier finished. All 600 speculati
 
 On A, moving only draft prefill to v6e let SSD reach **53.40 s TTFT / 16.16 ms TPOT** versus **133.78 s / 26.38 ms** for greedy on the same placement. All ten outputs also matched standalone A100 greedy. The same split lost on B and C. Keeping the whole drafter and verifier together on A100 and moving target prefill to v6e improved both bounds on all three workloads. That configuration matched placement-greedy on all ten requests per workload. The corresponding standalone match counts were 2/10 on A, 6/10 on B and 8/10 on C.
 
+**Full 72/72 checkpoint (December 04, 2026).** All 26 outstanding comparisons finished. The grid contains 144 SD/SSD arms. 1,440/1,440 complete speculative outputs matched greedy on their own placement. The final three comparisons are the all-A100 split-drafter controls for A, B and C.
+
 ## Read the grid
 
 - Each row assigns target prefill, draft decode and target verification to A100 GPUs (G) or v6e TPUs (T). Each column selects whether the drafter stays together or runs its prompt prefill separately on a GPU or TPU. A whole drafter leaves room for two target-prefill replicas. A split drafter uses one chip for each of the four roles.
